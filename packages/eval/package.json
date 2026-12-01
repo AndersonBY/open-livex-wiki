@@ -1,0 +1,40 @@
+{
+  "name": "@open-livex-wiki/eval",
+  "version": "0.1.0",
+  "description": "Routing evaluation harness (4D Precision/Recall/F1 + coverage-split analysis) and consumption telemetry reporter.",
+  "author": "AndersonBY",
+  "license": "MIT",
+  "homepage": "https://github.com/AndersonBY/open-livex-wiki#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AndersonBY/open-livex-wiki.git",
+    "directory": "packages/eval"
+  },
+  "bugs": {
+    "url": "https://github.com/AndersonBY/open-livex-wiki/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "pnpm run build",
+    "typecheck": "tsc --emitDeclarationOnly -p tsconfig.json"
+  },
+  "dependencies": {
+    "@open-livex-wiki/core": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

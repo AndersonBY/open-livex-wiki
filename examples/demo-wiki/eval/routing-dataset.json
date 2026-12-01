@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "name": "demo-livex-wiki-routing-benchmark-v1",
+  "description": "8-task synthetic requirement routing benchmark (5 fully covered, 3 partially uncovered) demonstrating 4D F1 and Normalized F1 coverage split.",
+  "items": [
+    {
+      "id": "REQ-001",
+      "title": "签到连续 7 天周末双倍积分激励",
+      "query": "在每日签到玩法中，为连续签到满 7 天且落在周末的用户增加双倍积分奖励，并接入实验分桶控制。",
+      "expected": {
+        "domains": ["demo-growth", "business-infrastructure"],
+        "scenes": [
+          "demo-growth/daily-check-in",
+          "business-infrastructure/demo-config-sdk",
+          "business-infrastructure/experiment-ab-sdk"
+        ],
+        "repos": ["demo-team/demo-app-server", "demo-team/demo-common-libs"],
+        "chains": ["mtop.example.checkin.do"]
+      }
+    },
+    {
+      "id": "REQ-002",
+      "title": "签到主页横幅实验下发优化",
+      "query": "排查签到主页初始化时首页横幅实验未按预期分桶的问题，并核对配置读取兜底逻辑。",
+      "expected": {
+        "domains": ["demo-growth", "business-infrastructure"],
+        "scenes": [
+          "demo-growth/daily-check-in",
+          "business-infrastructure/demo-config-sdk",
+          "business-infrastructure/experiment-ab-sdk"
+        ],
+        "repos": ["demo-team/demo-app-server", "demo-team/demo-common-libs"],
+        "chains": ["mtop.example.checkin.init"]
+      }
+    },
+    {
+      "id": "REQ-003",
+      "title": "积分商城兑换并发防重与余额一致性",
+      "query": "修复积分商城兑换在高并发下重复扣减积分的问题，确认与签到积分账本的扣减约束及 SKU 配置来源。",
+      "expected": {
+        "domains": ["demo-growth", "business-infrastructure"],
+        "scenes": [
+          "demo-growth/points-mall-exchange",
+          "demo-growth/daily-check-in",
+          "business-infrastructure/demo-config-sdk"
+        ],
+        "repos": ["demo-team/demo-app-server", "demo-team/demo-common-libs"],
+        "chains": ["mtop.example.mall.exchange"]
+      }
+    },
+    {
+      "id": "REQ-004",
+      "title": "直播间红包雨时长配置动态化",
+      "query": "主播触发直播间红包雨时支持按活动配置动态调整 15 秒持续时长，同时校验场次频控。",
+      "expected": {
+        "domains": ["live-interaction", "business-infrastructure"],
+        "scenes": ["live-interaction/red-packet-rain", "business-infrastructure/demo-config-sdk"],
+        "repos": ["demo-team/live-interaction-service", "demo-team/demo-common-libs"],
+        "chains": ["mtop.example.live.redpacket.trigger"]
+      }
+    },
+    {
+      "id": "REQ-005",
+      "title": "直播抢红包中奖档位实验与积分入账",
+      "query": "调整观众抢领红包雨的中奖档位 AB 实验策略，并确认奖励积分如何同步写入互动增长积分账本。",
+      "expected": {
+        "domains": ["live-interaction", "demo-growth", "business-infrastructure"],
+        "scenes": [
+          "live-interaction/red-packet-rain",
+          "demo-growth/daily-check-in",
+          "business-infrastructure/experiment-ab-sdk"
+        ],
+        "repos": [
+          "demo-team/live-interaction-service",
+          "demo-team/demo-app-server",
+          "demo-team/demo-common-libs"
+        ],
+        "chains": ["mtop.example.live.redpacket.claim"]
+      }
+    },
+    {
+      "id": "REQ-006",
+      "title": "直播间幸运大转盘抽奖保底机制",
+      "query": "在直播间幸运大转盘中新增 10 连抽必中实物券的保底规则，复用配置 SDK 读取奖池权重。",
+      "expected": {
+        "domains": ["live-interaction", "business-infrastructure"],
+        "scenes": ["live-interaction/lucky-draw-wheel", "business-infrastructure/demo-config-sdk"],
+        "repos": ["demo-team/live-interaction-service", "demo-team/demo-common-libs"],
+        "chains": ["mtop.example.live.wheel.spin"]
+      }
+    },
+    {
+      "id": "REQ-007",
+      "title": "邀请好友裂变任务与签到积分互通",
+      "query": "新增邀请好友裂变任务，被邀请人首次完成每日签到后向邀请人发放裂变积分奖励。",
+      "expected": {
+        "domains": ["demo-growth"],
+        "scenes": ["demo-growth/invite-friends-task", "demo-growth/daily-check-in"],
+        "repos": ["demo-team/demo-app-server"],
+        "chains": ["mtop.example.growth.invite.bind", "mtop.example.checkin.do"]
+      }
+    },
+    {
+      "id": "REQ-008",
+      "title": "直播秒杀神券发放与风控限流",
+      "query": "为直播间秒杀神券投放链路增加单设备频控阈值与券面额动态实验分流。",
+      "expected": {
+        "domains": ["live-commerce", "business-infrastructure"],
+        "scenes": ["live-commerce/flash-coupon-drop", "business-infrastructure/experiment-ab-sdk"],
+        "repos": ["demo-team/live-commerce-service", "demo-team/demo-common-libs"],
+        "chains": ["mtop.example.commerce.coupon.grab"]
+      }
+    }
+  ]
+}

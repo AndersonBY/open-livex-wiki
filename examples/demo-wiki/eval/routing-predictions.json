@@ -1,0 +1,141 @@
+{
+  "model": "demo-coding-agent-v1",
+  "runId": "demo-eval-2026-01-15",
+  "items": [
+    {
+      "id": "REQ-001",
+      "predicted": {
+        "domains": ["demo-growth", "business-infrastructure"],
+        "scenes": [
+          "demo-growth/daily-check-in",
+          "business-infrastructure/demo-config-sdk",
+          "business-infrastructure/experiment-ab-sdk"
+        ],
+        "repos": ["demo-team/demo-app-server", "demo-team/demo-common-libs"],
+        "chains": ["mtop.example.checkin.do"]
+      },
+      "visitedScenes": [
+        "demo-growth/daily-check-in",
+        "business-infrastructure/demo-config-sdk",
+        "business-infrastructure/experiment-ab-sdk"
+      ],
+      "toolCalls": 5,
+      "latencyMs": 1820
+    },
+    {
+      "id": "REQ-002",
+      "predicted": {
+        "domains": ["demo-growth", "business-infrastructure"],
+        "scenes": [
+          "demo-growth/daily-check-in",
+          "business-infrastructure/demo-config-sdk",
+          "business-infrastructure/experiment-ab-sdk"
+        ],
+        "repos": ["demo-team/demo-app-server", "demo-team/demo-common-libs"],
+        "chains": ["mtop.example.checkin.init"]
+      },
+      "visitedScenes": [
+        "demo-growth/daily-check-in",
+        "business-infrastructure/demo-config-sdk",
+        "business-infrastructure/experiment-ab-sdk"
+      ],
+      "toolCalls": 4,
+      "latencyMs": 1540
+    },
+    {
+      "id": "REQ-003",
+      "predicted": {
+        "domains": ["demo-growth", "business-infrastructure"],
+        "scenes": [
+          "demo-growth/points-mall-exchange",
+          "demo-growth/daily-check-in",
+          "business-infrastructure/demo-config-sdk"
+        ],
+        "repos": ["demo-team/demo-app-server", "demo-team/demo-common-libs"],
+        "chains": ["mtop.example.mall.exchange"]
+      },
+      "visitedScenes": [
+        "demo-growth/points-mall-exchange",
+        "demo-growth/daily-check-in",
+        "business-infrastructure/demo-config-sdk"
+      ],
+      "toolCalls": 5,
+      "latencyMs": 1960
+    },
+    {
+      "id": "REQ-004",
+      "predicted": {
+        "domains": ["live-interaction", "business-infrastructure"],
+        "scenes": ["live-interaction/red-packet-rain", "business-infrastructure/demo-config-sdk"],
+        "repos": ["demo-team/live-interaction-service", "demo-team/demo-common-libs"],
+        "chains": ["mtop.example.live.redpacket.trigger"]
+      },
+      "visitedScenes": [
+        "live-interaction/red-packet-rain",
+        "business-infrastructure/demo-config-sdk"
+      ],
+      "toolCalls": 4,
+      "latencyMs": 1610
+    },
+    {
+      "id": "REQ-005",
+      "predicted": {
+        "domains": ["live-interaction", "demo-growth", "business-infrastructure"],
+        "scenes": [
+          "live-interaction/red-packet-rain",
+          "demo-growth/daily-check-in",
+          "business-infrastructure/experiment-ab-sdk"
+        ],
+        "repos": [
+          "demo-team/live-interaction-service",
+          "demo-team/demo-app-server",
+          "demo-team/demo-common-libs"
+        ],
+        "chains": ["mtop.example.live.redpacket.claim"]
+      },
+      "visitedScenes": [
+        "live-interaction/red-packet-rain",
+        "demo-growth/daily-check-in",
+        "business-infrastructure/experiment-ab-sdk"
+      ],
+      "toolCalls": 6,
+      "latencyMs": 2250
+    },
+    {
+      "id": "REQ-006",
+      "predicted": {
+        "domains": ["live-interaction"],
+        "scenes": ["live-interaction/red-packet-rain"],
+        "repos": ["demo-team/live-interaction-service", "demo-team/demo-common-libs"],
+        "chains": []
+      },
+      "visitedScenes": ["live-interaction/red-packet-rain"],
+      "toolCalls": 4,
+      "latencyMs": 2100
+    },
+    {
+      "id": "REQ-007",
+      "predicted": {
+        "domains": ["demo-growth"],
+        "scenes": ["demo-growth/daily-check-in"],
+        "repos": ["demo-team/demo-app-server"],
+        "chains": ["mtop.example.checkin.do"]
+      },
+      "visitedScenes": ["demo-growth/daily-check-in"],
+      "toolCalls": 3,
+      "latencyMs": 1480
+    },
+    {
+      "id": "REQ-008",
+      "predicted": {
+        "domains": ["live-interaction"],
+        "scenes": ["live-interaction/red-packet-rain"],
+        "repos": ["demo-team/demo-common-libs"],
+        "chains": []
+      },
+      "visitedScenes": ["live-interaction/red-packet-rain"],
+      "toolCalls": 5,
+      "latencyMs": 2430
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+version: 1
+name: demo-livex-wiki
+description: End-to-end runnable LiveX Wiki example modeled after Taobao Live's LiveX Wiki architecture (synthetic data only).
+domainsDir: domains
+infrastructureDomains:
+  - business-infrastructure
+repositories:
+  - repo: demo-team/demo-app-server
+    gitUrl: https://example.com/demo-team/demo-app-server.git
+    branch: main
+  - repo: demo-team/demo-common-libs
+    gitUrl: https://example.com/demo-team/demo-common-libs.git
+    branch: main
+  - repo: demo-team/live-interaction-service
+    gitUrl: https://example.com/demo-team/live-interaction-service.git
+    branch: main
+governance:
+  autoMergeMinConfidence: 0.9
+  requireZeroPendingForAutoMerge: true
+  protectedSchemas:
+    - domain-index/v1
+    - infrastructure-index/v1

@@ -1,0 +1,30 @@
+# ==============================================================================
+# `demo-livex-wiki` CODEOWNERS — Tiered Governance & Ownership Mapping
+# ==============================================================================
+# Integrates with `olw gate` and `wiki-ci.yml`:
+# - Governance contracts, agent skills, CI workflows, `domain-index/v1`, and
+#   `infrastructure-index/v1` ALWAYS require explicit owner approval
+#   (`maintainer_review`).
+# - Scene indices (`domains/<domainId>/<sceneId>/index.md`) carry accountable
+#   domain/scene owners below; high-confidence (`>= 0.9`), zero-pending
+#   `scene-index/v1`-only PRs are marked `auto_merge`-eligible by `olw gate`,
+#   while low-confidence or pending-item PRs escalate to `maintainer_review`.
+
+# 1. Repository governance contracts, CI workflows, and Agent Skills
+/AGENTS.md @demo-maintainers
+/MAINTENANCE.md @demo-maintainers
+/wiki.config.yaml @demo-maintainers
+/CODEOWNERS @demo-maintainers
+/.github/** @demo-maintainers
+/.agents/** @demo-maintainers
+
+# 2. Domain boundaries (`domain-index/v1`) and default scene ownership (`scene-index/v1`)
+/domains/*/index.md @demo-maintainers
+/domains/*/*/index.md @demo-maintainers
+
+# 3. Shared infrastructure (`infrastructure-index/v1` + sibling detail docs)
+/domains/business-infrastructure/** @infra-maintainers
+
+# 4. Domain-specific owner overrides (last matching rule wins)
+/domains/demo-growth/** @growth-maintainers
+/domains/live-interaction/** @interaction-maintainers

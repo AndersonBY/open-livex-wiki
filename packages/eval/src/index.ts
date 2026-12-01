@@ -1,0 +1,63 @@
+export const EVAL_PACKAGE_VERSION = "0.1.0";
+
+export {
+  CONSUMPTION_MISMATCH_KINDS,
+  ConsumptionLogEntrySchema,
+  ConsumptionLogsFileSchema,
+  ConsumptionLogsObjectSchema,
+  ConsumptionMismatchKindSchema,
+  ConsumptionMismatchSchema,
+  parseConsumptionLogs,
+  parseRoutingDataset,
+  parseRoutingPredictions,
+  ROUTING_DIMENSIONS,
+  RoutingDatasetItemSchema,
+  RoutingDatasetObjectSchema,
+  RoutingDatasetSchema,
+  RoutingDimensionSchema,
+  RoutingPredictionItemSchema,
+  RoutingPredictionsFileSchema,
+  RoutingPredictionsObjectSchema,
+  RoutingTargetSetSchema,
+} from "./schemas.js";
+export type {
+  ConsumptionLogEntry,
+  ConsumptionLogsFile,
+  ConsumptionMismatch,
+  ConsumptionMismatchKind,
+  RoutingDatasetFile,
+  RoutingDatasetItem,
+  RoutingDimension,
+  RoutingPredictionItem,
+  RoutingPredictionsFile,
+  RoutingTargetSet,
+} from "./schemas.js";
+
+export {
+  evaluateRouting,
+  evaluateRoutingFiles,
+  formatRoutingReportMarkdown,
+} from "./routing.js";
+export type {
+  CoverageGroup,
+  DimensionMetrics,
+  EvaluateRoutingFilesOptions,
+  EvaluateRoutingOptions,
+  GroupEvaluationSummary,
+  MissedSceneDiagnostic,
+  RoutingEvalReport,
+  RoutingTaskResult,
+  TaskDimensionResult,
+  TrajectorySummary,
+  UncoveredSceneDiagnostic,
+} from "./routing.js";
+
+export {
+  analyzeConsumptionLogFile,
+  analyzeConsumptionLogs,
+  formatConsumptionSummaryMarkdown,
+} from "./telemetry.js";
+export type {
+  ConsumptionTelemetrySummary,
+  MismatchedSceneSummary,
+} from "./telemetry.js";

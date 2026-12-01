@@ -1,0 +1,35 @@
+{
+  "name": "open-livex-wiki-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "author": "AndersonBY",
+  "license": "MIT",
+  "homepage": "https://github.com/AndersonBY/open-livex-wiki#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AndersonBY/open-livex-wiki.git"
+  },
+  "bugs": {
+    "url": "https://github.com/AndersonBY/open-livex-wiki/issues"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "pnpm -r --filter \"./packages/*\" build",
+    "typecheck": "pnpm -r --filter \"./packages/*\" typecheck",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "test": "vitest run",
+    "demo:verify": "node scripts/demo-verify.mjs",
+    "pack:verify": "node scripts/pack-verify.mjs",
+    "version:bump": "node scripts/bump-version.mjs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3",
+    "vitest": "^5.1.2"
+  }
+}

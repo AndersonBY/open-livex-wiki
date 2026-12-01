@@ -1,0 +1,1864 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Open LiveX Wiki — Deterministic Motion Renderer</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: #fbfcfe;
+    }
+    canvas {
+      display: block;
+      width: 1920px;
+      height: 1080px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1920" height="1080"></canvas>
+  <script>
+    (() => {
+      const canvas = document.getElementById("stage");
+      const ctx = canvas.getContext("2d", { alpha: false });
+
+      const W = 1920;
+      const H = 1080;
+
+      // Exact Cubic-Bezier solver (Newton-Raphson + bisection fallback)
+      function makeCubicBezier(x1, y1, x2, y2) {
+        const cx = 3 * x1;
+        const bx = 3 * (x2 - x1) - cx;
+        const ax = 1 - cx - bx;
+        const cy = 3 * y1;
+        const by = 3 * (y2 - y1) - cy;
+        const ay = 1 - cy - by;
+
+        const sampleX = (t) => ((ax * t + bx) * t + cx) * t;
+        const sampleY = (t) => ((ay * t + by) * t + cy) * t;
+        const sampleDerivX = (t) => (3 * ax * t + 2 * bx) * t + cx;
+
+        return (x) => {
+          if (x <= 0) return 0;
+          if (x >= 1) return 1;
+          let t = x;
+          for (let i = 0; i < 8; i++) {
+            const dx = sampleX(t) - x;
+            if (Math.abs(dx) < 1e-6) return sampleY(t);
+            const d = sampleDerivX(t);
+            if (Math.abs(d) < 1e-6) break;
+            t -= dx / d;
+          }
+          let lo = 0;
+          let hi = 1;
+          t = x;
+          for (let i = 0; i < 14; i++) {
+            const sx = sampleX(t);
+            if (Math.abs(sx - x) < 1e-6) break;
+            if (x > sx) lo = t;
+            else hi = t;
+            t = (lo + hi) * 0.5;
+          }
+          return sampleY(t);
+        };
+      }
+
+      const easeInOut = makeCubicBezier(0.65, 0, 0.35, 1);
+      const easeOut = makeCubicBezier(0.22, 1, 0.36, 1);
+      const easeStamp = makeCubicBezier(0.16, 1, 0.3, 1);
+
+      const clamp01 = (v) => Math.max(0, Math.min(1, v));
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const prog = (t, start, dur) => clamp01((t - start) / dur);
+
+      function hexToRgb(hex) {
+        const n = Number.parseInt(hex.slice(1), 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      }
+
+      function mixColor(hexA, hexB, t) {
+        const p = clamp01(t);
+        const [r1, g1, b1] = hexToRgb(hexA);
+        const [r2, g2, b2] = hexToRgb(hexB);
+        const r = Math.round(lerp(r1, r2, p));
+        const g = Math.round(lerp(g1, g2, p));
+        const b = Math.round(lerp(b1, b2, p));
+        return `rgb(${r},${g},${b})`;
+      }
+
+      function rgba(hex, alpha) {
+        const [r, g, b] = hexToRgb(hex);
+        return `rgba(${r},${g},${b},${clamp01(alpha).toFixed(4)})`;
+      }
+
+      function fontUI(lang, weight, px) {
+        const fam =
+          lang === "zh"
+            ? '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif'
+            : 'Inter, "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif';
+        return `${weight} ${px}px ${fam}`;
+      }
+
+      function fontMono(weight, px) {
+        return `${weight} ${px}px "Cascadia Mono", "JetBrains Mono", Consolas, Menlo, monospace`;
+      }
+
+      function roundRectPath(x, y, w, h, r) {
+        const radius = Math.max(0, Math.min(r, w * 0.5, h * 0.5));
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, radius);
+      }
+
+      function fillStrokeRoundRect(x, y, w, h, r, fill, stroke, lineWidth = 1.25) {
+        roundRectPath(x, y, w, h, r);
+        if (fill) {
+          ctx.fillStyle = fill;
+          ctx.fill();
+        }
+        if (stroke && lineWidth > 0) {
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = lineWidth;
+          ctx.stroke();
+        }
+      }
+
+      // Pre-compute polyline length & partial/point sampling
+      function buildOrthogonalRoundedPoints(waypoints, cornerRadius = 10, arcSteps = 5) {
+        if (waypoints.length <= 2) return waypoints.slice();
+        const pts = [waypoints[0]];
+        for (let i = 1; i < waypoints.length - 1; i++) {
+          const prev = waypoints[i - 1];
+          const curr = waypoints[i];
+          const next = waypoints[i + 1];
+          const v1x = curr[0] - prev[0];
+          const v1y = curr[1] - prev[1];
+          const v2x = next[0] - curr[0];
+          const v2y = next[1] - curr[1];
+          const len1 = Math.hypot(v1x, v1y);
+          const len2 = Math.hypot(v2x, v2y);
+          const r = Math.min(cornerRadius, len1 * 0.45, len2 * 0.45);
+          if (r < 1) {
+            pts.push(curr);
+            continue;
+          }
+          const pA = [curr[0] - (v1x / len1) * r, curr[1] - (v1y / len1) * r];
+          const pB = [curr[0] + (v2x / len2) * r, curr[1] + (v2y / len2) * r];
+          for (let s = 0; s <= arcSteps; s++) {
+            const u = s / arcSteps;
+            const iu = 1 - u;
+            pts.push([
+              iu * iu * pA[0] + 2 * iu * u * curr[0] + u * u * pB[0],
+              iu * iu * pA[1] + 2 * iu * u * curr[1] + u * u * pB[1],
+            ]);
+          }
+        }
+        pts.push(waypoints[waypoints.length - 1]);
+        return pts;
+      }
+
+      function resamplePolyline(points, sampleCount = 36) {
+        const segLens = [0];
+        let total = 0;
+        for (let i = 1; i < points.length; i++) {
+          total += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+          segLens.push(total);
+        }
+        if (total < 1e-3) {
+          return Array.from({ length: sampleCount }, () => [points[0][0], points[0][1]]);
+        }
+        const out = [];
+        let segIdx = 0;
+        for (let s = 0; s < sampleCount; s++) {
+          const targetDist = (s / (sampleCount - 1)) * total;
+          while (segIdx < segLens.length - 2 && segLens[segIdx + 1] < targetDist) {
+            segIdx++;
+          }
+          const d0 = segLens[segIdx];
+          const d1 = segLens[segIdx + 1];
+          const u = d1 > d0 ? (targetDist - d0) / (d1 - d0) : 0;
+          out.push([
+            lerp(points[segIdx][0], points[segIdx + 1][0], u),
+            lerp(points[segIdx][1], points[segIdx + 1][1], u),
+          ]);
+        }
+        return out;
+      }
+
+      function sampleQuadBezier(p0, ctrl, p1, sampleCount = 36) {
+        const raw = [];
+        for (let i = 0; i < sampleCount; i++) {
+          const u = i / (sampleCount - 1);
+          const iu = 1 - u;
+          raw.push([
+            iu * iu * p0[0] + 2 * iu * u * ctrl[0] + u * u * p1[0],
+            iu * iu * p0[1] + 2 * iu * u * ctrl[1] + u * u * p1[1],
+          ]);
+        }
+        return resamplePolyline(raw, sampleCount);
+      }
+
+      function trimSegmentEndpoints(p0, p1, trimStart, trimEnd) {
+        const dx = p1[0] - p0[0];
+        const dy = p1[1] - p0[1];
+        const len = Math.hypot(dx, dy) || 1;
+        return [
+          [p0[0] + (dx / len) * trimStart, p0[1] + (dy / len) * trimStart],
+          [p1[0] - (dx / len) * trimEnd, p1[1] - (dy / len) * trimEnd],
+        ];
+      }
+
+      function drawPartialPolyline(pts, endFrac, startFrac = 0) {
+        const sF = clamp01(startFrac);
+        const eF = clamp01(endFrac);
+        if (eF <= sF + 0.001 || pts.length < 2) return null;
+
+        const cum = [0];
+        let total = 0;
+        for (let i = 1; i < pts.length; i++) {
+          total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+          cum.push(total);
+        }
+        if (total < 1) return null;
+
+        const dStart = sF * total;
+        const dEnd = eF * total;
+
+        const pointAt = (dist) => {
+          let idx = 0;
+          while (idx < cum.length - 2 && cum[idx + 1] < dist) idx++;
+          const seg = cum[idx + 1] - cum[idx];
+          const u = seg > 0 ? (dist - cum[idx]) / seg : 0;
+          const x = lerp(pts[idx][0], pts[idx + 1][0], u);
+          const y = lerp(pts[idx][1], pts[idx + 1][1], u);
+          const ang = Math.atan2(pts[idx + 1][1] - pts[idx][1], pts[idx + 1][0] - pts[idx][0]);
+          return { x, y, ang, idx };
+        };
+
+        const pS = pointAt(dStart);
+        const pE = pointAt(dEnd);
+
+        ctx.beginPath();
+        ctx.moveTo(pS.x, pS.y);
+        for (let i = pS.idx + 1; i <= pE.idx; i++) {
+          ctx.lineTo(pts[i][0], pts[i][1]);
+        }
+        ctx.lineTo(pE.x, pE.y);
+        ctx.stroke();
+
+        return pE;
+      }
+
+      function drawArrowHead(x, y, angle, size, color, lineWidth = 2) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+        ctx.beginPath();
+        ctx.moveTo(-size, -size * 0.62);
+        ctx.lineTo(0, 0);
+        ctx.lineTo(-size, size * 0.62);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = lineWidth;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // Canonical Data from examples/demo-wiki (8 Nodes, 12 Edges)
+      // =========================================================================
+      const RAG_FRAGMENTS = [
+        {
+          dx: -416,
+          dy: -155,
+          deg: -3.2,
+          file: "chunk_042.md",
+          badgeEn: "Revision unknown",
+          badgeZh: "版本未标记",
+          warn: true,
+          textEn: '"streakDays >= 7 grants 50 pts..."',
+          textZh: "“连签满 7 天额外发放 50 积分…”",
+        },
+        {
+          dx: 0,
+          dy: -175,
+          deg: 2.4,
+          file: "checkin_notes.txt",
+          badgeEn: "Top-k · 0.81",
+          badgeZh: "相似度 · 0.81",
+          warn: false,
+          textEn: '"mtop.example.checkin.do entry..."',
+          textZh: "“签到入口 mtop.example.checkin.do”",
+        },
+        {
+          dx: 416,
+          dy: -145,
+          deg: -2.1,
+          file: "reward_faq.md",
+          badgeEn: "Revision unknown",
+          badgeZh: "版本未标记",
+          warn: true,
+          textEn: '"writes user_points_ledger row..."',
+          textZh: "“写入积分流水表 user_points_ledger”",
+        },
+        {
+          dx: -406,
+          dy: 145,
+          deg: 2.9,
+          file: "sdk_snippet.md",
+          badgeEn: "No repo link",
+          badgeZh: "未关联源码仓",
+          warn: false,
+          textEn: '"DemoConfig.getData(checkin.v1)..."',
+          textZh: "“调用 DemoConfig.getData 读配置…”",
+        },
+        {
+          dx: 6,
+          dy: 165,
+          deg: -2.4,
+          file: "ab_experiment.md",
+          badgeEn: "Boundary unknown",
+          badgeZh: "场景边界未知",
+          warn: false,
+          textEn: '"exp.checkin.streak.bonus..."',
+          textZh: "“实验 exp.checkin.streak.bonus…”",
+        },
+        {
+          dx: 414,
+          dy: 138,
+          deg: 1.9,
+          file: "mall_redeem.md",
+          badgeEn: "Top-k · 0.74",
+          badgeZh: "相似度 · 0.74",
+          warn: false,
+          textEn: '"redeemPointsForReward(skuId)..."',
+          textZh: "“积分商城扣减积分兑换权益…”",
+        },
+      ];
+
+      const NODES = [
+        {
+          id: "business-infrastructure",
+          type: "domain",
+          titleEn: "Business Infra",
+          titleZh: "业务基建",
+          org: { x: 1190, y: 825, r: 26 },
+          hier: { x: 480, y: 222, w: 336, h: 56 },
+          hierBg: "#fff7ed",
+          hierBorder: "#fdba74",
+          hierInk: "#7c2d12",
+        },
+        {
+          id: "demo-growth",
+          type: "domain",
+          titleEn: "Demo Growth",
+          titleZh: "示例互动增长",
+          org: { x: 855, y: 215, r: 26 },
+          hier: { x: 1016, y: 222, w: 336, h: 56 },
+          hierBg: "#f5f3ff",
+          hierBorder: "#c4b5fd",
+          hierInk: "#3b0764",
+        },
+        {
+          id: "live-interaction",
+          type: "domain",
+          titleEn: "Live Interaction",
+          titleZh: "直播间互动玩法",
+          org: { x: 1525, y: 230, r: 26 },
+          hier: { x: 1556, y: 222, w: 344, h: 56 },
+          hierBg: "#ecfeff",
+          hierBorder: "#67e8f9",
+          hierInk: "#164e63",
+        },
+        {
+          id: "demo-growth/daily-check-in",
+          type: "scene",
+          titleEn: "Daily Check-In",
+          titleZh: "签到领积分",
+          org: { x: 1055, y: 445, r: 23 },
+          hier: { x: 1016, y: 410, w: 376, h: 62 },
+          hierBg: "#eff6ff",
+          hierBorder: "#2563eb",
+          hierInk: "#0f172a",
+        },
+        {
+          id: "demo-growth/points-mall-exchange",
+          type: "scene",
+          titleEn: "Points Mall Exchange",
+          titleZh: "积分商城兑换",
+          org: { x: 665, y: 485, r: 23 },
+          hier: { x: 1016, y: 540, w: 376, h: 62 },
+          hierBg: "#eff6ff",
+          hierBorder: "#2563eb",
+          hierInk: "#0f172a",
+        },
+        {
+          id: "live-interaction/red-packet-rain",
+          type: "scene",
+          titleEn: "Red Packet Rain",
+          titleZh: "直播间红包雨",
+          org: { x: 1475, y: 475, r: 23 },
+          hier: { x: 1556, y: 475, w: 364, h: 62 },
+          hierBg: "#eff6ff",
+          hierBorder: "#2563eb",
+          hierInk: "#0f172a",
+        },
+        {
+          id: "business-infrastructure/demo-config-sdk",
+          type: "infrastructure",
+          titleEn: "Config SDK",
+          titleZh: "示例配置接入",
+          org: { x: 1010, y: 668, r: 21 },
+          hier: { x: 480, y: 694, w: 356, h: 58 },
+          hierBg: "#f1f5f9",
+          hierBorder: "#475569",
+          hierInk: "#0f172a",
+        },
+        {
+          id: "business-infrastructure/experiment-ab-sdk",
+          type: "infrastructure",
+          titleEn: "Experiment SDK",
+          titleZh: "AB实验分流接入",
+          org: { x: 1375, y: 668, r: 21 },
+          hier: { x: 480, y: 782, w: 356, h: 58 },
+          hierBg: "#f1f5f9",
+          hierBorder: "#475569",
+          hierInk: "#0f172a",
+        },
+      ];
+
+      const NODE_BY_ID = new Map(NODES.map((n) => [n.id, n]));
+
+      const COLUMNS = [
+        { left: 244, top: 156, width: 472, height: 704 },
+        { left: 760, top: 156, width: 512, height: 704 },
+        { left: 1308, top: 156, width: 496, height: 704 },
+      ];
+
+      const TIERS = [
+        { y: 222, en: "01 Domain", zh: "01 领域" },
+        { y: 475, en: "02 Scene", zh: "02 场景" },
+        { y: 738, en: "03 Infra", zh: "03 知识" },
+      ];
+
+      function makeEdgeSamples(sourceId, targetId, type, orgCtrlOffset, hierWaypoints) {
+        const s = NODE_BY_ID.get(sourceId);
+        const t = NODE_BY_ID.get(targetId);
+        const [p0, p1] = trimSegmentEndpoints(
+          [s.org.x, s.org.y],
+          [t.org.x, t.org.y],
+          s.org.r + 3,
+          t.org.r + (type === "depends_on" ? 5 : 3),
+        );
+        const midX = (p0[0] + p1[0]) * 0.5 + (orgCtrlOffset ? orgCtrlOffset[0] : 0);
+        const midY = (p0[1] + p1[1]) * 0.5 + (orgCtrlOffset ? orgCtrlOffset[1] : 0);
+        const orgSamples = sampleQuadBezier(p0, [midX, midY], p1, 40);
+        const hierRounded = buildOrthogonalRoundedPoints(hierWaypoints, 10, 5);
+        const hierSamples = resamplePolyline(hierRounded, 40);
+        return { id: `${type}:${sourceId}->${targetId}`, sourceId, targetId, type, orgSamples, hierSamples };
+      }
+
+      const EDGES = [
+        // 5 belongs_to dashed edges
+        makeEdgeSamples("demo-growth", "demo-growth/daily-check-in", "belongs_to", [0, 0], [
+          [1016, 250],
+          [1016, 379],
+        ]),
+        makeEdgeSamples("demo-growth", "demo-growth/points-mall-exchange", "belongs_to", [-16, -10], [
+          [848, 250],
+          [802, 250],
+          [802, 540],
+          [828, 540],
+        ]),
+        makeEdgeSamples("live-interaction", "live-interaction/red-packet-rain", "belongs_to", [0, 0], [
+          [1556, 250],
+          [1556, 444],
+        ]),
+        makeEdgeSamples(
+          "business-infrastructure",
+          "business-infrastructure/demo-config-sdk",
+          "belongs_to",
+          [-10, 12],
+          [
+            [312, 250],
+            [278, 250],
+            [278, 694],
+            [302, 694],
+          ],
+        ),
+        makeEdgeSamples(
+          "business-infrastructure",
+          "business-infrastructure/experiment-ab-sdk",
+          "belongs_to",
+          [10, 12],
+          [
+            [312, 250],
+            [278, 250],
+            [278, 782],
+            [302, 782],
+          ],
+        ),
+
+        // 7 depends_on solid directed edges (arrow points to target!)
+        makeEdgeSamples(
+          "demo-growth/points-mall-exchange",
+          "demo-growth/daily-check-in",
+          "depends_on",
+          [0, -14],
+          [
+            [1016, 509],
+            [1016, 443],
+          ],
+        ),
+        makeEdgeSamples(
+          "live-interaction/red-packet-rain",
+          "demo-growth/daily-check-in",
+          "depends_on",
+          [0, -18],
+          [
+            [1374, 475],
+            [1290, 475],
+            [1290, 410],
+            [1206, 410],
+          ],
+        ),
+        makeEdgeSamples(
+          "demo-growth/daily-check-in",
+          "business-infrastructure/demo-config-sdk",
+          "depends_on",
+          [-12, 0],
+          [
+            [828, 400],
+            [718, 400],
+            [718, 694],
+            [660, 694],
+          ],
+        ),
+        makeEdgeSamples(
+          "demo-growth/daily-check-in",
+          "business-infrastructure/experiment-ab-sdk",
+          "depends_on",
+          [18, -10],
+          [
+            [828, 420],
+            [738, 420],
+            [738, 782],
+            [660, 782],
+          ],
+        ),
+        makeEdgeSamples(
+          "demo-growth/points-mall-exchange",
+          "business-infrastructure/demo-config-sdk",
+          "depends_on",
+          [-26, 26],
+          [
+            [828, 550],
+            [698, 550],
+            [698, 680],
+            [660, 680],
+          ],
+        ),
+        makeEdgeSamples(
+          "live-interaction/red-packet-rain",
+          "business-infrastructure/demo-config-sdk",
+          "depends_on",
+          [20, 44],
+          [
+            [1518, 506],
+            [1518, 654],
+            [680, 654],
+            [680, 708],
+            [660, 708],
+          ],
+        ),
+        makeEdgeSamples(
+          "live-interaction/red-packet-rain",
+          "business-infrastructure/experiment-ab-sdk",
+          "depends_on",
+          [16, 12],
+          [
+            [1556, 506],
+            [1556, 782],
+            [660, 782],
+          ],
+        ),
+      ];
+
+      // Reverse paths for Act III 1-hop blast-radius pulses (underlying arrows stay unflipped!)
+      const REVERSE_PULSE_MALL = buildOrthogonalRoundedPoints(
+        [
+          [1016, 441],
+          [1016, 509],
+        ],
+        8,
+        4,
+      );
+      const REVERSE_PULSE_RAIN = buildOrthogonalRoundedPoints(
+        [
+          [1204, 410],
+          [1290, 410],
+          [1290, 475],
+          [1374, 475],
+        ],
+        10,
+        5,
+      );
+
+      // =========================================================================
+      // Reusable Sub-Renderers
+      // =========================================================================
+      function drawDotGrid() {
+        ctx.fillStyle = "#fbfcfe";
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = "#e2e8f0";
+        const pitch = 22;
+        for (let y = 18; y < H; y += pitch) {
+          for (let x = 18; x < W; x += pitch) {
+            ctx.beginPath();
+            ctx.arc(x, y, 1.05, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      function drawRagFragments(lang, convMode, convT, alphaMul = 1) {
+        if (alphaMul <= 0.001) return;
+        const centerAnchorX = 960;
+        const centerAnchorY = 548;
+
+        for (let i = 0; i < RAG_FRAGMENTS.length; i++) {
+          const item = RAG_FRAGMENTS[i];
+          let p = 0;
+          if (convMode === "converge") {
+            p = easeInOut(prog(convT, 1.15 + i * 0.035, 0.65));
+          } else if (convMode === "restore") {
+            // 1 -> 0 as loop restores exact t=0 layout
+            p = 1 - convT;
+          }
+
+          const cardAlpha = clamp01((1 - p * 1.08) * alphaMul);
+          if (cardAlpha <= 0.002) continue;
+
+          const x = lerp(centerAnchorX + item.dx, centerAnchorX, p);
+          const y = lerp(centerAnchorY + item.dy, centerAnchorY, p);
+          const scale = lerp(1, convMode === "converge" ? 0.22 : 0.9, p);
+          const rot = lerp((item.deg * Math.PI) / 180, 0, p);
+
+          ctx.save();
+          ctx.globalAlpha = cardAlpha;
+          ctx.translate(x, y);
+          ctx.rotate(rot);
+          ctx.scale(scale, scale);
+
+          const cw = 382;
+          const ch = 128;
+          ctx.shadowColor = "rgba(15, 23, 42, 0.06)";
+          ctx.shadowBlur = 14;
+          ctx.shadowOffsetY = 4;
+          fillStrokeRoundRect(-cw / 2, -ch / 2, cw, ch, 12, "#ffffff", "#cbd5e1", 1.25);
+          ctx.shadowColor = "transparent";
+
+          // File name
+          ctx.font = fontMono(600, 17);
+          ctx.fillStyle = "#334155";
+          ctx.textBaseline = "middle";
+          ctx.textAlign = "left";
+          ctx.fillText(item.file, -cw / 2 + 20, -ch / 2 + 30);
+
+          // Warning / metadata pill
+          const badgeText = lang === "zh" ? item.badgeZh : item.badgeEn;
+          ctx.font = fontUI(lang, 600, 14.5);
+          const bw = ctx.measureText(badgeText).width + 20;
+          const bx = cw / 2 - 18 - bw;
+          const by = -ch / 2 + 16;
+          fillStrokeRoundRect(
+            bx,
+            by,
+            bw,
+            28,
+            999,
+            item.warn ? "#fffbeb" : "#f1f5f9",
+            item.warn ? "#fde68a" : "#e2e8f0",
+            1,
+          );
+          ctx.fillStyle = item.warn ? "#92400e" : "#475569";
+          ctx.textAlign = "center";
+          ctx.fillText(badgeText, bx + bw / 2, by + 14.5);
+
+          // Snippet line
+          ctx.font = lang === "zh" ? fontUI("zh", 500, 17.5) : fontMono(500, 15.5);
+          ctx.fillStyle = "#475569";
+          ctx.textAlign = "left";
+          ctx.fillText(lang === "zh" ? item.textZh : item.textEn, -cw / 2 + 20, -ch / 2 + 84);
+
+          ctx.restore();
+        }
+
+        // Act I Opening Title Banner (exact t=0 match!)
+        const headerOut = convMode === "converge" ? 1 - easeInOut(prog(convT, 1.1, 0.55)) : convT;
+        const hAlpha = clamp01(headerOut * alphaMul);
+        if (hAlpha > 0.002) {
+          ctx.save();
+          ctx.globalAlpha = hAlpha;
+
+          // Eyebrow pill
+          const eyebrow =
+            lang === "zh"
+              ? "ACT I · 传统向量检索切片（Vector RAG）"
+              : "ACT I · TRADITIONAL VECTOR RAG CHUNKS";
+          ctx.font = fontUI(lang, 650, 17);
+          const ew = ctx.measureText(eyebrow).width + 36;
+          fillStrokeRoundRect((W - ew) / 2, 68, ew, 36, 999, "#ffffff", "#e2e8f0", 1.25);
+          ctx.fillStyle = "#475569";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(eyebrow, W / 2, 86.5);
+
+          // Crisp Headline (>= 36px for 960x540 WebP legibility)
+          ctx.font = fontUI(lang, 700, 38);
+          ctx.fillStyle = "#0f172a";
+          const headline =
+            lang === "zh"
+              ? "零散检索切片，缺失场景边界与源码基线"
+              : "Scattered chunks lose scene boundaries & commits";
+          ctx.fillText(headline, W / 2, 146);
+
+          ctx.restore();
+        }
+      }
+
+      function drawProductTopBar(lang, alpha, isHierarchy) {
+        if (alpha <= 0.002) return;
+        ctx.save();
+        ctx.globalAlpha = clamp01(alpha);
+
+        // White bar
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, W, 68);
+        ctx.strokeStyle = "#e2e8f0";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, 68);
+        ctx.lineTo(W, 68);
+        ctx.stroke();
+
+        // Left Indigo/Violet Brand Badge (authentic product mark)
+        const grad = ctx.createLinearGradient(28, 14, 68, 54);
+        grad.addColorStop(0, "#6366f1");
+        grad.addColorStop(1, "#7c3aed");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(48, 34, 19, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Mini network icon inside badge
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(48, 26);
+        ctx.lineTo(48, 34);
+        ctx.moveTo(41, 34);
+        ctx.lineTo(55, 34);
+        ctx.moveTo(41, 34);
+        ctx.lineTo(41, 41);
+        ctx.moveTo(55, 34);
+        ctx.lineTo(55, 41);
+        ctx.stroke();
+        ctx.fillStyle = "#ffffff";
+        for (const [nx, ny] of [
+          [48, 24],
+          [41, 42],
+          [55, 42],
+        ]) {
+          ctx.beginPath();
+          ctx.arc(nx, ny, 2.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Title & Subtitle
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.font = fontUI(lang, 700, 20);
+        ctx.fillStyle = "#0f172a";
+        ctx.fillText(lang === "zh" ? "业务知识图谱" : "Open LiveX Wiki", 78, 25);
+
+        ctx.font = fontUI(lang, 500, 14);
+        ctx.fillStyle = "#475569";
+        ctx.fillText(
+          lang === "zh"
+            ? "demo-livex-wiki · 领域、场景与共享知识"
+            : "demo-livex-wiki · Domains, Scenes & Shared Infra",
+          78,
+          46,
+        );
+
+        // Center Search Pill
+        fillStrokeRoundRect(570, 14, 540, 40, 999, "#f8fafc", "#e2e8f0", 1);
+        ctx.font = fontUI(lang, 500, 15);
+        ctx.fillStyle = "#64748b";
+        ctx.fillText(
+          lang === "zh"
+            ? "⌕  搜索领域、场景、知识、别名或 Entry ID"
+            : "⌕  Search domains, scenes, aliases, or Entry ID",
+          592,
+          34.5,
+        );
+        fillStrokeRoundRect(1036, 20, 62, 28, 6, "#ffffff", "#e2e8f0", 1);
+        ctx.font = fontUI("en", 600, 13);
+        ctx.fillStyle = "#475569";
+        ctx.textAlign = "center";
+        ctx.fillText("Ctrl+K", 1067, 34.5);
+
+        // Right Layout Switcher + Stats Pill
+        const swX = 1236;
+        fillStrokeRoundRect(swX, 14, 248, 40, 10, "#f8fafc", "#e2e8f0", 1);
+        const pillX = lerp(swX + 4, swX + 124, isHierarchy);
+        fillStrokeRoundRect(pillX, 18, 120, 32, 7, "#0f172a", null, 0);
+        ctx.font = fontUI(lang, 600, 14.5);
+        ctx.fillStyle = isHierarchy < 0.5 ? "#ffffff" : "#475569";
+        ctx.fillText(lang === "zh" ? "有机布局" : "Organic", swX + 64, 34.5);
+        ctx.fillStyle = isHierarchy >= 0.5 ? "#ffffff" : "#475569";
+        ctx.fillText(lang === "zh" ? "依赖层次" : "Hierarchy", swX + 184, 34.5);
+
+        // Stats pill
+        fillStrokeRoundRect(1504, 14, 388, 40, 10, "#ffffff", "#e2e8f0", 1);
+        ctx.font = fontUI(lang, 600, 14.5);
+        ctx.fillStyle = "#334155";
+        ctx.fillText(
+          lang === "zh"
+            ? "3 领域  |  3 场景  |  2 知识  |  7 依赖"
+            : "3 Domains  |  3 Scenes  |  2 Infra  |  7 Deps",
+          1698,
+          34.5,
+        );
+
+        ctx.restore();
+      }
+
+      function drawStepTracker(lang, t, alpha) {
+        if (alpha <= 0.002) return;
+        ctx.save();
+        ctx.globalAlpha = clamp01(alpha);
+
+        const x = 48;
+        const y = 96;
+        const w = 456;
+        const h = 368;
+
+        ctx.shadowColor = "rgba(15, 23, 42, 0.07)";
+        ctx.shadowBlur = 18;
+        ctx.shadowOffsetY = 6;
+        fillStrokeRoundRect(x, y, w, h, 14, "#ffffff", "#e2e8f0", 1.25);
+        ctx.shadowColor = "transparent";
+
+        // Card header
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.font = fontUI(lang, 700, 14.5);
+        ctx.fillStyle = "#4f46e5";
+        ctx.fillText(
+          lang === "zh" ? "ACT II · 五步渐进式消费协议" : "ACT II · 5-STEP CONSUMPTION PROTOCOL",
+          x + 22,
+          y + 28,
+        );
+
+        fillStrokeRoundRect(x + w - 108, y + 15, 88, 26, 999, "#f1f5f9", "#e2e8f0", 1);
+        ctx.font = fontMono(600, 12.5);
+        ctx.fillStyle = "#475569";
+        ctx.textAlign = "center";
+        ctx.fillText("read-only", x + w - 64, y + 28.5);
+
+        ctx.strokeStyle = "#f1f5f9";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x + 20, y + 50);
+        ctx.lineTo(x + w - 20, y + 50);
+        ctx.stroke();
+
+        const steps = [
+          {
+            num: "01",
+            start: 4.0,
+            end: 4.75,
+            en: "Discover Domain",
+            zh: "发现业务领域",
+            sub: "demo-growth",
+          },
+          {
+            num: "02",
+            start: 4.75,
+            end: 5.5,
+            en: "Select Scene",
+            zh: "定位目标场景",
+            sub: "daily-check-in",
+          },
+          {
+            num: "03",
+            start: 5.5,
+            end: 6.25,
+            en: "Select Core Chain",
+            zh: "选取核心链路",
+            sub: "checkin.do · L1→L4",
+          },
+          {
+            num: "04",
+            start: 6.25,
+            end: 7.0,
+            en: "Expand Direct Deps",
+            zh: "展开直接依赖",
+            sub: "depth=1 · 2 SDKs",
+          },
+          {
+            num: "05",
+            start: 7.0,
+            end: 8.2,
+            en: "Verify Live Source",
+            zh: "回源事实核验",
+            sub: "CheckinController ✓",
+          },
+        ];
+
+        steps.forEach((st, idx) => {
+          const ry = y + 62 + idx * 58;
+          const isActive = t >= st.start && t < st.end;
+          const isDone = t >= st.end || (idx === 4 && t >= 7.25);
+
+          if (isActive) {
+            fillStrokeRoundRect(x + 14, ry, w - 28, 50, 10, "#eef2ff", "#c7d2fe", 1.25);
+          }
+
+          // Number / Check pill
+          const badgeFill = isDone ? "#ecfdf5" : isActive ? "#4f46e5" : "#f1f5f9";
+          const badgeStroke = isDone ? "#a7f3d0" : isActive ? "#4f46e5" : "#cbd5e1";
+          fillStrokeRoundRect(x + 26, ry + 10, 34, 30, 7, badgeFill, badgeStroke, 1);
+
+          ctx.font = fontMono(700, 14);
+          ctx.fillStyle = isDone ? "#065f46" : isActive ? "#ffffff" : "#475569";
+          ctx.textAlign = "center";
+          ctx.fillText(isDone ? "✓" : st.num, x + 43, ry + 25.5);
+
+          // Step Title
+          ctx.textAlign = "left";
+          ctx.font = fontUI(lang, 650, 18.5);
+          ctx.fillStyle = isActive || isDone ? "#0f172a" : "#475569";
+          ctx.fillText(lang === "zh" ? st.zh : st.en, x + 72, ry + 25.5);
+
+          // Right mono target
+          ctx.textAlign = "right";
+          ctx.font = fontMono(500, 13.5);
+          ctx.fillStyle = isDone ? "#065f46" : isActive ? "#4f46e5" : "#64748b";
+          ctx.fillText(st.sub, x + w - 24, ry + 25.5);
+        });
+
+        ctx.restore();
+      }
+
+      function drawInspectorDrawer(lang, slideP) {
+        if (slideP <= 0.002) return;
+        const dw = 468;
+        const x = lerp(W, W - dw, slideP);
+        const y = 68;
+        const dh = H - y;
+
+        ctx.save();
+        ctx.shadowColor = "rgba(15, 23, 42, 0.10)";
+        ctx.shadowBlur = 28;
+        ctx.shadowOffsetX = -8;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(x, y, dw, dh);
+        ctx.shadowColor = "transparent";
+
+        ctx.strokeStyle = "#e2e8f0";
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x, H);
+        ctx.stroke();
+
+        // Header block
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillRect(x + 1, y, dw - 1, 146);
+        ctx.beginPath();
+        ctx.moveTo(x, y + 146);
+        ctx.lineTo(x + dw, y + 146);
+        ctx.stroke();
+
+        // Type & Verified badges
+        fillStrokeRoundRect(x + 28, y + 22, 126, 30, 999, "#eff6ff", "#bfdbfe", 1);
+        ctx.fillStyle = "#3b82f6";
+        ctx.beginPath();
+        ctx.arc(x + 44, y + 37, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.font = fontUI(lang, 650, 14);
+        ctx.fillStyle = "#1e3a8a";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(lang === "zh" ? "业务场景" : "Scene · v1", x + 56, y + 37.5);
+
+        fillStrokeRoundRect(x + 164, y + 22, 186, 30, 999, "#ecfdf5", "#a7f3d0", 1);
+        ctx.font = fontUI(lang, 650, 14);
+        ctx.fillStyle = "#065f46";
+        ctx.fillText(lang === "zh" ? "✓ 已回源核验" : "✓ Verified · Fresh", x + 184, y + 37.5);
+
+        // Node Title
+        ctx.font = fontUI(lang, 700, 30);
+        ctx.fillStyle = "#0f172a";
+        ctx.fillText(lang === "zh" ? "签到领积分" : "Daily Check-In", x + 28, y + 82);
+
+        // Canonical ID pill
+        fillStrokeRoundRect(x + 28, y + 106, 264, 28, 6, "#ffffff", "#cbd5e1", 1);
+        ctx.font = fontMono(600, 14.5);
+        ctx.fillStyle = "#334155";
+        ctx.fillText("demo-growth/daily-check-in", x + 40, y + 120.5);
+
+        // Confidence Section Card
+        const cy = y + 172;
+        fillStrokeRoundRect(x + 28, cy, dw - 56, 306, 14, "#f8fafc", "#e2e8f0", 1.25);
+
+        ctx.font = fontUI(lang, 700, 18);
+        ctx.fillStyle = "#0f172a";
+        ctx.fillText(
+          lang === "zh" ? "质量门禁与置信度" : "Confidence & Quality Gate",
+          x + 48,
+          cy + 34,
+        );
+
+        // Static 56px focal confidence score (no rolling counter per spec!)
+        ctx.font = fontMono(700, 54);
+        ctx.fillStyle = "#065f46";
+        ctx.fillText("90%", x + 48, cy + 92);
+
+        fillStrokeRoundRect(x + 184, cy + 74, 212, 34, 8, "#ecfdf5", "#a7f3d0", 1);
+        ctx.font = fontUI(lang, 650, 15);
+        ctx.fillStyle = "#065f46";
+        ctx.textAlign = "center";
+        ctx.fillText(
+          lang === "zh" ? "待确认项：无" : "Pending items: None",
+          x + 290,
+          cy + 91.5,
+        );
+
+        // Main green bar
+        ctx.textAlign = "left";
+        fillStrokeRoundRect(x + 48, cy + 128, dw - 96, 12, 999, "#e2e8f0", null, 0);
+        fillStrokeRoundRect(x + 48, cy + 128, (dw - 96) * 0.9, 12, 999, "#10b981", null, 0);
+
+        // 4D Breakdown Grid (95% / 90% / 92% / 90%)
+        const dims = [
+          { en: "Architecture", zh: "架构完整性", v: 0.95, pct: "95%" },
+          { en: "Chain", zh: "链路覆盖度", v: 0.9, pct: "90%" },
+          { en: "Config", zh: "动态配置", v: 0.92, pct: "92%" },
+          { en: "Experiment", zh: "实验与灰度", v: 0.9, pct: "90%" },
+        ];
+        const cellW = (dw - 110) / 2;
+        dims.forEach((d, i) => {
+          const col = i % 2;
+          const row = Math.floor(i / 2);
+          const bx = x + 48 + col * (cellW + 14);
+          const by = cy + 158 + row * 64;
+          fillStrokeRoundRect(bx, by, cellW, 52, 8, "#ffffff", "#e2e8f0", 1);
+          ctx.font = fontUI(lang, 500, 14.5);
+          ctx.fillStyle = "#475569";
+          ctx.textAlign = "left";
+          ctx.fillText(lang === "zh" ? d.zh : d.en, bx + 12, by + 19);
+          ctx.font = fontMono(700, 15);
+          ctx.fillStyle = "#0f172a";
+          ctx.textAlign = "right";
+          ctx.fillText(d.pct, bx + cellW - 12, by + 19);
+          fillStrokeRoundRect(bx + 12, by + 35, cellW - 24, 6, 999, "#f1f5f9", null, 0);
+          fillStrokeRoundRect(bx + 12, by + 35, (cellW - 24) * d.v, 6, 999, "#4f46e5", null, 0);
+        });
+
+        // Pinned Repository Card
+        const ry = cy + 332;
+        ctx.textAlign = "left";
+        ctx.font = fontUI(lang, 700, 15);
+        ctx.fillStyle = "#475569";
+        ctx.fillText(
+          lang === "zh" ? "锚定代码仓库 (1)" : "PINNED REPOSITORY (1)",
+          x + 28,
+          ry,
+        );
+
+        fillStrokeRoundRect(x + 28, ry + 18, dw - 56, 118, 12, "#f8fafc", "#e2e8f0", 1.25);
+        ctx.font = fontMono(700, 16.5);
+        ctx.fillStyle = "#0f172a";
+        ctx.fillText("demo-team/demo-app-server", x + 46, ry + 48);
+
+        fillStrokeRoundRect(x + dw - 146, ry + 33, 98, 28, 6, "#eef2ff", "#c7d2fe", 1);
+        ctx.font = fontMono(700, 14.5);
+        ctx.fillStyle = "#3730a3";
+        ctx.textAlign = "center";
+        ctx.fillText("@fb416b93", x + dw - 97, ry + 47.5);
+
+        ctx.textAlign = "left";
+        fillStrokeRoundRect(x + 46, ry + 78, 156, 30, 6, "#ffffff", "#cbd5e1", 1);
+        ctx.font = fontMono(500, 14.5);
+        ctx.fillStyle = "#334155";
+        ctx.fillText("src/checkin/", x + 60, ry + 93.5);
+
+        fillStrokeRoundRect(x + 212, ry + 78, 82, 30, 6, "#ffffff", "#cbd5e1", 1);
+        ctx.fillStyle = "#334155";
+        ctx.textAlign = "center";
+        ctx.fillText("main", x + 253, ry + 93.5);
+        ctx.textAlign = "left";
+
+        // Direct Dependencies Chips
+        const dy = ry + 164;
+        ctx.font = fontUI(lang, 700, 15);
+        ctx.fillStyle = "#475569";
+        ctx.fillText(
+          lang === "zh" ? "直接依赖 (2)" : "DIRECT DEPENDENCIES (2)",
+          x + 28,
+          dy,
+        );
+        const dep1 = lang === "zh" ? "示例配置接入" : "Config SDK";
+        const dep2 = lang === "zh" ? "AB实验分流接入" : "Experiment SDK";
+        fillStrokeRoundRect(x + 28, dy + 18, 192, 36, 8, "#ffffff", "#cbd5e1", 1);
+        fillStrokeRoundRect(x + 232, dy + 18, 208, 36, 8, "#ffffff", "#cbd5e1", 1);
+        ctx.font = fontUI(lang, 600, 15.5);
+        ctx.fillStyle = "#334155";
+        ctx.fillText(`▪  ${dep1}`, x + 44, dy + 36.5);
+        ctx.fillText(`▪  ${dep2}`, x + 248, dy + 36.5);
+
+        ctx.restore();
+      }
+
+      function drawBottomPill(lang, text, subText, tone, alpha, scale = 1) {
+        if (alpha <= 0.002) return;
+        ctx.save();
+        ctx.globalAlpha = clamp01(alpha);
+
+        ctx.font = fontUI(lang, 700, 30);
+        const w1 = ctx.measureText(text).width;
+        let w2 = 0;
+        if (subText) {
+          ctx.font = fontUI(lang, 550, 20);
+          w2 = ctx.measureText(subText).width;
+        }
+        const boxW = Math.max(w1, w2) + 84;
+        const boxH = subText ? 94 : 64;
+        const cx = W / 2;
+        const cy = subText ? 954 : 972;
+
+        ctx.translate(cx, cy);
+        ctx.scale(scale, scale);
+
+        const styles = {
+          neutral: { bg: "#ffffff", border: "#cbd5e1", ink: "#0f172a", sub: "#475569" },
+          verified: { bg: "#ecfdf5", border: "#10b981", ink: "#065f46", sub: "#047857" },
+          drift: { bg: "#fff1f2", border: "#f43f5e", ink: "#9f1239", sub: "#be123c" },
+        }[tone];
+
+        ctx.shadowColor = "rgba(15, 23, 42, 0.08)";
+        ctx.shadowBlur = 20;
+        ctx.shadowOffsetY = 6;
+        fillStrokeRoundRect(
+          -boxW / 2,
+          -boxH / 2,
+          boxW,
+          boxH,
+          14,
+          styles.bg,
+          styles.border,
+          tone === "neutral" ? 1.25 : 2,
+        );
+        ctx.shadowColor = "transparent";
+
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = fontUI(lang, 700, 30);
+        ctx.fillStyle = styles.ink;
+        ctx.fillText(text, 0, subText ? -15 : 1);
+
+        if (subText) {
+          ctx.font = fontUI(lang, 550, 20);
+          ctx.fillStyle = styles.sub;
+          ctx.fillText(subText, 0, 22);
+        }
+
+        ctx.restore();
+      }
+
+      function drawAct3TopBar(lang, t, alpha) {
+        if (alpha <= 0.002) return;
+        ctx.save();
+        ctx.globalAlpha = clamp01(alpha);
+
+        const isGatePhase = t >= 13.05;
+        const y = 84;
+        const h = 52;
+        const w = 1140;
+        const x = (W - w) / 2;
+
+        ctx.shadowColor = "rgba(15, 23, 42, 0.06)";
+        ctx.shadowBlur = 14;
+        ctx.shadowOffsetY = 3;
+        fillStrokeRoundRect(
+          x,
+          y,
+          w,
+          h,
+          12,
+          "#ffffff",
+          isGatePhase ? "#a7f3d0" : "#cbd5e1",
+          1.5,
+        );
+        ctx.shadowColor = "transparent";
+
+        ctx.textBaseline = "middle";
+        const cy = y + h / 2 + 0.5;
+
+        if (!isGatePhase) {
+          // Source repo + Pinned SHA -> HEAD SHA + olw diff-impact
+          fillStrokeRoundRect(x + 12, y + 9, 290, 34, 8, "#f1f5f9", "#cbd5e1", 1);
+          ctx.font = fontUI(lang, 650, 16);
+          ctx.fillStyle = "#0f172a";
+          ctx.textAlign = "center";
+          ctx.fillText(
+            lang === "zh" ? "源码仓 · demo-app-server" : "Source repo · demo-app-server",
+            x + 157,
+            cy,
+          );
+
+          ctx.font = fontMono(700, 19);
+          ctx.fillStyle = "#0f172a";
+          ctx.textAlign = "left";
+          ctx.fillText("Pinned fb416b9  →  HEAD 6a98d01", x + 324, cy);
+
+          if (t >= 11.1) {
+            const cmdAlpha = easeOut(prog(t, 11.1, 0.25));
+            ctx.save();
+            ctx.globalAlpha *= cmdAlpha;
+            fillStrokeRoundRect(x + w - 266, y + 9, 252, 34, 8, "#fff1f2", "#fecdd3", 1.25);
+            ctx.font = fontMono(700, 17);
+            ctx.fillStyle = "#9f1239";
+            ctx.textAlign = "center";
+            ctx.fillText("$ olw diff-impact", x + w - 140, cy);
+            ctx.restore();
+          } else {
+            ctx.font = fontMono(500, 15.5);
+            ctx.fillStyle = "#475569";
+            ctx.textAlign = "right";
+            ctx.fillText("src/checkin/CheckinService.ts", x + w - 22, cy);
+          }
+        } else {
+          // Wiki PR · Scene-only + olw gate
+          fillStrokeRoundRect(x + 12, y + 9, 320, 34, 8, "#ecfdf5", "#a7f3d0", 1);
+          ctx.font = fontUI(lang, 700, 16.5);
+          ctx.fillStyle = "#065f46";
+          ctx.textAlign = "center";
+          ctx.fillText(
+            lang === "zh" ? "知识库 PR · 仅场景变更" : "Wiki PR · Scene-only update",
+            x + 172,
+            cy,
+          );
+
+          ctx.font = fontMono(600, 17.5);
+          ctx.fillStyle = "#334155";
+          ctx.textAlign = "left";
+          ctx.fillText("daily-check-in @ 6a98d01  ·  conf 0.90", x + 354, cy);
+
+          fillStrokeRoundRect(x + w - 252, y + 9, 238, 34, 8, "#0f172a", null, 0);
+          ctx.font = fontMono(700, 16.5);
+          ctx.fillStyle = "#ffffff";
+          ctx.textAlign = "center";
+          ctx.fillText("$ olw gate --strict", x + w - 133, cy);
+        }
+
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // Master Pure Deterministic Frame Renderer: renderFrame({ frame, fps, lang })
+      // =========================================================================
+      function renderFrame({ frame = 0, fps = 60, lang = "en" } = {}) {
+        const clampedFrame = Math.max(0, Math.min(959, Math.floor(frame)));
+        const rawT = clampedFrame / fps;
+
+        // Seamless loop lock: frames >= 15.85s (951..959) evaluate identically to frame 0!
+        const t = rawT >= 15.85 ? 0 : rawT;
+
+        // 1. Background Dot Grid (100% phase-locked across all 960 frames)
+        drawDotGrid();
+
+        // Pure opening frame shortcut (0 <= t < 1.82)
+        if (t < 1.82) {
+          drawRagFragments(lang, "converge", t, 1);
+
+          // Center Blueprint Anchor Ring emerging at 1.45s..1.82s
+          if (t >= 1.45) {
+            const ap = easeOut(prog(t, 1.45, 0.35));
+            ctx.save();
+            ctx.globalAlpha = ap;
+            ctx.beginPath();
+            ctx.arc(960, 540, lerp(8, 22, ap), 0, Math.PI * 2);
+            ctx.fillStyle = "#eff6ff";
+            ctx.fill();
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = "#2563eb";
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(960, 540, 7, 0, Math.PI * 2);
+            ctx.fillStyle = "#2563eb";
+            ctx.fill();
+            ctx.restore();
+          }
+          return true;
+        }
+
+        // Loop dissolve factor (15.10s -> 15.85s)
+        const loopDissolve = t >= 15.1 ? easeInOut(prog(t, 15.1, 0.75)) : 0;
+        const graphMasterAlpha = 1 - loopDissolve;
+
+        // Morph factor Organic (0) -> Hierarchy (1) across 8.00s -> 8.80s
+        const morph = easeInOut(prog(t, 8.0, 0.8));
+
+        // Drawer slide factor (in: 9.00..9.42s, hold: 9.42..10.35s, out: 10.35..10.72s)
+        let drawerSlide = 0;
+        if (t >= 9.0 && t < 10.35) {
+          drawerSlide = easeOut(prog(t, 9.0, 0.42));
+        } else if (t >= 10.35 && t < 10.72) {
+          drawerSlide = 1 - easeInOut(prog(t, 10.35, 0.37));
+        }
+
+        // Camera framing on Graph World Layer ONLY (UI overlays remain crisp 1.00x)
+        // - 2.0..3.1s: 1.00 -> 1.04x subtle push in Organic
+        // - 8.0..8.8s: settles back to 1.00x for 3-column Hierarchy
+        // - 9.0..10.72s: scales to 0.76x & shifts left so all 3 columns sit cleanly left of 468px drawer!
+        const orgCamBoost = lerp(0, 0.04, easeOut(prog(t, 2.0, 1.0))) * (1 - morph);
+        const drawerScale = lerp(1 + orgCamBoost, 0.76, drawerSlide);
+        const loopScale = lerp(1, 0.94, loopDissolve);
+        const camScale = drawerScale * loopScale;
+        const camOriginX = 1040;
+        const camOriginY = 510;
+        const camScreenX = lerp(1040, 752, drawerSlide);
+        const camScreenY = lerp(510, 524, drawerSlide);
+
+        // Expansion factor in Act I (1.82s -> 2.62s)
+        const expandP = easeOut(prog(t, 1.82, 0.75));
+        const belongsDrawP = easeOut(prog(t, 2.12, 0.52));
+        const dependsDrawP = easeOut(prog(t, 2.52, 0.62));
+
+        // Active Focus & Dimming State
+        const activeNodes = new Set();
+        const activeEdges = new Set();
+        let dimUnfocused = 0;
+
+        if (t >= 4.0 && t < 8.0) {
+          dimUnfocused = 0.58 * easeOut(prog(t, 4.0, 0.3)) * (1 - prog(t, 7.75, 0.25));
+          activeNodes.add("demo-growth");
+          if (t >= 4.75) {
+            activeNodes.add("demo-growth/daily-check-in");
+            activeEdges.add("belongs_to:demo-growth->demo-growth/daily-check-in");
+          }
+          if (t >= 6.25) {
+            activeNodes.add("business-infrastructure/demo-config-sdk");
+            activeNodes.add("business-infrastructure/experiment-ab-sdk");
+            activeEdges.add(
+              "depends_on:demo-growth/daily-check-in->business-infrastructure/demo-config-sdk",
+            );
+            activeEdges.add(
+              "depends_on:demo-growth/daily-check-in->business-infrastructure/experiment-ab-sdk",
+            );
+          }
+        } else if (t >= 8.95 && t < 10.65) {
+          activeNodes.add("demo-growth/daily-check-in");
+          activeNodes.add("demo-growth");
+          activeNodes.add("business-infrastructure/demo-config-sdk");
+          activeNodes.add("business-infrastructure/experiment-ab-sdk");
+          activeEdges.add("belongs_to:demo-growth->demo-growth/daily-check-in");
+          activeEdges.add(
+            "depends_on:demo-growth/daily-check-in->business-infrastructure/demo-config-sdk",
+          );
+          activeEdges.add(
+            "depends_on:demo-growth/daily-check-in->business-infrastructure/experiment-ab-sdk",
+          );
+        }
+
+        // =====================================================================
+        // Draw Graph World Layer
+        // =====================================================================
+        if (graphMasterAlpha > 0.002) {
+          ctx.save();
+          ctx.globalAlpha = graphMasterAlpha;
+          ctx.translate(camScreenX, camScreenY);
+          ctx.scale(camScale, camScale);
+          ctx.translate(-camOriginX, -camOriginY);
+
+          // 1. Hierarchy Background Domain Columns & Left Swimlane Tier Pills (fade in with morph)
+          const hierDecorAlpha = clamp01((morph - 0.22) / 0.78);
+          if (hierDecorAlpha > 0.002) {
+            ctx.save();
+            ctx.globalAlpha *= hierDecorAlpha;
+            for (const col of COLUMNS) {
+              fillStrokeRoundRect(
+                col.left,
+                col.top,
+                col.width,
+                col.height,
+                16,
+                "rgba(248, 250, 252, 0.76)",
+                "#e2e8f0",
+                1.25,
+              );
+            }
+            for (const tier of TIERS) {
+              fillStrokeRoundRect(82, tier.y - 21, 134, 42, 10, "#ffffff", "#cbd5e1", 1.25);
+              ctx.font = fontUI(lang, 700, 17);
+              ctx.fillStyle = "#334155";
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.fillText(lang === "zh" ? tier.zh : tier.en, 149, tier.y + 0.5);
+            }
+            ctx.restore();
+          }
+
+          // 2. Edges (morphed sample-by-sample between Organic curve & Hierarchy orthogonal path)
+          for (const edge of EDGES) {
+            const drawFrac = edge.type === "belongs_to" ? belongsDrawP : dependsDrawP;
+            if (drawFrac <= 0.002) continue;
+
+            const isActEdge = activeEdges.has(edge.id);
+            const edgeDimAlpha = isActEdge ? 1 : 1 - dimUnfocused * 0.72;
+
+            const blendedPts = edge.orgSamples.map((pt, idx) => {
+              const hPt = edge.hierSamples[idx];
+              const targetX = lerp(pt[0], hPt[0], morph);
+              const targetY = lerp(pt[1], hPt[1], morph);
+              return [lerp(960, targetX, expandP), lerp(540, targetY, expandP)];
+            });
+
+            ctx.save();
+            ctx.globalAlpha *= edgeDimAlpha;
+
+            if (edge.type === "belongs_to") {
+              ctx.setLineDash([6, 5]);
+              ctx.strokeStyle = isActEdge ? "#475569" : "#cbd5e1";
+              ctx.lineWidth = isActEdge ? 2.1 : 1.5;
+              drawPartialPolyline(blendedPts, drawFrac, 0);
+              ctx.setLineDash([]);
+            } else {
+              const strokeCol = isActEdge
+                ? morph > 0.5
+                  ? "#2563eb"
+                  : "#3b82f6"
+                : "#94a3b8";
+              ctx.strokeStyle = strokeCol;
+              ctx.lineWidth = isActEdge ? 2.6 : 1.65;
+              const endInfo = drawPartialPolyline(blendedPts, drawFrac, 0);
+              if (endInfo && drawFrac > 0.15) {
+                drawArrowHead(
+                  endInfo.x,
+                  endInfo.y,
+                  endInfo.ang,
+                  isActEdge ? 9.5 : 8,
+                  strokeCol,
+                  isActEdge ? 2.4 : 1.75,
+                );
+              }
+            }
+            ctx.restore();
+          }
+
+          // 3. Act II Animated Dependency Trace Overlay (6.25s..7.00s)
+          if (t >= 6.25 && t < 8.0) {
+            const depEdges = [
+              {
+                edge: EDGES.find(
+                  (e) =>
+                    e.id ===
+                    "depends_on:demo-growth/daily-check-in->business-infrastructure/demo-config-sdk",
+                ),
+                delay: 0,
+              },
+              {
+                edge: EDGES.find(
+                  (e) =>
+                    e.id ===
+                    "depends_on:demo-growth/daily-check-in->business-infrastructure/experiment-ab-sdk",
+                ),
+                delay: 0.12,
+              },
+            ];
+            for (const { edge, delay } of depEdges) {
+              const p = prog(t, 6.25 + delay, 0.42);
+              if (p > 0 && p < 1) {
+                const pt = drawPartialPolyline(edge.orgSamples, p, Math.max(0, p - 0.25));
+                if (pt) {
+                  ctx.beginPath();
+                  ctx.arc(pt.x, pt.y, 5.5, 0, Math.PI * 2);
+                  ctx.fillStyle = "#2563eb";
+                  ctx.fill();
+                }
+              }
+            }
+          }
+
+          // 4. Act III Reverse Dependency Drift Pulses (11.95s..13.05s)
+          // Underlying arrowheads stay pointing to daily-check-in; crimson pulse travels to dependents!
+          if (t >= 11.95 && t < 13.05) {
+            const pulses = [
+              { pts: REVERSE_PULSE_MALL, start: 11.95 },
+              { pts: REVERSE_PULSE_RAIN, start: 12.07 },
+            ];
+            for (const pl of pulses) {
+              const p = prog(t, pl.start, 0.48);
+              if (p <= 0) continue;
+              ctx.save();
+              ctx.strokeStyle = "#ef4444";
+              ctx.lineWidth = 3;
+              const head = drawPartialPolyline(pl.pts, p, 0);
+              if (head && p < 1) {
+                ctx.beginPath();
+                ctx.arc(head.x, head.y, 6.5, 0, Math.PI * 2);
+                ctx.fillStyle = "#ef4444";
+                ctx.fill();
+              }
+              ctx.restore();
+            }
+          }
+
+          // 5. Nodes (8 canonical nodes morphed by ID!)
+          for (const node of NODES) {
+            const targetX = lerp(node.org.x, node.hier.x, morph);
+            const targetY = lerp(node.org.y, node.hier.y, morph);
+            const cx = lerp(960, targetX, expandP);
+            const cy = lerp(540, targetY, expandP);
+            const w = lerp(node.org.r * 2, node.hier.w, morph) * lerp(0.4, 1, expandP);
+            const h = lerp(node.org.r * 2, node.hier.h, morph) * lerp(0.4, 1, expandP);
+            const rx = lerp(node.org.r, 10, morph);
+
+            const isFocused = activeNodes.has(node.id);
+            const isPrimaryCheckin = node.id === "demo-growth/daily-check-in";
+            const isDepImpact =
+              node.id === "demo-growth/points-mall-exchange" ||
+              node.id === "live-interaction/red-packet-rain";
+
+            // Determine Act III drift / gate status on Hierarchy cards
+            const hasDirectDrift = isPrimaryCheckin && t >= 11.35 && t < 13.35;
+            const hasGateVerified = isPrimaryCheckin && t >= 13.35;
+            const hasDepImpact =
+              isDepImpact &&
+              t >= (node.id.includes("points-mall") ? 12.35 : 12.48) &&
+              t < 13.25;
+
+            const orgFill =
+              node.type === "domain"
+                ? "#f59e0b"
+                : node.type === "scene"
+                  ? "#689df6"
+                  : "#cbd5e1";
+            const orgBorder =
+              node.type === "domain"
+                ? "#b45309"
+                : node.type === "scene"
+                  ? "#2563eb"
+                  : "#475569";
+
+            let fill = mixColor(orgFill, node.hierBg, morph);
+            let border = mixColor(orgBorder, node.hierBorder, morph);
+            let borderW = lerp(2.4, 1.8, morph);
+
+            if (hasDirectDrift) {
+              fill = "#fff1f2";
+              border = "#ef4444";
+              borderW = 3;
+            } else if (hasGateVerified) {
+              fill = "#ecfdf5";
+              border = "#10b981";
+              borderW = 2.8;
+            } else if (hasDepImpact) {
+              fill = "#fffbeb";
+              border = "#f59e0b";
+              borderW = 2.6;
+            } else if (isFocused) {
+              border =
+                isPrimaryCheckin || (node.id === "demo-growth" && t < 4.75)
+                  ? "#4f46e5"
+                  : "#6366f1";
+              borderW = 3.2;
+            }
+
+            const nodeAlpha = isFocused ? 1 : 1 - dimUnfocused * 0.68;
+
+            ctx.save();
+            ctx.globalAlpha *= nodeAlpha;
+
+            // Focus halo ring
+            if (
+              (isPrimaryCheckin && t >= 4.75 && t < 10.6) ||
+              (node.id === "demo-growth" && t >= 4.0 && t < 4.75)
+            ) {
+              roundRectPath(cx - w / 2 - 6, cy - h / 2 - 6, w + 12, h + 12, rx + 5);
+              ctx.strokeStyle = rgba("#4f46e5", 0.28);
+              ctx.lineWidth = 4;
+              ctx.stroke();
+            }
+
+            // Act III Drift Ripple Ring (11.35s, 500ms, r=10->48px, opacity .85->0)
+            if (isPrimaryCheckin && t >= 11.35 && t < 11.95) {
+              const rp = prog(t, 11.35, 0.52);
+              const pad = lerp(4, 38, easeOut(rp));
+              roundRectPath(cx - w / 2 - pad, cy - h / 2 - pad, w + pad * 2, h + pad * 2, rx + pad * 0.6);
+              ctx.strokeStyle = rgba("#ef4444", (1 - rp) * 0.85);
+              ctx.lineWidth = 2.5;
+              ctx.stroke();
+            }
+
+            // Card / Circle shadow & body
+            ctx.shadowColor = "rgba(15, 23, 42, 0.06)";
+            ctx.shadowBlur = 10;
+            ctx.shadowOffsetY = 2;
+            fillStrokeRoundRect(cx - w / 2, cy - h / 2, w, h, rx, fill, border, borderW);
+            ctx.shadowColor = "transparent";
+
+            // Organic Label Below Circle (fades out cleanly during morph 0 -> 0.45)
+            const orgLabelAlpha = clamp01(1 - morph / 0.45) * easeOut(prog(t, 2.05, 0.45));
+            const title = lang === "zh" ? node.titleZh : node.titleEn;
+
+            if (orgLabelAlpha > 0.01) {
+              ctx.save();
+              ctx.globalAlpha *= orgLabelAlpha;
+              ctx.font = fontUI(lang, 650, 23);
+              const tw = ctx.measureText(title).width;
+              const ly = cy + h / 2 + 22;
+              fillStrokeRoundRect(
+                cx - tw / 2 - 12,
+                ly - 17,
+                tw + 24,
+                34,
+                8,
+                "rgba(251, 252, 254, 0.92)",
+                isFocused ? "#c7d2fe" : "#e2e8f0",
+                1,
+              );
+              ctx.fillStyle = node.type === "domain" ? "#9a3412" : "#0f172a";
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.fillText(title, cx, ly + 0.5);
+              ctx.restore();
+            }
+
+            // Hierarchy Label Inside Card (fades in cleanly during morph 0.38 -> 0.95)
+            const hierLabelAlpha = clamp01((morph - 0.38) / 0.52);
+            if (hierLabelAlpha > 0.01) {
+              ctx.save();
+              ctx.globalAlpha *= hierLabelAlpha;
+
+              // Node type geometric cue inside card (square port on Shared Infra, dot on Scene)
+              if (node.type === "infrastructure") {
+                const px = cx - w / 2 + 18;
+                fillStrokeRoundRect(px, cy - 9, 18, 18, 4, "#ffffff", "#475569", 1.4);
+                fillStrokeRoundRect(px + 6, cy - 3, 6, 6, 1.5, "#64748b", null, 0);
+              } else if (node.type === "scene") {
+                ctx.beginPath();
+                ctx.arc(
+                  cx - w / 2 + 24,
+                  cy,
+                  5.5,
+                  0,
+                  Math.PI * 2,
+                );
+                ctx.fillStyle = hasDirectDrift
+                  ? "#ef4444"
+                  : hasGateVerified
+                    ? "#10b981"
+                    : hasDepImpact
+                      ? "#f59e0b"
+                      : "#3b82f6";
+                ctx.fill();
+              }
+
+              ctx.font = fontUI(lang, 650, 23);
+              ctx.fillStyle = hasDirectDrift
+                ? "#881337"
+                : hasGateVerified
+                  ? "#065f46"
+                  : node.hierInk;
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.fillText(title, cx + (node.type === "domain" ? 0 : 8), cy + 0.5);
+
+              // Act III crisp status micro-tag on impacted cards
+              if (hasDirectDrift || hasDepImpact || hasGateVerified) {
+                const tagText = hasDirectDrift
+                  ? lang === "zh"
+                    ? "↻ 直接影响"
+                    : "↻ Direct"
+                  : hasGateVerified
+                    ? "✓ @6a98d01"
+                    : lang === "zh"
+                      ? "1 跳依赖"
+                      : "1-hop dep";
+                ctx.font = fontUI(lang, 700, 14);
+                const tagW = ctx.measureText(tagText).width + 18;
+                const tx = cx + w / 2 - tagW - 8;
+                const ty = cy - h / 2 - 14;
+                fillStrokeRoundRect(
+                  tx,
+                  ty,
+                  tagW,
+                  26,
+                  999,
+                  hasDirectDrift ? "#ef4444" : hasGateVerified ? "#10b981" : "#f59e0b",
+                  "#ffffff",
+                  1.5,
+                );
+                ctx.fillStyle = "#ffffff";
+                ctx.fillText(tagText, tx + tagW / 2, ty + 13.5);
+              }
+
+              ctx.restore();
+            }
+
+            ctx.restore();
+          }
+
+          // 6. Act II Step 03 Core Chain Callout Badge above Daily Check-In (5.50s..7.85s)
+          if (t >= 5.5 && t < 7.9) {
+            const cp =
+              easeOut(prog(t, 5.5, 0.28)) * (1 - easeInOut(prog(t, 7.65, 0.25)));
+            ctx.save();
+            ctx.globalAlpha *= cp;
+            const bx = 1055;
+            const by = 374;
+            const label = "mtop.example.checkin.do  ·  L1 → L4";
+            ctx.font = fontMono(700, 17);
+            const bw = ctx.measureText(label).width + 34;
+            ctx.shadowColor = "rgba(79, 70, 229, 0.14)";
+            ctx.shadowBlur = 14;
+            fillStrokeRoundRect(bx - bw / 2, by - 21, bw, 42, 10, "#eef2ff", "#6366f1", 1.75);
+            ctx.shadowColor = "transparent";
+            ctx.fillStyle = "#312e81";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(label, bx, by + 0.5);
+            ctx.restore();
+          }
+
+          ctx.restore();
+        }
+
+        // =====================================================================
+        // Screen-Space Crisp UI Overlays (Never blurred or zoomed by camera!)
+        // =====================================================================
+
+        // 1. Product Top Bar (fades in at 3.00s..3.55s, fades out with loopDissolve)
+        const topBarAlpha = easeOut(prog(t, 3.0, 0.55)) * graphMasterAlpha;
+        drawProductTopBar(lang, topBarAlpha, morph);
+
+        // 2. Act II 5-Step Protocol Card (4.00s..8.00s)
+        if (t >= 3.95 && t < 8.15) {
+          const stAlpha =
+            easeOut(prog(t, 3.95, 0.32)) * (1 - easeInOut(prog(t, 7.82, 0.3))) * graphMasterAlpha;
+          drawStepTracker(lang, t, stAlpha);
+        }
+
+        // 3. Act II Right-Side Inspector Drawer (9.00s..10.72s)
+        if (drawerSlide > 0.002) {
+          drawInspectorDrawer(lang, drawerSlide * graphMasterAlpha);
+        }
+
+        // 4. Act III Top Source Drift / Wiki PR Bar (10.55s..15.10s)
+        if (t >= 10.55 && t < 15.6) {
+          const barAlpha = easeOut(prog(t, 10.55, 0.32)) * graphMasterAlpha;
+          drawAct3TopBar(lang, t, barAlpha);
+        }
+
+        // 5. Restrained Bottom Editorial Captions & Verdicts (strictly >= 1.25s..1.65s hold)
+        // 5a. Act I Map Established (2.25s..3.92s)
+        if (t >= 2.25 && t < 3.95) {
+          const a = easeOut(prog(t, 2.25, 0.3)) * (1 - easeInOut(prog(t, 3.68, 0.25)));
+          drawBottomPill(
+            lang,
+            lang === "zh"
+              ? "重组为领域、业务场景与共享基建地图"
+              : "Structured into Domains, Scenes & Shared Infra",
+            null,
+            "neutral",
+            a * graphMasterAlpha,
+          );
+        }
+
+        // 5b. Act II Step 05 Source Proof Verdict (7.00s..8.05s -> 1.05s + morph caption)
+        if (t >= 6.95 && t < 8.15) {
+          const a = easeOut(prog(t, 6.95, 0.25)) * (1 - easeInOut(prog(t, 7.9, 0.25)));
+          drawBottomPill(
+            lang,
+            lang === "zh"
+              ? "✓ 回源核验：CheckinController#doDailyCheckin 锚点存在"
+              : "✓ Verified live source: CheckinController#doDailyCheckin",
+            lang === "zh"
+              ? "证据充分 · 停止向更深层展开"
+              : "Sufficient evidence · Stop expanding",
+            "verified",
+            a * graphMasterAlpha,
+          );
+        }
+
+        // 5c. Act II Dual-Layout Hierarchy Caption (8.18s..9.15s)
+        if (t >= 8.18 && t < 9.15) {
+          const a = easeOut(prog(t, 8.18, 0.25)) * (1 - easeInOut(prog(t, 8.9, 0.25)));
+          drawBottomPill(
+            lang,
+            lang === "zh"
+              ? "同一份图谱契约，丝滑切换依赖层次泳道"
+              : "One graph contract — Organic to Dependency Hierarchy",
+            null,
+            "neutral",
+            a * graphMasterAlpha,
+          );
+        }
+
+        // 5d. Act III Blast Radius Summary (11.55s..13.08s = 1.53s hold)
+        if (t >= 11.55 && t < 13.12) {
+          const a = easeOut(prog(t, 11.55, 0.26)) * (1 - easeInOut(prog(t, 12.9, 0.22)));
+          drawBottomPill(
+            lang,
+            lang === "zh"
+              ? "1 个直接影响 · 2 个 1 跳依赖方"
+              : "Blast radius: 1 direct · 2 dependents",
+            lang === "zh"
+              ? "src/checkin/CheckinService.ts 变更精确定位波及范围"
+              : "src/checkin/CheckinService.ts drift traced across scenes",
+            "drift",
+            a * graphMasterAlpha,
+          );
+        }
+
+        // 5e. Act III Governance Gate Stamp (13.60s..15.20s = 1.60s hold!)
+        if (t >= 13.6 && t < 15.5) {
+          const stampIn = easeStamp(prog(t, 13.6, 0.24));
+          const stampScale = lerp(0.96, 1.0, stampIn);
+          drawBottomPill(
+            lang,
+            "olw gate: auto_merge ✓",
+            lang === "zh"
+              ? "符合自动合入条件 · 置信度 0.90 ≥ 0.90 · 0 待确认项"
+              : "Eligible to merge · Confidence 0.90 ≥ 0.90 · 0 pending items",
+            "verified",
+            stampIn * graphMasterAlpha,
+            stampScale,
+          );
+        }
+
+        // 6. Seamless Match-Dissolve Back to Exact t=0 6-Card Layout (15.10s -> 15.85s)
+        if (loopDissolve > 0.001) {
+          drawRagFragments(lang, "restore", loopDissolve, loopDissolve);
+        }
+
+        return true;
+      }
+
+      window.renderFrame = renderFrame;
+      window.__OLW_READY__ = true;
+      renderFrame({ frame: 0, fps: 60, lang: "en" });
+    })();
+  </script>
+</body>
+</html>
