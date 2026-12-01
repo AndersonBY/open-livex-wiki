@@ -1,0 +1,95 @@
+name: Wiki CI & Tiered Governance Gate
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# Deployment note: enable GitHub Branch Protection on `main` with:
+#   - "Require a pull request before merging" + "Require review from Code Owners"
+#   - "Require status checks to pass" (`Validate OKF Contracts & Evaluate Governance Gate`)
+#   - "Allow auto-merge"
+# That way `blocked` fails CI, `maintainer_review` skips auto-merge and requires CODEOWNER
+# approval, and `auto_merge` squash-merges only the exact audited PR head SHA.
+permissions:
+  contents: read
+
+jobs:
+  validate-and-gate:
+    name: Validate OKF Contracts & Evaluate Governance Gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      decision: ${{ steps.gate.outputs.decision }}
+    steps:
+      - name: Checkout wiki repository at exact target commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install open-livex-wiki CLI
+        run: npm install -g open-livex-wiki
+
+      - name: Run strict structural & graph validation
+        run: olw validate --wiki . --strict --json
+
+      - name: Evaluate tiered Git governance gate (PR only)
+        if: github.event_name == 'pull_request'
+        id: gate
+        run: |
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git fetch --no-tags origin "$BASE_SHA"
+          git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null || git fetch --no-tags origin "$HEAD_SHA"
+          olw gate --wiki . --base "$BASE_SHA" --head "$HEAD_SHA" --strict --json > gate-result.json
+          cat gate-result.json
+          DECISION=$(node -e "const r = JSON.parse(require('node:fs').readFileSync('gate-result.json','utf8')); console.log(r.decision);")
+          echo "decision=$DECISION" >> "$GITHUB_OUTPUT"
+          if [ "$DECISION" = "blocked" ]; then
+            echo "::error::Governance gate BLOCKED this PR. Fix validation errors before merging."
+            exit 1
+          fi
+
+      - name: Summarize gate decision in Step Summary
+        if: github.event_name == 'pull_request'
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const r = JSON.parse(fs.readFileSync("gate-result.json", "utf8"));
+            const lines = [
+              "## LiveX Wiki Governance Gate",
+              "",
+              `- **Decision**: \`${r.decision}\``,
+              `- **Audited Head Commit**: \`${r.headRef}\``,
+              `- **Changed Files**: ${r.changedFiles?.length ?? 0}`,
+              "",
+              "### Reasons",
+              ...(r.reasons?.length ? r.reasons.map((x) => `- ${x}`) : ["- All strict checks and auto-merge thresholds passed."]),
+            ];
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+          '
+
+  auto-merge:
+    name: Enable Tiered Auto-Merge (Eligible PRs Only)
+    needs: validate-and-gate
+    if: github.event_name == 'pull_request' && needs.validate-and-gate.outputs.decision == 'auto_merge'
+    runs-on: ubuntu-latest
+    # Write permissions are strictly scoped to the auto-merge job and never granted on push.
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Enable auto-merge bound to audited PR head SHA
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "PR qualifies for tiered auto-merge (scene-index/v1 only, confidence >= threshold, 0 pending items)."
+          gh pr merge --auto --squash --match-head-commit "${{ github.event.pull_request.head.sha }}" "${{ github.event.pull_request.html_url }}" || echo "Auto-merge not enabled in repo settings; skipping."

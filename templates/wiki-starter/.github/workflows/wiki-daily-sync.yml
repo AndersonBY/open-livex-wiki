@@ -1,0 +1,469 @@
+# ==============================================================================
+# LiveX Wiki Daily Diff-Impact Sync
+# ==============================================================================
+# Prerequisites / Configuration:
+# 1. Declare source repositories in `wiki.config.yaml` (`repositories[]`) and/or
+#    inside each scene's YAML frontmatter (`<domainsDir>/**/index.md`).
+# 2. For private HTTPS source repositories, add a read-only repository secret
+#    named `SOURCE_REPO_TOKEN` (fine-grained PAT or GitHub App token with
+#    `Contents: Read` on the target source repos). Public repos work without it.
+# 3. `SOURCE_REPO_TOKEN` is NEVER embedded into Git URLs or CLI arguments; it is
+#    ONLY passed via Git's `GIT_CONFIG_COUNT` / `GIT_CONFIG_KEY_0` /
+#    `GIT_CONFIG_VALUE_0` environment variables (`http.<origin>/.extraheader`)
+#    to hosts listed in `SOURCE_REPO_ALLOWED_HOSTS` (defaults to
+#    `$GITHUB_SERVER_URL` host & `github.com`). Set repository variable
+#    `SOURCE_REPO_ALLOWED_HOSTS` (comma-separated, e.g.
+#    `github.com,git.example.internal`) for self-hosted Git.
+# 4. Local/CLI equivalent for repository synchronization:
+#    `olw repos sync --wiki . --repos-dir "$REPOS_DIR"`
+# 5. Unreachable repositories, broken code anchors, and incomplete wiki parse
+#    errors are reported in the `[Wiki Sync]` tracking issue so missing
+#    checkouts or broken Markdown are never misread as "no impact".
+
+name: Wiki Daily Diff-Impact Sync
+
+on:
+  schedule:
+    # Run daily at 02:00 UTC
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      repos_dir:
+        description: "Directory where target source repositories are cloned"
+        required: false
+        default: ".repos"
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  diff-impact:
+    name: Analyze Multi-Repo Diff Impact
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout wiki repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Checkout target source repositories from wiki.config.yaml & scenes
+        env:
+          REPOS_DIR: ${{ inputs.repos_dir || '.repos' }}
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REPO_ALLOWED_HOSTS: ${{ vars.SOURCE_REPO_ALLOWED_HOSTS }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs";
+            import path from "node:path";
+            import { execFileSync } from "node:child_process";
+
+            const reposDir = path.resolve(process.env.REPOS_DIR || ".repos");
+            const token = (process.env.SOURCE_REPO_TOKEN || "").trim();
+            fs.mkdirSync(reposDir, { recursive: true });
+
+            const defaultServerHost = (() => {
+              try {
+                return new URL(process.env.GITHUB_SERVER_URL || "https://github.com").hostname.toLowerCase();
+              } catch {
+                return "github.com";
+              }
+            })();
+
+            const allowedHosts = new Set(
+              (process.env.SOURCE_REPO_ALLOWED_HOSTS || `${defaultServerHost},github.com`)
+                .split(",")
+                .map((h) => h.trim().toLowerCase())
+                .filter(Boolean),
+            );
+
+            function unquote(val) {
+              const trimmed = val.trim();
+              if ((trimmed.startsWith("\"") && trimmed.endsWith("\"")) || (trimmed.startsWith("\x27") && trimmed.startsWith("\x27"))) {
+                return trimmed.slice(1, -1).trim();
+              }
+              return trimmed;
+            }
+
+            function extractDomainsDir(yamlText) {
+              for (const rawLine of yamlText.split(/\r?\n/)) {
+                const line = rawLine.replace(/\s+#.*$/, "").trim();
+                const m = /^domainsDir:\s*(.+)$/.exec(line);
+                if (m && m[1]) {
+                  const candidate = unquote(m[1]).replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+                  if (candidate && !candidate.includes("..") && !path.isAbsolute(candidate)) {
+                    return candidate;
+                  }
+                }
+              }
+              return "domains";
+            }
+
+            function parseFlowObject(inner) {
+              const obj = {};
+              const pairRe = /([A-Za-z0-9_]+)\s*:\s*("[^"]*"|\x27[^\x27]*\x27|[^,}\]]+)/g;
+              let m;
+              while ((m = pairRe.exec(inner)) !== null) {
+                obj[m[1]] = unquote(m[2]);
+              }
+              return obj;
+            }
+
+            function extractRepositoriesFromYaml(yamlText) {
+              const found = [];
+              const flowMatch = /repositories\s*:\s*\[([\s\S]*?)\]/m.exec(yamlText);
+              if (flowMatch && flowMatch[1]) {
+                const objRe = /\{([^{}]*)\}/g;
+                let om;
+                while ((om = objRe.exec(flowMatch[1])) !== null) {
+                  const parsed = parseFlowObject(om[1]);
+                  if (parsed.repo && parsed.gitUrl) found.push(parsed);
+                }
+              }
+
+              const lines = yamlText.split(/\r?\n/);
+              let inRepos = false;
+              let reposIndent = -1;
+              let current = null;
+
+              const flush = () => {
+                if (current && current.repo && current.gitUrl) {
+                  found.push(current);
+                }
+                current = null;
+              };
+
+              for (const rawLine of lines) {
+                const line = rawLine.replace(/\s+#.*$/, "");
+                if (!line.trim()) continue;
+                const indent = line.length - line.trimStart().length;
+                const trimmed = line.trim();
+
+                if (!inRepos) {
+                  if (/^repositories:\s*$/.test(trimmed)) {
+                    inRepos = true;
+                    reposIndent = indent;
+                  }
+                  continue;
+                }
+
+                if (indent <= reposIndent && !trimmed.startsWith("-")) {
+                  flush();
+                  inRepos = false;
+                  continue;
+                }
+
+                if (trimmed.startsWith("- ")) {
+                  flush();
+                  const rest = trimmed.slice(2).trim();
+                  if (rest.startsWith("{") && rest.endsWith("}")) {
+                    const parsed = parseFlowObject(rest.slice(1, -1));
+                    if (parsed.repo && parsed.gitUrl) found.push(parsed);
+                    continue;
+                  }
+                  current = {};
+                  const m = rest.match(/^([A-Za-z0-9_]+):\s*(.+)$/);
+                  if (m) current[m[1]] = unquote(m[2]);
+                  continue;
+                }
+
+                if (current) {
+                  const m = trimmed.match(/^([A-Za-z0-9_]+):\s*(.+)$/);
+                  if (m) current[m[1]] = unquote(m[2]);
+                }
+              }
+              flush();
+              return found;
+            }
+
+            function validateGitUrl(rawUrl) {
+              if (typeof rawUrl !== "string") return { ok: false, reason: "empty gitUrl" };
+              const url = rawUrl.trim();
+              if (!url || url.startsWith("-") || /[\s\x00-\x1f\x7f]/.test(url)) {
+                return { ok: false, reason: "unsafe leading dash or control/whitespace character" };
+              }
+              if (/^[a-zA-Z0-9+.-]+::/.test(url) || /^file:/i.test(url)) {
+                return { ok: false, reason: "disallowed Git transport protocol" };
+              }
+              if (/^https:\/\//i.test(url) || /^ssh:\/\//i.test(url)) {
+                try {
+                  const parsed = new URL(url);
+                  if (parsed.protocol !== "https:" && parsed.protocol !== "ssh:") {
+                    return { ok: false, reason: `disallowed URL protocol ${parsed.protocol}` };
+                  }
+                  if (!parsed.hostname || parsed.hostname.startsWith("-")) {
+                    return { ok: false, reason: "invalid hostname" };
+                  }
+                  if (parsed.username || parsed.password) {
+                    return { ok: false, reason: "embedded URL credentials are not permitted" };
+                  }
+                  return { ok: true, url: parsed.toString(), parsed };
+                } catch {
+                  return { ok: false, reason: "malformed URL" };
+                }
+              }
+              const scpMatch = /^([a-zA-Z0-9._-]+)@([a-zA-Z0-9.-]+):([a-zA-Z0-9._/-]+)$/.exec(url);
+              if (scpMatch) {
+                const [, user, host, repoPath] = scpMatch;
+                if (
+                  !user.startsWith("-") &&
+                  !host.startsWith("-") &&
+                  !repoPath.startsWith("-") &&
+                  !repoPath.split("/").includes("..")
+                ) {
+                  return { ok: true, url, parsed: null };
+                }
+              }
+              return { ok: false, reason: "only https://, ssh://, or git@host:path URLs are allowed" };
+            }
+
+            function isSafeBranchName(branch) {
+              if (branch === undefined || branch === null || branch === "") return true;
+              if (typeof branch !== "string") return false;
+              if (branch.startsWith("-") || branch.endsWith("/") || branch.endsWith(".lock")) {
+                return false;
+              }
+              if (/[\s\x00-\x1f\x7f~^:?*\[\\]/.test(branch) || branch.includes("..") || branch.includes("@{")) {
+                return false;
+              }
+              return true;
+            }
+
+            function walkIndexFiles(dir, out = []) {
+              if (!fs.existsSync(dir)) return out;
+              for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) {
+                  walkIndexFiles(full, out);
+                } else if (entry.isFile() && entry.name === "index.md") {
+                  out.push(full);
+                }
+              }
+              return out;
+            }
+
+            const repoMap = new Map();
+            let domainsDir = "domains";
+            if (fs.existsSync("wiki.config.yaml")) {
+              const cfgYaml = fs.readFileSync("wiki.config.yaml", "utf8");
+              domainsDir = extractDomainsDir(cfgYaml);
+              for (const entry of extractRepositoriesFromYaml(cfgYaml)) {
+                const key = entry.repo.replace(/\\/g, "/").replace(/\.git$/i, "");
+                repoMap.set(key, { repo: key, gitUrl: entry.gitUrl, branch: entry.branch });
+              }
+            }
+
+            for (const mdPath of walkIndexFiles(domainsDir)) {
+              const raw = fs.readFileSync(mdPath, "utf8");
+              const fm = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+              if (!fm) continue;
+              for (const entry of extractRepositoriesFromYaml(fm[1])) {
+                const key = entry.repo.replace(/\\/g, "/").replace(/\.git$/i, "");
+                if (!repoMap.has(key)) {
+                  repoMap.set(key, { repo: key, gitUrl: entry.gitUrl, branch: entry.branch });
+                }
+              }
+            }
+
+            if (repoMap.size === 0) {
+              console.log(`No repositories declared in wiki.config.yaml or ${domainsDir}/**/index.md.`);
+              process.exit(0);
+            }
+
+            const baseChildEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
+            delete baseChildEnv.SOURCE_REPO_TOKEN;
+            for (const envKey of Object.keys(baseChildEnv)) {
+              if (
+                envKey === "GIT_CONFIG_COUNT" ||
+                envKey.startsWith("GIT_CONFIG_KEY_") ||
+                envKey.startsWith("GIT_CONFIG_VALUE_")
+              ) {
+                delete baseChildEnv[envKey];
+              }
+            }
+
+            let cloned = 0;
+            let skipped = 0;
+            for (const [repoKey, info] of repoMap.entries()) {
+              const urlCheck = validateGitUrl(info.gitUrl);
+              if (!urlCheck.ok) {
+                console.log(`::warning::Skipping ${repoKey}: rejected unsafe gitUrl (${urlCheck.reason}).`);
+                skipped += 1;
+                continue;
+              }
+              if (!isSafeBranchName(info.branch)) {
+                console.log(`::warning::Skipping ${repoKey}: rejected unsafe branch name.`);
+                skipped += 1;
+                continue;
+              }
+
+              const safeSegments = repoKey
+                .split("/")
+                .filter((s) => s && s !== "." && s !== ".." && !s.startsWith("-"));
+              if (safeSegments.length === 0 || safeSegments.length !== repoKey.split("/").filter(Boolean).length) {
+                console.log(`::warning::Skipping ${repoKey}: invalid repository key.`);
+                skipped += 1;
+                continue;
+              }
+              const targetDir = path.resolve(reposDir, ...safeSegments);
+              const relTarget = path.relative(reposDir, targetDir);
+              if (!relTarget || relTarget.startsWith("..") || path.isAbsolute(relTarget)) {
+                console.log(`::warning::Skipping ${repoKey}: target path escapes reposDir.`);
+                skipped += 1;
+                continue;
+              }
+              fs.mkdirSync(path.dirname(targetDir), { recursive: true });
+
+              const gitPrefixArgs = [
+                "-c",
+                "protocol.file.allow=never",
+                "-c",
+                "protocol.ext.allow=never",
+              ];
+
+              const callEnv = { ...baseChildEnv };
+              if (
+                token &&
+                urlCheck.parsed &&
+                urlCheck.parsed.protocol === "https:" &&
+                allowedHosts.has(urlCheck.parsed.hostname.toLowerCase())
+              ) {
+                const basic = Buffer.from(`x-access-token:${token}`, "utf8").toString("base64");
+                callEnv.GIT_CONFIG_COUNT = "1";
+                callEnv.GIT_CONFIG_KEY_0 = `http.${urlCheck.parsed.origin}/.extraheader`;
+                callEnv.GIT_CONFIG_VALUE_0 = `AUTHORIZATION: basic ${basic}`;
+              }
+
+              try {
+                if (fs.existsSync(path.join(targetDir, ".git"))) {
+                  execFileSync(
+                    "git",
+                    [...gitPrefixArgs, "-C", targetDir, "fetch", "--prune", "--", "origin"],
+                    { env: callEnv, stdio: "inherit" },
+                  );
+                } else {
+                  const cloneArgs = [
+                    ...gitPrefixArgs,
+                    "clone",
+                    "--no-tags",
+                    ...(info.branch ? ["--branch", info.branch] : []),
+                    "--",
+                    urlCheck.url,
+                    targetDir,
+                  ];
+                  execFileSync("git", cloneArgs, { env: callEnv, stdio: "inherit" });
+                }
+                console.log(`Checked out ${repoKey} -> ${path.relative(process.cwd(), targetDir)}`);
+                cloned += 1;
+              } catch {
+                console.log(`::warning::Could not clone or fetch ${repoKey}. Configure SOURCE_REPO_TOKEN (and SOURCE_REPO_ALLOWED_HOSTS for custom hosts) for private HTTPS repos.`);
+                skipped += 1;
+              }
+            }
+
+            console.log(`Repository sync complete: ${cloned} checked out, ${skipped} unreachable/skipped.`);
+          '
+
+      - name: Run diff-impact analysis
+        id: impact
+        env:
+          REPOS_DIR: ${{ inputs.repos_dir || '.repos' }}
+        run: |
+          npx --yes open-livex-wiki diff-impact --wiki . --repos-dir "$REPOS_DIR" --json > diff-impact.json
+          cat diff-impact.json
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const r = JSON.parse(fs.readFileSync("diff-impact.json", "utf8"));
+            const directImpactedCount = r.summary?.directImpactedCount ?? 0;
+            const dependentImpactedCount = r.summary?.dependentImpactedCount ?? 0;
+            const brokenAnchorCount = r.summary?.brokenAnchorCount ?? (r.brokenAnchors?.length ?? 0);
+            const unreachableRepoCount = r.summary?.unreachableRepoCount ?? 0;
+            const parseErrorCount = r.parseErrorCount ?? 0;
+            const hasIncompleteWiki = Boolean(r.hasIncompleteWiki) || parseErrorCount > 0;
+            const needsIssue = (directImpactedCount > 0 || brokenAnchorCount > 0 || unreachableRepoCount > 0) || hasIncompleteWiki;
+            const out = [
+              `direct_count=${directImpactedCount}`,
+              `dependent_count=${dependentImpactedCount}`,
+              `broken_anchor_count=${brokenAnchorCount}`,
+              `unreachable_repo_count=${unreachableRepoCount}`,
+              `parse_error_count=${parseErrorCount}`,
+              `needs_issue=${needsIssue ? "true" : "false"}`,
+            ].join("\n") + "\n";
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, out);
+          '
+
+      - name: Upload diff-impact report artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wiki-diff-impact-report
+          path: diff-impact.json
+
+      - name: Open or update [Wiki Sync] tracking issue
+        if: steps.impact.outputs.needs_issue == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const r = JSON.parse(fs.readFileSync("diff-impact.json", "utf8"));
+            const s = r.summary ?? {};
+            const parseErrorCount = r.parseErrorCount ?? 0;
+            const hasIncompleteWiki = Boolean(r.hasIncompleteWiki) || parseErrorCount > 0;
+            const lines = [
+              "### Daily Diff-Impact Sync Report",
+              "",
+              `- **Direct Impacted Scenes**: ${s.directImpactedCount ?? 0}`,
+              `- **1-Hop Dependent Scenes**: ${s.dependentImpactedCount ?? 0}`,
+              `- **Broken Code Anchors**: ${s.brokenAnchorCount ?? (r.brokenAnchors?.length ?? 0)}`,
+              `- **Unreachable Repositories**: ${s.unreachableRepoCount ?? 0}`,
+              ...(hasIncompleteWiki ? [`- **Wiki Parse Errors**: ${parseErrorCount}`] : []),
+              "",
+            ];
+            if (hasIncompleteWiki) {
+              lines.push("#### Incomplete Wiki Warning");
+              lines.push(
+                `- Wiki loaded with ${parseErrorCount} parse error(s) or missing \`wiki.config.yaml\`; run \`olw validate --strict\` to repair broken Markdown files.`,
+              );
+              lines.push("");
+            }
+            if (Array.isArray(r.impactedScenes) && r.impactedScenes.length > 0) {
+              lines.push("#### Impacted Scenes");
+              for (const item of r.impactedScenes) {
+                lines.push(`- **\`${item.sceneId}\`** (\`${item.impactType}\`): ${(item.reasons ?? []).join("; ")}`);
+              }
+              lines.push("");
+            }
+            if (Array.isArray(r.brokenAnchors) && r.brokenAnchors.length > 0) {
+              lines.push("#### Broken Code Anchors");
+              for (const b of r.brokenAnchors) {
+                const repo = b.anchor?.repo ?? b.repo ?? "unknown-repo";
+                const file = b.anchor?.file ?? b.file ?? "unknown-file";
+                const symbol = b.anchor?.symbol ?? b.symbol;
+                const msg = b.message ? ` — ${b.message}` : "";
+                lines.push(`- \`${b.sceneId}\` -> \`${repo}:${file}${symbol ? "#" + symbol : ""}\` (\`${b.reason}\`)${msg}`);
+              }
+              lines.push("");
+            }
+            const unreachableRepos = (r.repoStatuses ?? []).filter((x) => !x.reachable);
+            if (unreachableRepos.length > 0) {
+              lines.push("#### Unreachable Repositories (Verify `SOURCE_REPO_TOKEN` or `gitUrl`)");
+              for (const u of unreachableRepos) {
+                lines.push(`- \`${u.repo}\` (\`${u.gitUrl}\`): ${u.error ?? "unreachable"}`);
+              }
+              lines.push("");
+            }
+            lines.push("#### Next Step");
+            lines.push("Run the `wiki-incremental-update` skill against fresh source checkouts to re-verify impacted chains and open a gated PR.");
+            fs.writeFileSync("wiki-sync-issue.md", lines.join("\n") + "\n", "utf8");
+          '
+          TITLE="[Wiki Sync] ${{ steps.impact.outputs.direct_count }} direct, ${{ steps.impact.outputs.broken_anchor_count }} broken anchors, ${{ steps.impact.outputs.unreachable_repo_count }} unreachable repos"
+          EXISTING_NUM=$(gh issue list --state open --search "[Wiki Sync] in:title" --json number --jq '.[0].number // empty' || true)
+          if [ -n "$EXISTING_NUM" ]; then
+            gh issue edit "$EXISTING_NUM" --title "$TITLE" --body-file wiki-sync-issue.md || echo "Issue update skipped."
+          else
+            gh issue create --title "$TITLE" --body-file wiki-sync-issue.md || echo "Issue creation skipped."
+          fi

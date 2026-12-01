@@ -1,0 +1,106 @@
+name: Wiki Weekly Full Review & Graph Build
+
+on:
+  schedule:
+    # Run every Monday at 03:00 UTC
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      check_anchors:
+        description: "Clone declared source repos into repos_dir and verify code anchors"
+        required: false
+        type: boolean
+        default: false
+      repos_dir:
+        description: "Directory where target source repositories are cloned"
+        required: false
+        default: ".repos"
+
+permissions:
+  contents: read
+
+jobs:
+  weekly-review:
+    name: Weekly Strict Validation & Static Graph Snapshot
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout wiki repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install open-livex-wiki CLI
+        run: npm install -g open-livex-wiki
+
+      - name: Checkout target source repositories when anchor check is enabled
+        if: inputs.check_anchors == true
+        id: sync_repos
+        env:
+          REPOS_DIR: ${{ inputs.repos_dir || '.repos' }}
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REPO_ALLOWED_HOSTS: ${{ vars.SOURCE_REPO_ALLOWED_HOSTS }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+        run: |
+          olw repos sync --wiki . --repos-dir "$REPOS_DIR" --json > repos-sync.json
+          cat repos-sync.json
+          node -e '
+            const fs = require("node:fs");
+            const r = JSON.parse(fs.readFileSync("repos-sync.json", "utf8"));
+            const checkedOut = (r.clonedCount || 0) + (r.fetchedCount || 0);
+            const skipped = r.skippedCount || 0;
+            fs.appendFileSync(
+              process.env.GITHUB_OUTPUT,
+              `checked_out_count=${checkedOut}\nskipped_count=${skipped}\n`,
+            );
+          '
+
+      - name: Run strict wiki validation
+        env:
+          REPOS_DIR: ${{ inputs.repos_dir || '.repos' }}
+        run: |
+          if [ "${{ inputs.check_anchors }}" = "true" ] && [ "${{ steps.sync_repos.outputs.checked_out_count || '0' }}" -gt 0 ]; then
+            olw validate --wiki . --strict --check-anchors --repos-dir "$REPOS_DIR" --json > weekly-validation.json
+          else
+            if [ "${{ inputs.check_anchors }}" = "true" ]; then
+              echo "::warning::check_anchors was requested, but 0 source repositories were checked out in $REPOS_DIR (configure SOURCE_REPO_TOKEN or valid gitUrls). Running structural validation without live anchor check."
+            fi
+            olw validate --wiki . --strict --json > weekly-validation.json
+          fi
+          cat weekly-validation.json
+
+      - name: Build static knowledge graph bundle
+        run: olw graph build --wiki . --out .olw-graph
+
+      - name: Write weekly governance summary
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const v = JSON.parse(fs.readFileSync("weekly-validation.json", "utf8"));
+            const syncReport = fs.existsSync("repos-sync.json")
+              ? JSON.parse(fs.readFileSync("repos-sync.json", "utf8"))
+              : null;
+            const lines = [
+              "## Weekly LiveX Wiki Full Review Report",
+              "",
+              `- **Valid (Strict)**: \`${v.valid}\``,
+              `- **Domains**: ${v.domainCount} | **Scenes**: ${v.sceneCount} | **Shared Infra**: ${v.infrastructureCount}`,
+              `- **Errors**: ${v.errorCount} | **Warnings**: ${v.warningCount}`,
+              ...(syncReport
+                ? [`- **Source Repos Synced**: cloned=${syncReport.clonedCount}, fetched=${syncReport.fetchedCount}, skipped=${syncReport.skippedCount}`]
+                : []),
+              "",
+              "Next step: run the `wiki-full-review` skill to audit scenes with low confidence, pending confirmations, or undocumented entry points.",
+            ];
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+          '
+
+      - name: Upload weekly audit artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: wiki-weekly-review
+          path: |
+            weekly-validation.json
+            .olw-graph/graph.json

@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "taskId": "TASK-101",
+      "timestamp": "2026-01-15T09:10:00Z",
+      "queriedDomains": ["demo-growth", "business-infrastructure"],
+      "selectedScenes": [
+        "demo-growth/daily-check-in",
+        "business-infrastructure/demo-config-sdk",
+        "business-infrastructure/experiment-ab-sdk"
+      ],
+      "relevantScenes": [
+        "demo-growth/daily-check-in",
+        "business-infrastructure/demo-config-sdk",
+        "business-infrastructure/experiment-ab-sdk"
+      ],
+      "adoptedScenes": ["demo-growth/daily-check-in", "business-infrastructure/demo-config-sdk"],
+      "wikiSupportedNeeds": 4,
+      "totalNeeds": 5,
+      "mismatches": [
+        {
+          "sceneId": "demo-growth/daily-check-in",
+          "kind": "stale_code",
+          "detail": "evaluateStreakBonus added weekendMultiplier parameter in HEAD commit"
+        }
+      ]
+    },
+    {
+      "taskId": "TASK-102",
+      "timestamp": "2026-01-15T10:30:00Z",
+      "queriedDomains": ["demo-growth", "business-infrastructure"],
+      "selectedScenes": [
+        "demo-growth/points-mall-exchange",
+        "demo-growth/daily-check-in",
+        "business-infrastructure/demo-config-sdk"
+      ],
+      "relevantScenes": ["demo-growth/points-mall-exchange", "demo-growth/daily-check-in"],
+      "adoptedScenes": ["demo-growth/points-mall-exchange", "demo-growth/daily-check-in"],
+      "wikiSupportedNeeds": 3,
+      "totalNeeds": 3,
+      "mismatches": []
+    },
+    {
+      "taskId": "TASK-103",
+      "timestamp": "2026-01-15T13:45:00Z",
+      "queriedDomains": ["live-interaction", "business-infrastructure"],
+      "selectedScenes": [
+        "live-interaction/red-packet-rain",
+        "business-infrastructure/demo-config-sdk"
+      ],
+      "relevantScenes": ["live-interaction/red-packet-rain"],
+      "adoptedScenes": ["live-interaction/red-packet-rain"],
+      "wikiSupportedNeeds": 2,
+      "totalNeeds": 4,
+      "mismatches": [
+        {
+          "sceneId": "live-interaction/lucky-draw-wheel",
+          "kind": "uncovered_scene",
+          "detail": "Requested wheel spin flow is not yet modeled in live-interaction domain"
+        },
+        {
+          "sceneId": "live-interaction/red-packet-rain",
+          "kind": "missing_chain",
+          "detail": "Fallback refund compensation job not yet documented"
+        }
+      ]
+    },
+    {
+      "taskId": "TASK-104",
+      "timestamp": "2026-01-15T16:00:00Z",
+      "queriedDomains": ["live-interaction", "demo-growth"],
+      "selectedScenes": ["live-interaction/red-packet-rain", "demo-growth/daily-check-in"],
+      "relevantScenes": ["live-interaction/red-packet-rain", "demo-growth/daily-check-in"],
+      "adoptedScenes": ["live-interaction/red-packet-rain"],
+      "wikiSupportedNeeds": 3,
+      "totalNeeds": 4,
+      "mismatches": []
+    }
+  ]
+}

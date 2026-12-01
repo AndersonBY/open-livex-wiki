@@ -1,0 +1,535 @@
+import process from "node:process";
+import { getGraphUiDistDir } from "@open-livex-wiki/graph-ui";
+import { Command, CommanderError } from "commander";
+import pc from "picocolors";
+import { runDiffImpactCommand } from "./commands/diff-impact.js";
+import { runDiscoverCommand } from "./commands/discover.js";
+import { runEvalLogsCommand, runEvalRouteCommand } from "./commands/eval.js";
+import { runGateCommand } from "./commands/gate.js";
+import {
+  buildGraphBundle,
+  GRAPH_SESSION_COOKIE_NAME,
+  type GraphBuildResult,
+  type GraphServerHandle,
+  isLoopbackHost,
+  runGraphBuildCommand,
+  runGraphServeCommand,
+  type StartGraphServerOptions,
+  startGraphServer,
+} from "./commands/graph.js";
+import {
+  type BuildBuiltinStarterOptions,
+  buildBuiltinStarterFiles,
+  getStarterBundleCandidates,
+  type InitCommandResult,
+  loadStarterBundleFiles,
+  runInitCommand,
+} from "./commands/init.js";
+import {
+  type LinkCommandResult,
+  parseTomlKeySegments,
+  runLinkCommand,
+  upsertAgentsMdBoundedSection,
+  upsertCodexConfigToml,
+  upsertMcpJson,
+} from "./commands/link.js";
+import { runMcpCommand } from "./commands/mcp.js";
+import { runRelationsCommand } from "./commands/relations.js";
+import {
+  type DailySyncIssueReport,
+  type DeclaredWikiRepository,
+  formatDailySyncIssueReport,
+  listDeclaredWikiRepositories,
+  type ReposListResult,
+  type ReposSyncResult,
+  runReposListCommand,
+  runReposSyncCommand,
+  syncWikiRepositories,
+} from "./commands/repos.js";
+import {
+  DEFAULT_DRAFT_SCENE_CONFIDENCE,
+  type DomainNewResult,
+  runDomainNewCommand,
+  runSceneNewCommand,
+  type SceneNewResult,
+} from "./commands/scaffold.js";
+import { runSchemaCommand } from "./commands/schema.js";
+import { runValidateCommand } from "./commands/validate.js";
+import { type CliContext, type CliIo, createDefaultCliIo, writeErrorLine } from "./io.js";
+import {
+  assertTargetWithinRoot,
+  extractRepoSlug,
+  extractRepoSlugFromGitUrl,
+  sanitizeRemoteUrl,
+  serializeWikiConfigYaml,
+  yamlQuote,
+} from "./repo-utils.js";
+
+export const CLI_VERSION = "0.1.0";
+
+export interface RunCliOptions {
+  io?: CliIo;
+  from?: "node" | "user";
+}
+
+function collectRepeatable(value: string, previous: string[] = []): string[] {
+  return [...previous, value];
+}
+
+const KNOWN_TOP_LEVEL_ARGS = new Set([
+  "init",
+  "domain",
+  "scene",
+  "schema",
+  "link",
+  "repos",
+  "discover",
+  "relations",
+  "validate",
+  "gate",
+  "diff-impact",
+  "graph",
+  "eval",
+  "mcp",
+  "help",
+  "-h",
+  "--help",
+  "-V",
+  "--version",
+]);
+
+function inferArgvSource(argv: string[]): "node" | "user" {
+  if (argv.length === 0) {
+    return "user";
+  }
+  if (KNOWN_TOP_LEVEL_ARGS.has(argv[0] ?? "")) {
+    return "user";
+  }
+  return "node";
+}
+
+export function createProgram(ctx?: CliContext): Command {
+  const context: CliContext = ctx ?? {
+    io: createDefaultCliIo(),
+    exitCode: 0,
+  };
+
+  const program = new Command();
+  program
+    .name("olw")
+    .description("Open LiveX Wiki — Git-native, OKF-compatible Agent Knowledge Base toolkit")
+    .version(CLI_VERSION)
+    .configureOutput({
+      writeOut: (str) => context.io.stdout(str),
+      writeErr: (str) => context.io.stderr(str),
+    });
+
+  program
+    .command("init")
+    .description("Scaffold a new Open LiveX Wiki repository")
+    .argument("[dir]", "Target directory to initialize", ".")
+    .option("--name <name>", "Wiki display name for wiki.config.yaml")
+    .option("--template <dir>", "Path to a custom starter template directory")
+    .option(
+      "--bare",
+      "Scaffold an empty domains/ directory and clean wiki.config.yaml without starter demo scenes",
+      false,
+    )
+    .option(
+      "--repo <localRepoDir>",
+      "Link a local Git repository checkout into wiki.config.yaml (repeatable)",
+      collectRepeatable,
+      [],
+    )
+    .option("--force", "Overwrite existing files in target directory", false)
+    .option("--json", "Output machine-readable JSON", false)
+    .action(async (dir: string | undefined, opts) => {
+      await runInitCommand(dir, opts, context);
+    });
+
+  const domainCmd = program
+    .command("domain")
+    .description("Create and manage domain-index/v1 entries");
+
+  domainCmd
+    .command("new")
+    .description("Scaffold a schema-valid domains/<domainId>/index.md (domain-index/v1)")
+    .argument("<domainId>", "Kebab-case domain identifier")
+    .option("--title <title>", "Human-readable domain title")
+    .option("--summary <text>", "Concise 1-2 sentence domain summary")
+    .option("--aliases <csv>", "Comma-separated business jargon aliases")
+    .option("--maintainers <csv>", "Comma-separated maintainer handles")
+    .option(
+      "--infra",
+      "Mark as a shared infrastructure domain and register in wiki.config.yaml",
+      false,
+    )
+    .option("--force", "Overwrite existing domain index.md", false)
+    .option("--wiki <dir>", "Path to wiki repository root", process.cwd())
+    .option("--json", "Output machine-readable JSON", false)
+    .action(async (domainId: string, opts) => {
+      await runDomainNewCommand(domainId, opts, context);
+    });
+
+  const sceneCmd = program
+    .command("scene")
+    .description("Create and manage scene-index/v1 and infrastructure-index/v1 entries");
+
+  sceneCmd
+    .command("new")
+    .description(
+      "Scaffold a strict-valid domains/<domainId>/<sceneId>/index.md with pinned Git repo SHAs and ### Chain template",
+    )
+    .argument("<sceneRef>", "Canonical scene reference (<domainId>/<sceneId>)")
+    .option("--title <title>", "Human-readable scene title")
+    .option(
+      "--kind <kind>",
+      "Explicit schema kind: scene or infrastructure (auto-detects infrastructure in infrastructureDomains)",
+    )
+    .option("--summary <text>", "Concise scene summary")
+    .option("--aliases <csv>", "Comma-separated business jargon aliases")
+    .option("--maintainers <csv>", "Comma-separated maintainer handles")
+    .option("--depends-on <csv>", "Comma-separated <domainId>/<sceneId> dependencies")
+    .option(
+      "--repo <localRepoDirOrName>",
+      "Local Git repo directory (auto-pins HEAD SHA + localPath) or logical repo name (repeatable)",
+      collectRepeatable,
+      [],
+    )
+    .option(
+      "--paths <csv>",
+      "Comma-separated repository subpaths (e.g. src/checkin/) to scope diff-impact when multiple scenes share a repo",
+    )
+    .option(
+      "--confidence <n>",
+      `Initial confidence score in [0, 1] (defaults to ${DEFAULT_DRAFT_SCENE_CONFIDENCE} draft so unverified drafts route to maintainer_review)`,
+    )
+    .option(
+      "--verified",
+      "Mark scaffolded scene as live-verified (sets default confidence to 0.95 and Pending Confirmations to None when a real commit SHA is pinned)",
+      false,
+    )
+    .option("--force", "Overwrite existing scene index.md", false)
+    .option("--wiki <dir>", "Path to wiki repository root", process.cwd())
+    .option("--json", "Output machine-readable JSON", false)
+    .action(async (sceneRef: string, opts) => {
+      await runSceneNewCommand(sceneRef, opts, context);
+    });
+
+  program
+    .command("schema")
+    .description(
+      "Display canonical copy-pasteable OKF Markdown/YAML examples and exported JSON Schemas",
+    )
+    .argument(
+      "[contract]",
+      "Optional contract filter: domain-index/v1 | scene-index/v1 | infrastructure-index/v1 | wiki-config/v1",
+    )
+    .option("--json", "Output machine-readable JSON including JSON Schemas", false)
+    .action(async (contract: string | undefined, opts) => {
+      await runSchemaCommand(contract, opts, context);
+    });
+
+  program
+    .command("link")
+    .description(
+      "Link a business code or QA repository to a LiveX Wiki (installs wiki-consume skill, .codex/config.toml, .mcp.json, and bounded AGENTS.md block)",
+    )
+    .argument("[targetProjectDir]", "Target code/QA repository directory", process.cwd())
+    .option("--wiki <wikiDir>", "Path to the LiveX Wiki repository (or OLW_WIKI_DIR)")
+    .option(
+      "--repos-dir <dir>",
+      "Optional base directory containing local source checkouts (or OLW_REPOS_DIR)",
+    )
+    .option(
+      "--cli-path <binJsPath>",
+      "Explicit path to CLI bin.js for MCP server launch (uses `node <binJsPath>` instead of `npx`)",
+    )
+    .option(
+      "--local",
+      "Launch MCP server via this CLI installation's local dist/bin.js instead of `npx`",
+      false,
+    )
+    .option("--json", "Output machine-readable JSON", false)
+    .action(async (targetProjectDir: string | undefined, opts) => {
+      await runLinkCommand(targetProjectDir, opts, context);
+    });
+
+  const reposCmd = program
+    .command("repos")
+    .description(
+      "Inspect and synchronize declared source repositories from wiki.config.yaml and scenes",
+    );
+
+  reposCmd
+    .command("list")
+    .description("List all unique source repositories declared in wiki.config.yaml and scenes")
+    .option(
+      "--wiki <dir>",
+      "Path to wiki repository root (defaults to OLW_WIKI_DIR, linked .mcp.json, or cwd)",
+    )
+    .option("--json", "Output machine-readable JSON", false)
+    .action(async (opts) => {
+      await runReposListCommand(opts, context);
+    });
+
+  reposCmd
+    .command("sync")
+    .description(
+      "Clone or fetch declared source repositories into --repos-dir for CI diff-impact & anchor checks",
+    )
+    .option(
+      "--repos-dir <dir>",
+      "Destination directory for cloned source repositories (default: .repos or OLW_REPOS_DIR)",
+    )
+    .option(
+      "--wiki <dir>",
+      "Path to wiki repository root (defaults to OLW_WIKI_DIR, linked .mcp.json, or cwd)",
+    )
+    .option("--json", "Output machine-readable JSON", false)
+    .action(async (opts) => {
+      await runReposSyncCommand(opts, context);
+    });
+
+  program
+    .command("discover")
+    .description("Progressive discovery of wiki domains (Level-1) and scenes (Level-2)")
+    .option("--domain <id>", "Filter scenes by kebab-case domain ID")
+    .option("--query <q>", "Filter by keyword, alias, repo, or chain name")
+    .option("--kind <kind>", "Filter scene kind: scene, infrastructure, or all")
+    .option(
+      "--wiki <dir>",
+      "Path to wiki repository root (defaults to OLW_WIKI_DIR, linked .mcp.json, or cwd)",
+    )
+    .option("--json", "Output machine-readable JSON", false)
+    .action(async (opts) => {
+      await runDiscoverCommand(opts, context);
+    });
+
+  program
+    .command("relations")
+    .description("Inspect direct or transitive dependencies and dependents for a scene")
+    .argument("<sceneId>", "Canonical scene ID (<domainId>/<sceneId>)")
+    .option("--direction <dir>", "Traversal direction: both, deps, or dependents", "both")
+    .option("--depth <n>", "Maximum traversal depth", "1")
+    .option(
+      "--wiki <dir>",
+      "Path to wiki repository root (defaults to OLW_WIKI_DIR, linked .mcp.json, or cwd)",
+    )
+    .option("--json", "Output machine-readable JSON", false)
+    .action(async (sceneId: string, opts) => {
+      await runRelationsCommand(sceneId, opts, context);
+    });
+
+  program
+    .command("validate")
+    .description(
+      "Validate OKF frontmatter schemas, sections, dependency graph, and optional anchors",
+    )
+    .option("--strict", "Treat warnings as errors", false)
+    .option("--check-anchors", "Verify code anchors against local source repositories", false)
+    .option(
+      "--repos-dir <dir>",
+      "Base directory containing local repository checkouts (defaults to OLW_REPOS_DIR or linked .mcp.json)",
+    )
+    .option(
+      "--wiki <dir>",
+      "Path to wiki repository root (defaults to OLW_WIKI_DIR, linked .mcp.json, or cwd)",
+    )
+    .option("--json", "Output machine-readable JSON", false)
+    .action(async (opts) => {
+      await runValidateCommand(opts, context);
+    });
+
+  program
+    .command("gate")
+    .description("Evaluate tiered Git governance gate (auto_merge | maintainer_review | blocked)")
+    .option("--base <ref>", "Base Git ref", "HEAD~1")
+    .option("--head <ref>", "Head Git ref", "HEAD")
+    .option("--strict", "Treat validation warnings as errors", false)
+    .option("--check-anchors", "Verify code anchors against local source repositories", false)
+    .option(
+      "--repos-dir <dir>",
+      "Base directory containing local repository checkouts (defaults to OLW_REPOS_DIR)",
+    )
+    .option("--wiki <dir>", "Path to wiki repository root", process.cwd())
+    .option("--json", "Output machine-readable JSON", false)
+    .action(async (opts) => {
+      await runGateCommand(opts, context);
+    });
+
+  program
+    .command("diff-impact")
+    .description("Analyze pinned commitId drift against local source repositories")
+    .option(
+      "--repos-dir <dir>",
+      "Base directory containing local repository checkouts (defaults to OLW_REPOS_DIR or linked .mcp.json)",
+    )
+    .option("--target-ref <ref>", "Target Git ref to compare against", "HEAD")
+    .option("--no-dependents", "Disable 1-hop reverse dependent propagation")
+    .option(
+      "--wiki <dir>",
+      "Path to wiki repository root (defaults to OLW_WIKI_DIR, linked .mcp.json, or cwd)",
+    )
+    .option("--json", "Output machine-readable JSON", false)
+    .action(async (opts) => {
+      await runDiffImpactCommand(opts, context);
+    });
+
+  const graphCmd = program
+    .command("graph")
+    .description("Build or serve the interactive LiveX Wiki dependency graph");
+
+  graphCmd
+    .command("build")
+    .description("Build static Graph UI bundle and graph.json")
+    .option("--out <dir>", "Output directory (default: <wiki>/dist-graph)")
+    .option(
+      "--repos-dir <dir>",
+      "Optional local repositories dir to flag stale scenes (defaults to OLW_REPOS_DIR)",
+    )
+    .option(
+      "--no-markdown",
+      "Omit embedded Markdown content from graph.json to reduce payload size",
+    )
+    .option("--wiki <dir>", "Path to wiki repository root", process.cwd())
+    .option("--json", "Output machine-readable JSON", false)
+    .action(async (opts) => {
+      await runGraphBuildCommand(opts, context);
+    });
+
+  graphCmd
+    .command("serve")
+    .description("Serve the interactive Graph UI with live /graph.json")
+    .option("--port <port>", "HTTP port to listen on", "4173")
+    .option("--host <host>", "Host interface to bind (loopback by default)", "127.0.0.1")
+    .option(
+      "--allow-remote",
+      "Explicitly allow binding to a non-loopback network interface (e.g. 0.0.0.0)",
+      false,
+    )
+    .option(
+      "--token <token>",
+      "Require Bearer / x-olw-token / ?token= / session-cookie authentication (or set OLW_GRAPH_TOKEN)",
+    )
+    .option(
+      "--auth-token <token>",
+      "Alias for --token <token> (establishes HttpOnly SameSite=Strict browser session cookie on ?token=)",
+    )
+    .option(
+      "--repos-dir <dir>",
+      "Optional local repositories dir to flag stale scenes (defaults to OLW_REPOS_DIR)",
+    )
+    .option(
+      "--no-markdown",
+      "Omit embedded Markdown content from /graph.json (lazy-load via /api/nodes/:id/markdown)",
+    )
+    .option("--wiki <dir>", "Path to wiki repository root", process.cwd())
+    .action(async (opts) => {
+      await runGraphServeCommand(opts, context);
+    });
+
+  const evalCmd = program
+    .command("eval")
+    .description("Run routing evaluation benchmarks and telemetry reports");
+
+  evalCmd
+    .command("route")
+    .description("Evaluate 4D routing F1 and covered/uncovered split against a dataset")
+    .requiredOption("--dataset <file>", "Path to ground-truth routing dataset JSON/JSONL")
+    .requiredOption("--predictions <file>", "Path to agent routing predictions JSON/JSONL")
+    .option("--wiki <dir>", "Path to wiki repository root", process.cwd())
+    .option("--json", "Output machine-readable JSON", false)
+    .action(async (opts) => {
+      await runEvalRouteCommand(opts, context);
+    });
+
+  evalCmd
+    .command("logs")
+    .description("Summarize wiki consumption telemetry logs (relevance, adoption, mismatches)")
+    .requiredOption("--file <file>", "Path to consumption logs JSON/JSONL")
+    .option("--wiki <dir>", "Path to wiki repository root", process.cwd())
+    .option("--json", "Output machine-readable JSON", false)
+    .action(async (opts) => {
+      await runEvalLogsCommand(opts, context);
+    });
+
+  program
+    .command("mcp")
+    .description("Start the read-only LiveX Wiki MCP server over stdio")
+    .option("--wiki <dir>", "Path to wiki repository root (defaults to OLW_WIKI_DIR or cwd)")
+    .action(async (opts) => {
+      await runMcpCommand(opts);
+    });
+
+  return program;
+}
+
+export async function runCli(
+  argv: string[] = process.argv,
+  options: RunCliOptions = {},
+): Promise<number> {
+  const context: CliContext = {
+    io: options.io ?? createDefaultCliIo(),
+    exitCode: 0,
+  };
+
+  const program = createProgram(context);
+  program.exitOverride();
+
+  const from = options.from ?? inferArgvSource(argv);
+
+  try {
+    await program.parseAsync(argv, { from });
+    return context.exitCode;
+  } catch (err) {
+    if (err instanceof CommanderError) {
+      if (err.code === "commander.helpDisplayed" || err.code === "commander.version") {
+        return 0;
+      }
+      return err.exitCode || 1;
+    }
+    const message = err instanceof Error ? err.message : String(err);
+    writeErrorLine(context.io, pc.red(`Error: ${message}`));
+    return 1;
+  }
+}
+
+export {
+  assertTargetWithinRoot,
+  buildBuiltinStarterFiles,
+  buildGraphBundle,
+  DEFAULT_DRAFT_SCENE_CONFIDENCE,
+  extractRepoSlug,
+  extractRepoSlugFromGitUrl,
+  formatDailySyncIssueReport,
+  getGraphUiDistDir,
+  getStarterBundleCandidates,
+  GRAPH_SESSION_COOKIE_NAME,
+  isLoopbackHost,
+  listDeclaredWikiRepositories,
+  loadStarterBundleFiles,
+  parseTomlKeySegments,
+  sanitizeRemoteUrl,
+  serializeWikiConfigYaml,
+  startGraphServer,
+  syncWikiRepositories,
+  upsertAgentsMdBoundedSection,
+  upsertCodexConfigToml,
+  upsertMcpJson,
+  yamlQuote,
+  type BuildBuiltinStarterOptions,
+  type CliContext,
+  type CliIo,
+  type DailySyncIssueReport,
+  type DeclaredWikiRepository,
+  type DomainNewResult,
+  type GraphBuildResult,
+  type GraphServerHandle,
+  type InitCommandResult,
+  type LinkCommandResult,
+  type ReposListResult,
+  type ReposSyncResult,
+  type SceneNewResult,
+  type StartGraphServerOptions,
+};

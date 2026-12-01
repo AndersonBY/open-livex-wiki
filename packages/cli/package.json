@@ -1,0 +1,47 @@
+{
+  "name": "open-livex-wiki",
+  "version": "0.1.0",
+  "description": "CLI toolkit (`olw`) for OKF-compatible, Git-native Agent Knowledge Bases.",
+  "author": "AndersonBY",
+  "license": "MIT",
+  "homepage": "https://github.com/AndersonBY/open-livex-wiki#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AndersonBY/open-livex-wiki.git",
+    "directory": "packages/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/AndersonBY/open-livex-wiki/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "bin": {
+    "olw": "./dist/bin.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/copy-starter-template.mjs",
+    "prepack": "pnpm run build",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@open-livex-wiki/core": "workspace:*",
+    "@open-livex-wiki/eval": "workspace:*",
+    "@open-livex-wiki/graph-ui": "workspace:*",
+    "@open-livex-wiki/mcp": "workspace:*",
+    "commander": "^13.1.0",
+    "picocolors": "^1.1.1"
+  }
+}

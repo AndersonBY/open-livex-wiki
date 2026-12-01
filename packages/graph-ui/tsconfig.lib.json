@@ -1,0 +1,8 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "./src",
+    "outDir": "./dist-lib"
+  },
+  "include": ["src/index.ts", "src/graph-logic.ts", "src/cytoscape-sync.ts", "src/demo-data.ts"]
+}

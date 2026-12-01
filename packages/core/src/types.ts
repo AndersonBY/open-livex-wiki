@@ -1,0 +1,349 @@
+import type {
+  Anchor,
+  AnchorKind,
+  ConfidenceBreakdown,
+  DomainFrontmatter,
+  FreshnessStatus,
+  GraphData,
+  GraphEdge,
+  GraphEdgeType,
+  GraphNode,
+  GraphNodeType,
+  GraphStats,
+  InfrastructureFrontmatter,
+  RepositoryRef,
+  SceneFrontmatter,
+  WikiConfig,
+  WikiGovernanceConfig,
+  WikiRepoConfig,
+} from "./schemas.js";
+
+export type {
+  Anchor,
+  AnchorKind,
+  ConfidenceBreakdown,
+  DomainFrontmatter,
+  FreshnessStatus,
+  GraphData,
+  GraphEdge,
+  GraphEdgeType,
+  GraphNode,
+  GraphNodeType,
+  GraphStats,
+  InfrastructureFrontmatter,
+  RepositoryRef,
+  SceneFrontmatter,
+  WikiConfig,
+  WikiGovernanceConfig,
+  WikiRepoConfig,
+};
+
+export type AnySceneFrontmatter = SceneFrontmatter | InfrastructureFrontmatter;
+
+export interface ChainSummary {
+  id: string;
+  title: string;
+  entryPoint?: string;
+  markdown: string;
+}
+
+export interface DetailDoc {
+  name: string;
+  title: string;
+  /** POSIX path relative to wiki root */
+  relativePath: string;
+  filePath: string;
+  frontmatter: Record<string, unknown>;
+  content: string;
+  raw: string;
+}
+
+export interface DomainDoc {
+  domainId: string;
+  /** POSIX path relative to wiki root */
+  relativePath: string;
+  filePath: string;
+  frontmatter: DomainFrontmatter;
+  content: string;
+  raw: string;
+  headings: string[];
+  isInfrastructureDomain: boolean;
+  sceneIds: string[];
+}
+
+export interface SceneDoc {
+  /** Canonical "<domainId>/<sceneId>" */
+  id: string;
+  domainId: string;
+  sceneId: string;
+  kind: "scene" | "infrastructure";
+  /** POSIX path relative to wiki root */
+  relativePath: string;
+  filePath: string;
+  frontmatter: AnySceneFrontmatter;
+  content: string;
+  raw: string;
+  headings: string[];
+  chains: ChainSummary[];
+  pendingItems: string[];
+  hasPendingConfirmations: boolean;
+  details: DetailDoc[];
+}
+
+export interface WikiLoadParseError {
+  /** POSIX path relative to wiki root */
+  relativePath: string;
+  filePath: string;
+  entityId?: string;
+  field?: string;
+  code: string;
+  message: string;
+}
+
+export interface LoadedWiki {
+  rootDir: string;
+  /** True when `wiki.config.yaml` exists on disk (or in the inspected Git tree), false when missing */
+  configExists: boolean;
+  config: WikiConfig;
+  domains: Map<string, DomainDoc>;
+  scenes: Map<string, SceneDoc>;
+  /** Deterministic reverse adjacency map: target sceneId -> sorted dependent sceneIds */
+  reverseDependencies: Map<string, string[]>;
+  parseErrors: WikiLoadParseError[];
+}
+
+export interface LoadWikiOptions {
+  /** Throw immediately if wiki.config.yaml or any frontmatter fails schema parsing */
+  strict?: boolean;
+}
+
+export interface DomainDiscoveryItem {
+  domainId: string;
+  title: string;
+  aliases: string[];
+  summary: string;
+  maintainers: string[];
+  isInfrastructureDomain: boolean;
+  sceneCount: number;
+  relativePath: string;
+  score?: number;
+  matchedFields?: string[];
+  matchSnippet?: string;
+}
+
+export interface DiscoverDomainsOptions {
+  query?: string;
+  includeInfrastructure?: boolean;
+}
+
+export interface SceneDiscoveryItem {
+  /** Canonical "<domainId>/<sceneId>" */
+  id: string;
+  domainId: string;
+  sceneId: string;
+  kind: "scene" | "infrastructure";
+  title: string;
+  aliases: string[];
+  summary: string;
+  maintainers: string[];
+  confidence?: number;
+  dependsOn: string[];
+  repositories: string[];
+  chainNames: string[];
+  hasPendingConfirmations: boolean;
+  detailCount: number;
+  relativePath: string;
+  score?: number;
+  matchedFields?: string[];
+  matchSnippet?: string;
+}
+
+export interface DiscoverScenesOptions {
+  domainId?: string;
+  query?: string;
+  kind?: "scene" | "infrastructure" | "all";
+}
+
+export type RelationsDirection = "both" | "deps" | "dependents";
+
+export interface RelationEdge {
+  from: string;
+  to: string;
+  depth: number;
+  direction: "deps" | "dependents";
+  missingTarget?: boolean;
+}
+
+export interface RelationsNodeSummary {
+  id: string;
+  domainId: string;
+  sceneId: string;
+  kind: "scene" | "infrastructure";
+  title: string;
+  summary: string;
+  confidence?: number;
+  relativePath: string;
+}
+
+export interface RelationsResult {
+  target: string;
+  exists: boolean;
+  direction: RelationsDirection;
+  maxDepth: number;
+  dependencies: RelationsNodeSummary[];
+  dependents: RelationsNodeSummary[];
+  edges: RelationEdge[];
+  visited: string[];
+  cycles: string[];
+  danglingTargets: string[];
+}
+
+export interface GetRelationsOptions {
+  direction?: RelationsDirection;
+  depth?: number;
+  visited?: Iterable<string>;
+}
+
+export type ValidationSeverity = "error" | "warning";
+
+export interface ValidationIssue {
+  code: string;
+  severity: ValidationSeverity;
+  message: string;
+  path?: string;
+  entityId?: string;
+  field?: string;
+}
+
+export interface ValidationResult {
+  valid: boolean;
+  strict: boolean;
+  checkedFiles: number;
+  domainCount: number;
+  sceneCount: number;
+  infrastructureCount: number;
+  errorCount: number;
+  warningCount: number;
+  issues: ValidationIssue[];
+}
+
+export interface ValidateWikiOptions {
+  strict?: boolean;
+  checkAnchors?: boolean;
+  reposDir?: string;
+  repoPaths?: Record<string, string>;
+}
+
+export type GateDecision = "auto_merge" | "maintainer_review" | "blocked";
+
+export type GitChangeStatus = "added" | "modified" | "deleted" | "renamed";
+
+export interface ChangedWikiFile {
+  /** POSIX path relative to wiki root */
+  path: string;
+  previousPath?: string;
+  status: GitChangeStatus;
+  schema?: "domain-index/v1" | "scene-index/v1" | "infrastructure-index/v1" | "detail" | "other";
+  entityId?: string;
+}
+
+export interface TouchedSceneGateInfo {
+  id: string;
+  schema: "scene-index/v1" | "infrastructure-index/v1";
+  confidence?: number;
+  hasPendingConfirmations: boolean;
+}
+
+export interface GovernanceGateResult {
+  decision: GateDecision;
+  baseRef: string;
+  headRef: string;
+  reasons: string[];
+  changedFiles: ChangedWikiFile[];
+  touchedScenes: TouchedSceneGateInfo[];
+  validation: ValidationResult;
+}
+
+export interface EvaluateGovernanceGateOptions {
+  baseRef?: string;
+  headRef?: string;
+  changedFiles?: ChangedWikiFile[];
+  strict?: boolean;
+  checkAnchors?: boolean;
+  reposDir?: string;
+  repoPaths?: Record<string, string>;
+}
+
+export interface ResolveLocalRepoOptions {
+  reposDir?: string;
+  repoPaths?: Record<string, string>;
+  gitUrl?: string;
+}
+
+export interface RepoDiffStatus {
+  repo: string;
+  gitUrl: string;
+  localPath?: string;
+  pinnedCommitId: string;
+  headCommitId?: string;
+  remoteHeadCommitId?: string;
+  behindRemote?: boolean;
+  reachable: boolean;
+  upToDate: boolean;
+  changedFiles: string[];
+  commitCount?: number;
+  error?: string;
+}
+
+export interface BrokenAnchor {
+  sceneId: string;
+  anchor: Anchor;
+  reason: "repo_unreachable" | "file_missing" | "symbol_missing";
+  message: string;
+}
+
+export interface ImpactedScene {
+  sceneId: string;
+  title: string;
+  kind: "scene" | "infrastructure";
+  impactType: "direct" | "dependent" | "unverified_source";
+  reasons: string[];
+  matchedRepos: string[];
+  matchedFiles: string[];
+  brokenAnchors: BrokenAnchor[];
+  directDependents: string[];
+}
+
+export interface DiffImpactResult {
+  analyzedAt: string;
+  targetRef: string;
+  repoStatuses: RepoDiffStatus[];
+  impactedScenes: ImpactedScene[];
+  brokenAnchors: BrokenAnchor[];
+  hasUnreachableSources: boolean;
+  hasIncompleteWiki?: boolean;
+  parseErrorCount?: number;
+  summary: {
+    totalReposChecked: number;
+    unreachableRepoCount: number;
+    directImpactedCount: number;
+    dependentImpactedCount: number;
+    brokenAnchorCount: number;
+  };
+}
+
+export interface AnalyzeDiffImpactOptions {
+  reposDir?: string;
+  repoPaths?: Record<string, string>;
+  targetRef?: string;
+  includeDependents?: boolean;
+}
+
+export interface BuildGraphDataOptions {
+  snapshot?: string;
+  includeMarkdown?: boolean;
+  staleSceneIds?: Iterable<string>;
+  unverifiedSceneIds?: Iterable<string>;
+  staleReasons?: Record<string, string>;
+  verifiedAgainstRepos?: boolean;
+}

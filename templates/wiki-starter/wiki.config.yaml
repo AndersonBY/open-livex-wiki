@@ -1,0 +1,19 @@
+version: 1
+name: my-team-wiki
+description: "Git-native, OKF-compatible Agent Knowledge Base scaffolded by open-livex-wiki."
+domainsDir: domains
+infrastructureDomains:
+  - business-infrastructure
+repositories:
+  - repo: example/core-service
+    gitUrl: https://example.com/example/core-service.git
+    branch: main
+  - repo: example/shared-sdk
+    gitUrl: https://example.com/example/shared-sdk.git
+    branch: main
+governance:
+  autoMergeMinConfidence: 0.9
+  requireZeroPendingForAutoMerge: true
+  protectedSchemas:
+    - domain-index/v1
+    - infrastructure-index/v1
