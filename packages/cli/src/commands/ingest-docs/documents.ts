@@ -1,0 +1,204 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { toPosixPath } from "@open-livex-wiki/core";
+import { formatPageRangeLabel } from "../discover.js";
+import type { IngestManifestDocument, IngestManifestFigure } from "./manifest.js";
+
+/** Converts arbitrary text into a kebab-case identifier (ASCII only), or "" when nothing remains. */
+export function slugifyKebab(text: string, maxLen = 60): string {
+  const slug = text
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug.slice(0, maxLen).replace(/-+$/g, "");
+}
+
+export function oneLine(text: string, maxLen = 300): string {
+  const collapsed = text.replace(/\s+/g, " ").trim();
+  return collapsed.length > maxLen ? `${collapsed.slice(0, maxLen - 1).trimEnd()}…` : collapsed;
+}
+
+export function stripFileExt(file: string): string {
+  return path.posix.basename(file).replace(/\.[^.]+$/, "");
+}
+
+export function titleCaseFromId(id: string): string {
+  return id
+    .split("-")
+    .filter(Boolean)
+    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+    .join(" ");
+}
+
+export async function isRegularFile(filePath: string): Promise<boolean> {
+  try {
+    return (await fs.stat(filePath)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** Extracts `#` / `##` headings (outside fenced code blocks) from Markdown / plain-text documents. */
+export function extractDocumentOutline(text: string): {
+  title?: string;
+  sections: string[];
+  firstParagraph?: string;
+} {
+  const lines = text.split(/\r?\n/);
+  let inFence = false;
+  let fenceMarker = "";
+  let title: string | undefined;
+  const sections: string[] = [];
+  let firstParagraph: string | undefined;
+
+  for (const line of lines) {
+    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence?.[1]) {
+      if (!inFence) {
+        inFence = true;
+        fenceMarker = fence[1];
+      } else if (line.trim().startsWith(fenceMarker)) {
+        inFence = false;
+      }
+      continue;
+    }
+    if (inFence) {
+      continue;
+    }
+    const heading = /^ {0,3}(#{1,2})\s+(.+?)\s*#*\s*$/.exec(line);
+    if (heading?.[1] && heading[2]) {
+      const headingText = oneLine(heading[2], 200);
+      if (!headingText) {
+        continue;
+      }
+      if (heading[1].length === 1 && title === undefined) {
+        title = headingText;
+      } else {
+        sections.push(headingText);
+      }
+      continue;
+    }
+    const trimmed = line.trim();
+    if (
+      firstParagraph === undefined &&
+      trimmed &&
+      !/^#{1,6}\s/.test(trimmed) &&
+      !/^(?:[-*_]\s*){3,}$/.test(trimmed) &&
+      !trimmed.startsWith("|") &&
+      !trimmed.startsWith("<")
+    ) {
+      firstParagraph = oneLine(trimmed.replace(/[*_`>]/g, ""), 240);
+    }
+  }
+  return { ...(title ? { title } : {}), sections, ...(firstParagraph ? { firstParagraph } : {}) };
+}
+
+export async function collectTextDocuments(rootDir: string, excludeDir: string): Promise<string[]> {
+  const results: string[] = [];
+  const excludeKey = path.resolve(excludeDir).toLowerCase();
+
+  async function walk(dir: string): Promise<void> {
+    let entries: import("node:fs").Dirent[];
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") || entry.name === "node_modules") {
+        continue;
+      }
+      const abs = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        // Never ingest the wiki repository itself when it lives inside the corpus directory
+        if (path.resolve(abs).toLowerCase() === excludeKey) {
+          continue;
+        }
+        await walk(abs);
+      } else if (entry.isFile() && /\.(?:md|markdown|txt)$/i.test(entry.name)) {
+        results.push(toPosixPath(path.relative(rootDir, abs)));
+      }
+    }
+  }
+
+  await walk(rootDir);
+  return results;
+}
+
+export function buildSceneMarkdown(options: {
+  doc: IngestManifestDocument;
+  title: string;
+  summary: string;
+  source: string;
+  sha256?: string;
+  modeLabel: string;
+  sectionHandles: Map<IngestManifestFigure, string | undefined>;
+}): string {
+  const { doc, title, summary, source, sha256, modeLabel } = options;
+  const today = new Date().toISOString().slice(0, 10);
+  const shaShort = sha256 ? sha256.slice(0, 12) : undefined;
+  const baseline = shaShort
+    ? `\`${source}:${doc.file}@sha256:${shaShort}\``
+    : `\`${source}:${doc.file}\``;
+  const lines: string[] = [
+    `# ${oneLine(title, 200)}`,
+    "",
+    "## 1. Business Background",
+    "",
+    oneLine(summary, 600),
+    "",
+    `- **Corpus Source**: \`${source}\` → \`${doc.file}\`${shaShort ? ` (sha256 \`${shaShort}…\`)` : ""}${
+      doc.pageCount ? ` | ${doc.pageCount} pages` : ""
+    }`,
+    `- **Ingestion**: Generated by \`olw ingest-docs\` from a ${modeLabel}; chain entries mirror the document outline and cite deterministic section/figure anchors.`,
+    "",
+    "## 2. Change History",
+    "",
+    "| Date | Summary | Source Baseline |",
+    "| --- | --- | --- |",
+    `| ${today} | Ingested document outline via \`olw ingest-docs\` | ${baseline} |`,
+    "",
+    "## 3. Chain Details",
+    "",
+  ];
+
+  const sections = doc.sections ?? [];
+  if (sections.length === 0) {
+    lines.push(`### Document Overview (${doc.file})`);
+    lines.push("");
+    lines.push(`- **Location**: \`${doc.file}\`${doc.pageCount ? ` pp.1-${doc.pageCount}` : ""}`);
+    lines.push(`- **Summary**: ${oneLine(summary, 600)}`);
+    lines.push("");
+  } else {
+    sections.forEach((section, idx) => {
+      const pages = formatPageRangeLabel(section.pageRange);
+      lines.push(
+        `### Section ${idx + 1}: ${oneLine(section.title, 200)}${pages ? ` (${pages})` : ""}`,
+      );
+      lines.push("");
+      lines.push(`- **Location**: \`${doc.file}\`${pages ? ` ${pages}` : ""}`);
+      if (section.summary) {
+        lines.push(`- **Summary**: ${oneLine(section.summary, 600)}`);
+      }
+      for (const fig of section.figures ?? []) {
+        const handle = options.sectionHandles.get(fig);
+        const figPages = formatPageRangeLabel(fig.pageRange);
+        lines.push(
+          `- **Figure**: ${handle ? `[${handle}] ` : ""}\`${fig.assetId}\`${figPages ? ` (${figPages})` : ""}${
+            fig.scopeNote ? ` — scope: ${oneLine(fig.scopeNote, 300)}` : ""
+          }`,
+        );
+      }
+      lines.push("");
+    });
+  }
+
+  lines.push("## 4. Pending Confirmations");
+  lines.push("");
+  lines.push("None");
+  lines.push("");
+  return lines.join("\n");
+}

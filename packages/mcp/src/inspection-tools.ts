@@ -1,0 +1,135 @@
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import {
+  analyzeDiffImpact,
+  getRelations,
+  type LoadedWiki,
+  validateWiki,
+} from "@open-livex-wiki/core";
+import { z } from "zod";
+import { formatDiffImpact, formatRelations, formatValidation } from "./formatters.js";
+import { READ_ONLY_ANNOTATIONS, textResult } from "./tool-result.js";
+
+export function registerInspectionTools(
+  server: McpServer,
+  resolveWiki: () => Promise<LoadedWiki>,
+  resolveEffectiveReposDir: (reposDir?: string) => string | undefined,
+): void {
+  // 6. get_relations
+  server.registerTool(
+    "get_relations",
+    {
+      title: "Get Scene Relations",
+      description:
+        "Step 4 of 5 (Progressive Consumption): Query direct dependencies (dependsOn) and/or reverse dependents with bounded depth and visited cycle guard. Never traverse the full graph blindly.",
+      inputSchema: {
+        sceneId: z.string().min(1).describe("Canonical scene ID (<domainId>/<sceneId>)"),
+        direction: z
+          .enum(["both", "deps", "dependents"])
+          .optional()
+          .describe("Traversal direction: both, deps, or dependents (default: both)"),
+        depth: z
+          .number()
+          .int()
+          .min(1)
+          .max(5)
+          .optional()
+          .describe("Maximum hop depth (default: 1, max: 5)"),
+        visited: z
+          .array(z.string())
+          .optional()
+          .describe("Previously visited scene IDs to avoid cycles and duplicate expansion"),
+      },
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async ({ sceneId, direction, depth, visited }) => {
+      const wiki = await resolveWiki();
+      const result = getRelations(wiki, sceneId, { direction, depth, visited });
+
+      if (!result.exists) {
+        return textResult(
+          [
+            `Scene "${result.target}" not found in wiki.`,
+            "Stop rule: On a miss, stop expanding and report the knowledge gap.",
+          ].join("\n"),
+          true,
+        );
+      }
+
+      return textResult(formatRelations(result));
+    },
+  );
+
+  // 7. validate_wiki
+  server.registerTool(
+    "validate_wiki",
+    {
+      title: "Validate Wiki Contracts",
+      description:
+        "Run deterministic OKF structural, schema, required Markdown section, dependency graph, and optional live code anchor validation.",
+      inputSchema: {
+        strict: z
+          .boolean()
+          .optional()
+          .describe("Treat warnings as validation failures (default: false)"),
+        checkAnchors: z
+          .boolean()
+          .optional()
+          .describe("Verify declared file/symbol anchors against local checkouts (default: false)"),
+        reposDir: z
+          .string()
+          .optional()
+          .describe(
+            "Optional base directory containing local repository checkouts (defaults to OLW_REPOS_DIR)",
+          ),
+      },
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async ({ strict, checkAnchors, reposDir }) => {
+      const wiki = await resolveWiki();
+      const result = await validateWiki(wiki, {
+        strict,
+        checkAnchors,
+        reposDir: resolveEffectiveReposDir(reposDir),
+      });
+
+      return textResult(formatValidation(result, wiki));
+    },
+  );
+
+  // 8. analyze_diff_impact
+  server.registerTool(
+    "analyze_diff_impact",
+    {
+      title: "Analyze Diff Impact",
+      description:
+        "Compare pinned commitId values in scene frontmatter against live repository HEAD (or targetRef) to detect stale scenes, broken anchors, and 1-hop dependent scenes.",
+      inputSchema: {
+        reposDir: z
+          .string()
+          .optional()
+          .describe(
+            "Base directory containing local source repository checkouts (defaults to OLW_REPOS_DIR)",
+          ),
+        targetRef: z
+          .string()
+          .optional()
+          .describe("Target Git ref to compare against pinned commitId (default: HEAD)"),
+        includeDependents: z
+          .boolean()
+          .optional()
+          .describe("Include 1-hop reverse dependent scenes (default: true)"),
+      },
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async ({ reposDir, targetRef, includeDependents }) => {
+      const wiki = await resolveWiki();
+      const result = await analyzeDiffImpact(wiki, {
+        reposDir: resolveEffectiveReposDir(reposDir),
+        targetRef,
+        includeDependents,
+      });
+
+      return textResult(formatDiffImpact(result, wiki));
+    },
+  );
+}

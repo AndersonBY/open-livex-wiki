@@ -1,0 +1,211 @@
+import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import process from "node:process";
+import {
+  isSafeContainedRelativePath,
+  type LoadedWiki,
+  loadWiki,
+  toPosixPath,
+} from "@open-livex-wiki/core";
+
+export interface WikiMcpCacheStats {
+  loadCount: number;
+  cacheHits: number;
+  cacheMisses: number;
+  lastFingerprint: string | null;
+}
+
+function isStrictlyInsideReal(rootReal: string, targetReal: string): boolean {
+  const a =
+    process.platform === "win32" ? path.resolve(rootReal).toLowerCase() : path.resolve(rootReal);
+  const b =
+    process.platform === "win32"
+      ? path.resolve(targetReal).toLowerCase()
+      : path.resolve(targetReal);
+  const rel = path.relative(a, b);
+  return rel.length > 0 && !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
+/**
+ * Fast metadata fingerprint (`size` + `mtimeMs` + `ctimeMs`) that never reads file bytes.
+ * `ctimeMs` is updated by the OS on every content write and cannot be restored via `utimes`,
+ * so same-size edits with a restored `mtime` still invalidate the cache.
+ */
+async function statFingerprint(realPath: string): Promise<string> {
+  const st = await fs.stat(realPath);
+  return `${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
+}
+
+function normalizeRealKey(realPath: string): string {
+  return process.platform === "win32"
+    ? path.resolve(realPath).toLowerCase()
+    : path.resolve(realPath);
+}
+
+async function collectMarkdownStats(
+  rootDir: string,
+  rootReal: string,
+  currentDir: string,
+  entries: string[],
+  visitedRealDirs: Set<string>,
+): Promise<void> {
+  let dirEntries: import("node:fs").Dirent[];
+  try {
+    dirEntries = await fs.readdir(currentDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+
+  for (const entry of dirEntries) {
+    if (entry.name.startsWith(".")) {
+      continue;
+    }
+    const absPath = path.join(currentDir, entry.name);
+    const relPosix = toPosixPath(path.relative(rootDir, absPath));
+    let entryReal: string;
+    try {
+      entryReal = await fs.realpath(absPath);
+    } catch {
+      entries.push(`broken:${relPosix}`);
+      continue;
+    }
+    if (!isStrictlyInsideReal(rootReal, entryReal)) {
+      entries.push(`escaped:${relPosix}`);
+      continue;
+    }
+
+    let isDir = entry.isDirectory();
+    let isFile = entry.isFile();
+    if (entry.isSymbolicLink()) {
+      try {
+        const targetStat = await fs.stat(entryReal);
+        isDir = targetStat.isDirectory();
+        isFile = targetStat.isFile();
+      } catch {
+        entries.push(`broken:${relPosix}`);
+        continue;
+      }
+    }
+
+    if (isDir) {
+      const realKey = normalizeRealKey(entryReal);
+      if (visitedRealDirs.has(realKey)) {
+        entries.push(`cycle:${relPosix}`);
+        continue;
+      }
+      visitedRealDirs.add(realKey);
+      entries.push(`dir:${relPosix}`);
+      await collectMarkdownStats(rootDir, rootReal, absPath, entries, visitedRealDirs);
+    } else if (isFile && entry.name.endsWith(".md")) {
+      try {
+        entries.push(`file:${relPosix}:${await statFingerprint(entryReal)}`);
+      } catch {
+        entries.push(`file:${relPosix}:missing`);
+      }
+    }
+  }
+}
+
+/**
+ * Computes a fast stat-metadata fingerprint (`size` + `mtimeMs` + `ctimeMs`) over `wiki.config.yaml`
+ * and `<domainsDir>/**\/*.md` without reading file contents, while preserving symlink/junction
+ * containment and directory-cycle guards. Any `.md` or `wiki.config.yaml` change invalidates the cache.
+ */
+export async function computeWikiFingerprint(
+  wikiDir: string,
+  domainsDir = "domains",
+): Promise<string> {
+  const resolvedRoot = path.resolve(wikiDir);
+  let rootReal = resolvedRoot;
+  try {
+    rootReal = await fs.realpath(resolvedRoot);
+  } catch {
+    rootReal = resolvedRoot;
+  }
+  const entries: string[] = [];
+
+  const configPath = path.join(resolvedRoot, "wiki.config.yaml");
+  try {
+    const cfgReal = await fs.realpath(configPath);
+    if (isStrictlyInsideReal(rootReal, cfgReal)) {
+      entries.push(`config:wiki.config.yaml:${await statFingerprint(cfgReal)}`);
+    } else {
+      entries.push("config:wiki.config.yaml:escaped");
+    }
+  } catch {
+    entries.push("config:wiki.config.yaml:missing");
+  }
+
+  if (!isSafeContainedRelativePath(domainsDir)) {
+    entries.push(`dir:${toPosixPath(domainsDir)}:unsafe`);
+  } else {
+    const domainsRoot = path.resolve(resolvedRoot, domainsDir);
+    try {
+      const domainsReal = await fs.realpath(domainsRoot);
+      const domainsStat = await fs.stat(domainsReal);
+      if (domainsStat.isDirectory() && isStrictlyInsideReal(rootReal, domainsReal)) {
+        const visitedRealDirs = new Set<string>([normalizeRealKey(domainsReal)]);
+        entries.push(`dir:${toPosixPath(domainsDir)}`);
+        await collectMarkdownStats(resolvedRoot, rootReal, domainsRoot, entries, visitedRealDirs);
+      } else {
+        entries.push(`dir:${toPosixPath(domainsDir)}:invalid`);
+      }
+    } catch {
+      entries.push(`dir:${toPosixPath(domainsDir)}:missing`);
+    }
+  }
+
+  entries.sort((a, b) => a.localeCompare(b));
+  return crypto.createHash("sha256").update(entries.join("\n")).digest("hex");
+}
+
+export function createWikiCache(resolvedWikiDir: string, options: { wiki?: LoadedWiki }) {
+  let cachedWiki: LoadedWiki | undefined = options.wiki;
+  let cachedFingerprint: string | null = null;
+  let cachedDomainsDir = options.wiki?.config.domainsDir ?? "domains";
+  let loadCount = 0;
+  let cacheHits = 0;
+  let cacheMisses = 0;
+
+  async function resolveWiki(): Promise<LoadedWiki> {
+    if (options.wiki) {
+      cacheHits += 1;
+      return options.wiki;
+    }
+
+    const prevDomainsDir = cachedDomainsDir;
+    const fingerprint = await computeWikiFingerprint(resolvedWikiDir, prevDomainsDir);
+    if (cachedWiki && cachedFingerprint === fingerprint) {
+      cacheHits += 1;
+      return cachedWiki;
+    }
+
+    cacheMisses += 1;
+    loadCount += 1;
+    const loaded = await loadWiki(resolvedWikiDir, { strict: false });
+    cachedWiki = loaded;
+    cachedDomainsDir = loaded.config.domainsDir;
+    cachedFingerprint =
+      cachedDomainsDir === prevDomainsDir
+        ? fingerprint
+        : await computeWikiFingerprint(resolvedWikiDir, cachedDomainsDir);
+    return loaded;
+  }
+
+  return {
+    resolveWiki,
+    getCacheStats: (): WikiMcpCacheStats => ({
+      loadCount,
+      cacheHits,
+      cacheMisses,
+      lastFingerprint: cachedFingerprint,
+    }),
+    invalidateCache: (): void => {
+      if (!options.wiki) {
+        cachedWiki = undefined;
+      }
+      cachedFingerprint = null;
+    },
+  };
+}
