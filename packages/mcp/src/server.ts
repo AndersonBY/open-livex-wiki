@@ -26,7 +26,7 @@ export { computeWikiFingerprint, type WikiMcpCacheStats } from "./cache-fingerpr
 export { DEFAULT_READ_SCENE_MAX_CHARS, wrapUntrustedWikiContent } from "./content-safety.js";
 export { allocateSceneAnchorHandles, formatRouteCoverageReport } from "./formatters.js";
 
-export const MCP_PACKAGE_VERSION = "0.2.1";
+export const MCP_PACKAGE_VERSION = "0.2.2";
 
 export interface WikiMcpServerOptions {
   wikiDir: string;
