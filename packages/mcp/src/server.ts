@@ -5,17 +5,23 @@ import process from "node:process";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
+  type Anchor,
   analyzeDiffImpact,
   type ChainSummary,
   type DomainDiscoveryItem,
   discoverDomains,
   discoverScenes,
+  type EvidenceHandleItem,
+  evaluateRouteCoverage,
   extractMarkdownHeadings,
   getRelations,
   isSafeContainedRelativePath,
   type LoadedWiki,
   loadWiki,
+  type MatchedAnchorSummary,
+  type RouteCoverageResult,
   resolveSceneRepoLocalPaths,
+  resolveSceneSourceLocalPaths,
   type SceneDiscoveryItem,
   type SceneDoc,
   toPosixPath,
@@ -48,10 +54,12 @@ export const PROGRESSIVE_CONSUMPTION_INSTRUCTIONS = [
   "Open LiveX Wiki MCP Server (strictly read-only).",
   "Mandatory Consumption & Token-Efficiency Protocol:",
   "1. Query Wiki BEFORE Grepping Code: Always call discover_domains / discover_scenes FIRST before scanning codebases with rg, grep, or broad file searches.",
-  '2. Short Keyword Queries: Pass 1-3 core domain, feature, or code-symbol keywords to query (e.g. "高超音速", "settings_api", "check-in"), NEVER full natural-language sentences.',
+  '2. Short Keyword Queries: Pass 1-3 core domain, feature, or code-symbol keywords to query (e.g. "高超音速", "settings_api", "check-in"), NEVER full natural-language sentences. For multi-entity questions pass queries: ["FFG-62", "SSBN-826"] (one short query per entity) instead of one long query.',
   "3. Catalog Overview Fast-Path (Stop Early!): When the user asks what domains/scenes the wiki covers, discover_domains() + discover_scenes() ALREADY gives the complete catalog — summarize directly and DO NOT call read_scene on every scene!",
-  "4. Targeted Deep Read & Local Checkout Paths: Call read_scene (or batch read_scenes for 2-10 scenes) ONLY on the 1-3 task-relevant scenes, expand direct dependsOn via get_relations (with a visited list and bounded depth), and use the reported localPath on Repositories to verify exact files (Assertion -> Live Evidence -> Verdict; never blind-crawl parent directories like '..' or drive roots!).",
-  "5. Baseline Drift & Diff-Impact Fast-Path: Whenever checking what changed since the wiki's baseline commitIds, repository freshness, or direct/indirect scene blast radius, call analyze_diff_impact FIRST in 1 deterministic call instead of manually looping git rev-parse/git log across repositories.",
+  "4. Tier-0 Route Gate: For factual/report questions, call evaluate_route_coverage(query, queries?, targets?, requireModality?) once. Decision fast_path => answer from the listed scenes/evidence handles; escalate_to_agent => treat Missing Targets/Modalities as knowledge gaps and investigate live sources instead of guessing.",
+  "5. Targeted Deep Read & Local Checkout Paths: Call read_scene (or batch read_scenes for 2-10 scenes) ONLY on the 1-3 task-relevant scenes; use chainId or detailName (sibling detail doc, from matchedChains/matchedDetails) to read just the pinpointed part. Expand direct dependsOn via get_relations (with a visited list and bounded depth), and use the reported localPath on Repositories/Sources to verify exact files (Assertion -> Live Evidence -> Verdict; never blind-crawl parent directories like '..' or drive roots!).",
+  "6. Baseline Drift & Diff-Impact Fast-Path: Whenever checking what changed since the wiki's baseline commitIds, repository freshness, or direct/indirect scene blast radius, call analyze_diff_impact FIRST in 1 deterministic call instead of manually looping git rev-parse/git log across repositories.",
+  "Citation Integrity: Cite evidence with the exact [handle] labels (e.g. [FIG-1], [SEC-2]), assetId, and pageRange verbatim, and preserve every scopeNote qualifier — never broaden a figure/section claim beyond its scopeNote.",
   "Hard Stop Rules: stop expanding once evidence is sufficient or on cycle/miss; NEVER treat Pending Confirmations (待确认项) as verified facts; NEVER infer 'no impact' when sources are unreachable or anchors are broken.",
 ].join("\n");
 
@@ -61,6 +69,29 @@ const READ_ONLY_ANNOTATIONS = {
   idempotentHint: true,
   openWorldHint: false,
 } as const;
+
+const QUERIES_INPUT_SCHEMA = z
+  .array(z.string().min(1))
+  .max(12)
+  .optional()
+  .describe(
+    'Optional multi-entity sub-queries fused via Reciprocal Rank Fusion (one short query per entity, e.g. ["FFG-62", "SSBN-826"])',
+  );
+
+const LIMIT_INPUT_SCHEMA = z
+  .number()
+  .int()
+  .positive()
+  .max(100)
+  .optional()
+  .describe("Optional maximum number of results to return (1-100)");
+
+function describeQueryLabel(query?: string, queries?: string[]): string | undefined {
+  const parts = [query?.trim(), ...(queries ?? []).map((q) => q.trim())].filter((p): p is string =>
+    Boolean(p),
+  );
+  return parts.length > 0 ? parts.join(" | ") : undefined;
+}
 
 const BACKGROUND_SECTION_REGEX =
   /^(?:1\s*[.、:：)\]]\s*)?(?:业务背景|Business Background)(?:$|\s|[:：(/（-])/i;
@@ -171,9 +202,14 @@ function isStrictlyInsideReal(rootReal: string, targetReal: string): boolean {
   return rel.length > 0 && !rel.startsWith("..") && !path.isAbsolute(rel);
 }
 
-async function sha256FileHex(filePath: string): Promise<string> {
-  const buf = await fs.readFile(filePath);
-  return crypto.createHash("sha256").update(buf).digest("hex");
+/**
+ * Fast metadata fingerprint (`size` + `mtimeMs` + `ctimeMs`) that never reads file bytes.
+ * `ctimeMs` is updated by the OS on every content write and cannot be restored via `utimes`,
+ * so same-size edits with a restored `mtime` still invalidate the cache.
+ */
+async function statFingerprint(realPath: string): Promise<string> {
+  const st = await fs.stat(realPath);
+  return `${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
 }
 
 function normalizeRealKey(realPath: string): string {
@@ -238,8 +274,7 @@ async function collectMarkdownStats(
       await collectMarkdownStats(rootDir, rootReal, absPath, entries, visitedRealDirs);
     } else if (isFile && entry.name.endsWith(".md")) {
       try {
-        const contentHash = await sha256FileHex(entryReal);
-        entries.push(`file:${relPosix}:${contentHash}`);
+        entries.push(`file:${relPosix}:${await statFingerprint(entryReal)}`);
       } catch {
         entries.push(`file:${relPosix}:missing`);
       }
@@ -248,8 +283,9 @@ async function collectMarkdownStats(
 }
 
 /**
- * Computes a SHA-256 content fingerprint over `wiki.config.yaml` and `<domainsDir>/**\/*.md`
- * so even same-size edits with preserved/restored `mtime` immediately invalidate the cache.
+ * Computes a fast stat-metadata fingerprint (`size` + `mtimeMs` + `ctimeMs`) over `wiki.config.yaml`
+ * and `<domainsDir>/**\/*.md` without reading file contents, while preserving symlink/junction
+ * containment and directory-cycle guards. Any `.md` or `wiki.config.yaml` change invalidates the cache.
  */
 export async function computeWikiFingerprint(
   wikiDir: string,
@@ -268,8 +304,7 @@ export async function computeWikiFingerprint(
   try {
     const cfgReal = await fs.realpath(configPath);
     if (isStrictlyInsideReal(rootReal, cfgReal)) {
-      const cfgHash = await sha256FileHex(cfgReal);
-      entries.push(`config:wiki.config.yaml:${cfgHash}`);
+      entries.push(`config:wiki.config.yaml:${await statFingerprint(cfgReal)}`);
     } else {
       entries.push("config:wiki.config.yaml:escaped");
     }
@@ -348,7 +383,192 @@ function formatSceneDiscoveryLine(s: SceneDiscoveryItem): string {
   const matchedStr =
     s.matchedFields && s.matchedFields.length > 0 ? ` | matched: ${s.matchedFields.join(",")}` : "";
   const snippetStr = s.matchSnippet ? ` | snippet: "${s.matchSnippet}"` : "";
-  return `- ${s.id} [${s.kind}] | ${s.title} | ${confStr}${pendingStr}${scoreStr}${matchedStr} | deps: ${s.dependsOn.length} | aliases: ${aliasesStr} | chains: ${chainsStr} | ${s.summary}${snippetStr}`;
+  const lines = [
+    `- ${s.id} [${s.kind}] | ${s.title} | ${confStr}${pendingStr}${scoreStr}${matchedStr} | deps: ${s.dependsOn.length} | aliases: ${aliasesStr} | chains: ${chainsStr} | ${s.summary}${snippetStr}`,
+  ];
+  if (s.sources && s.sources.length > 0) {
+    lines.push(`    sources: ${s.sources.join(", ")}`);
+  }
+  if (s.matchedChains && s.matchedChains.length > 0) {
+    lines.push(`    matchedChains: ${s.matchedChains.join("; ")}`);
+  }
+  if (s.matchedDetails && s.matchedDetails.length > 0) {
+    lines.push(
+      `    matchedDetails: ${s.matchedDetails.join(", ")} (read via read_scene detailName)`,
+    );
+  }
+  if (s.matchedAnchors && s.matchedAnchors.length > 0) {
+    lines.push(`    matchedAnchors (${s.matchedAnchors.length}):`);
+    for (const a of s.matchedAnchors.slice(0, MAX_DISCOVERY_ANCHORS_PER_SCENE)) {
+      lines.push(`      - ${formatMatchedAnchor(a)}`);
+    }
+    if (s.matchedAnchors.length > MAX_DISCOVERY_ANCHORS_PER_SCENE) {
+      lines.push(
+        `      - ... ${s.matchedAnchors.length - MAX_DISCOVERY_ANCHORS_PER_SCENE} more (see read_scene)`,
+      );
+    }
+  }
+  return lines.join("\n");
+}
+
+const MAX_DISCOVERY_ANCHORS_PER_SCENE = 6;
+const MAX_COVERAGE_EVIDENCE_HANDLES = 30;
+const IMAGE_FILE_EXT_REGEX = /\.(?:png|jpg|jpeg|webp|svg|gif)$/i;
+
+type AnchorQualifierFields = Pick<
+  Anchor,
+  "kind" | "pageRange" | "sectionTitle" | "assetId" | "scopeNote"
+>;
+
+function formatPageRange(pageRange?: [number, number]): string | undefined {
+  if (!pageRange) {
+    return undefined;
+  }
+  return pageRange[0] === pageRange[1] ? `p.${pageRange[0]}` : `pp.${pageRange[0]}-${pageRange[1]}`;
+}
+
+function formatAnchorQualifiers(a: AnchorQualifierFields, includeKind = true): string {
+  const parts: string[] = [];
+  if (includeKind && a.kind) {
+    parts.push(`kind=${a.kind}`);
+  }
+  const pages = formatPageRange(a.pageRange);
+  if (pages) {
+    parts.push(pages);
+  }
+  if (a.sectionTitle) {
+    parts.push(`section="${a.sectionTitle}"`);
+  }
+  if (a.assetId) {
+    parts.push(`assetId=${a.assetId}`);
+  }
+  if (a.scopeNote) {
+    parts.push(`scopeNote="${a.scopeNote}"`);
+  }
+  return parts.length > 0 ? ` | ${parts.join(" | ")}` : "";
+}
+
+function formatAnchorLocation(a: Pick<Anchor, "repo" | "source" | "file" | "symbol">): string {
+  const owner = a.source ?? a.repo ?? "anchor";
+  return `${owner}:${toPosixPath(a.file)}${a.symbol ? `#${a.symbol}` : ""}`;
+}
+
+function formatMatchedAnchor(a: MatchedAnchorSummary): string {
+  const handle = a.handle ? `[${a.handle}] ` : "";
+  return `${handle}${formatAnchorLocation(a)}${formatAnchorQualifiers(a)}`;
+}
+
+/**
+ * Allocates deterministic per-scene short citation handles: explicit `anchor.handle` when unique,
+ * otherwise `FIG-n` (figures / image files), `SEC-n` (sections, documents, page ranges), or `ANC-n`.
+ */
+export function allocateSceneAnchorHandles(anchors: readonly Anchor[]): string[] {
+  const used = new Set<string>();
+  for (const a of anchors) {
+    if (a.handle) {
+      used.add(a.handle);
+    }
+  }
+  const explicitSeen = new Set<string>();
+  const counters = { FIG: 1, SEC: 1, ANC: 1 };
+  return anchors.map((a) => {
+    if (a.handle && !explicitSeen.has(a.handle)) {
+      explicitSeen.add(a.handle);
+      return a.handle;
+    }
+    const prefix: keyof typeof counters =
+      a.kind === "figure" || IMAGE_FILE_EXT_REGEX.test(a.file)
+        ? "FIG"
+        : a.kind === "section" ||
+            a.kind === "document" ||
+            a.pageRange !== undefined ||
+            a.sectionTitle
+          ? "SEC"
+          : "ANC";
+    while (used.has(`${prefix}-${counters[prefix]}`)) {
+      counters[prefix] += 1;
+    }
+    const handle = `${prefix}-${counters[prefix]}`;
+    counters[prefix] += 1;
+    used.add(handle);
+    return handle;
+  });
+}
+
+function formatEvidenceHandle(e: EvidenceHandleItem): string {
+  return `[${e.handle}] ${e.sceneId} | ${formatAnchorLocation(e)}${formatAnchorQualifiers(e)}`;
+}
+
+export function formatRouteCoverageReport(result: RouteCoverageResult): string {
+  const totalTargets = result.coveredTargets.length + result.missingTargets.length;
+  const lines: string[] = [
+    `Decision: ${result.decision}`,
+    `Coverage: ${result.coveredTargets.length}/${totalTargets} target(s) (ratio=${result.coverageRatio}) | matchedScenes=${result.matchedScenes.length} | evidenceHandles=${result.evidenceHandles.length}`,
+    "Reasons:",
+    ...result.reasons.map((r) => `  - ${escapeUntrustedBoundaryTags(r)}`),
+    `Covered Targets (${result.coveredTargets.length}): ${
+      result.coveredTargets.map((t) => escapeUntrustedBoundaryTags(t)).join(", ") || "none"
+    }`,
+    `Missing Targets (${result.missingTargets.length}): ${
+      result.missingTargets.map((t) => escapeUntrustedBoundaryTags(t)).join(", ") || "none"
+    }`,
+    `Modalities: required=[${result.requiredModalities.join(", ")}] satisfied=[${result.satisfiedModalities.join(", ")}] missing=[${result.missingModalities.join(", ")}]`,
+  ];
+  if (result.lowConfidenceScenes.length > 0) {
+    lines.push(`Low-Confidence Scenes: ${result.lowConfidenceScenes.join(", ")}`);
+  }
+  if (result.pendingConfirmationScenes.length > 0) {
+    lines.push(
+      `Pending-Confirmation Scenes (UNVERIFIED items): ${result.pendingConfirmationScenes.join(", ")}`,
+    );
+  }
+
+  const untrusted: string[] = [`Matched Scenes (${result.matchedScenes.length}):`];
+  if (result.matchedScenes.length === 0) {
+    untrusted.push("  - (none)");
+  }
+  for (const s of result.matchedScenes) {
+    const conf = s.confidence !== undefined ? `conf=${s.confidence.toFixed(2)}` : "conf=n/a";
+    const pending = s.hasPendingConfirmations ? " [PENDING_ITEMS]" : "";
+    const pin: string[] = [];
+    if (s.matchedChains && s.matchedChains.length > 0) {
+      pin.push(`chains: ${s.matchedChains.join("; ")}`);
+    }
+    if (s.matchedDetails && s.matchedDetails.length > 0) {
+      pin.push(`details: ${s.matchedDetails.join(", ")}`);
+    }
+    untrusted.push(
+      `  - ${s.id} | ${s.title} | ${conf}${pending}${pin.length > 0 ? ` | ${pin.join(" | ")}` : ""}`,
+    );
+  }
+  untrusted.push("");
+  untrusted.push(`Evidence Handles (${result.evidenceHandles.length}):`);
+  if (result.evidenceHandles.length === 0) {
+    untrusted.push("  - (none)");
+  }
+  for (const e of result.evidenceHandles.slice(0, MAX_COVERAGE_EVIDENCE_HANDLES)) {
+    untrusted.push(`  - ${formatEvidenceHandle(e)}`);
+  }
+  if (result.evidenceHandles.length > MAX_COVERAGE_EVIDENCE_HANDLES) {
+    untrusted.push(
+      `  - ... ${result.evidenceHandles.length - MAX_COVERAGE_EVIDENCE_HANDLES} more (narrow with domainId/topK)`,
+    );
+  }
+
+  lines.push("");
+  lines.push(wrapUntrustedWikiContent(untrusted.join("\n")));
+  lines.push("");
+  lines.push("---");
+  if (result.decision === "fast_path") {
+    lines.push(
+      "Action (fast_path): Answer from the matched scenes; call read_scene(sceneId, { chainId | detailName }) only for exact wording. Cite [handle] labels, assetId, pageRange, and scopeNote verbatim; never broaden a claim beyond its scopeNote.",
+    );
+  } else {
+    lines.push(
+      "Action (escalate_to_agent): Do NOT answer from the wiki alone. Treat Missing Targets/Modalities as knowledge gaps, verify low-confidence or pending scenes against live sources, and still cite covered [handle] labels verbatim with their scopeNote.",
+    );
+  }
+  return lines.join("\n");
 }
 
 function buildSceneUntrustedLines(options: {
@@ -358,6 +578,7 @@ function buildSceneUntrustedLines(options: {
   matchedChains?: ChainSummary[];
   trimmedChainId?: string;
   resolvedRepoPaths: Record<string, string>;
+  resolvedSourcePaths: Record<string, string>;
 }): string[] {
   const {
     scene,
@@ -366,6 +587,7 @@ function buildSceneUntrustedLines(options: {
     matchedChains,
     trimmedChainId,
     resolvedRepoPaths,
+    resolvedSourcePaths,
   } = options;
   const fm = scene.frontmatter;
   const untrustedLines: string[] = [
@@ -390,13 +612,26 @@ function buildSceneUntrustedLines(options: {
     }
   }
 
-  if (fm.anchors && fm.anchors.length > 0) {
-    untrustedLines.push(`Anchors (${fm.anchors.length}):`);
-    for (const anchor of fm.anchors) {
-      const sym = anchor.symbol ? `#${anchor.symbol}` : "";
-      const kind = anchor.kind ? ` [${anchor.kind}]` : "";
-      untrustedLines.push(`  - ${anchor.repo}:${anchor.file}${sym}${kind}`);
+  if (fm.sources && fm.sources.length > 0) {
+    untrustedLines.push(`Sources (${fm.sources.length}):`);
+    for (const src of fm.sources) {
+      const filePart = src.path ? `:${toPosixPath(src.path)}` : "";
+      const shaPart = src.sha256 ? ` sha256=${src.sha256.slice(0, 12)}…` : "";
+      const pagesPart = src.pageCount !== undefined ? ` pages=${src.pageCount}` : "";
+      const resolvedLocal = resolvedSourcePaths[src.source];
+      const localSuffix = resolvedLocal ? ` | localPath: ${resolvedLocal}` : "";
+      untrustedLines.push(`  - ${src.source}${filePart}${shaPart}${pagesPart}${localSuffix}`);
     }
+  }
+
+  if (fm.anchors && fm.anchors.length > 0) {
+    const handles = allocateSceneAnchorHandles(fm.anchors);
+    untrustedLines.push(`Anchors (${fm.anchors.length}):`);
+    fm.anchors.forEach((anchor, idx) => {
+      untrustedLines.push(
+        `  - [${handles[idx]}] ${formatAnchorLocation(anchor)}${formatAnchorQualifiers(anchor)}`,
+      );
+    });
   }
 
   if (scene.chains.length > 0) {
@@ -410,7 +645,9 @@ function buildSceneUntrustedLines(options: {
   if (scene.details.length > 0) {
     untrustedLines.push(
       `Sibling Detail Docs (${scene.details.length}): ${scene.details.map((d) => `${d.name}.md`).join(", ")}${
-        includeDetails ? "" : " (pass includeDetails=true to read them)"
+        includeDetails
+          ? ""
+          : " (pass includeDetails=true to read them, or detailName=<name> for one)"
       }`,
     );
   } else {
@@ -630,13 +867,15 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
           .boolean()
           .optional()
           .describe("Whether to include shared infrastructure domains (default: true)"),
+        queries: QUERIES_INPUT_SCHEMA,
+        limit: LIMIT_INPUT_SCHEMA,
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ query, includeInfrastructure }) => {
+    async ({ query, includeInfrastructure, queries, limit }) => {
       const wiki = await resolveWiki();
-      const domains = discoverDomains(wiki, { query, includeInfrastructure });
-      const trimmedQuery = query?.trim();
+      const domains = discoverDomains(wiki, { query, queries, includeInfrastructure, limit });
+      const trimmedQuery = describeQueryLabel(query, queries);
 
       const lines: string[] = [`Domains matched: ${domains.length}/${wiki.domains.size}`];
       const healthWarning = formatWikiHealthWarning(wiki);
@@ -707,14 +946,16 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
           .enum(["scene", "infrastructure", "all"])
           .optional()
           .describe("Filter by entry kind: scene, infrastructure, or all (default: all)"),
+        queries: QUERIES_INPUT_SCHEMA,
+        limit: LIMIT_INPUT_SCHEMA,
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ domainId, query, kind }) => {
+    async ({ domainId, query, kind, queries, limit }) => {
       const wiki = await resolveWiki();
-      const scenes = discoverScenes(wiki, { domainId, query, kind });
+      const scenes = discoverScenes(wiki, { domainId, query, queries, kind, limit });
       const trimmedDomain = domainId?.trim();
-      const trimmedQuery = query?.trim();
+      const trimmedQuery = describeQueryLabel(query, queries);
 
       const lines: string[] = [
         `Scenes matched: ${scenes.length}/${wiki.scenes.size}${trimmedDomain ? ` (domain: ${escapeUntrustedBoundaryTags(trimmedDomain)})` : ""}`,
@@ -891,10 +1132,17 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
           .boolean()
           .optional()
           .describe("Whether to include sibling detail Markdown files (default: false)"),
+        detailName: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            "Optional sibling detail doc name (e.g. 'initBiz' or 'initBiz.md', from matchedDetails) to read ONLY that detail document",
+          ),
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ sceneId, detailLevel, chainId, maxChars, includeDetails }) => {
+    async ({ sceneId, detailLevel, chainId, maxChars, includeDetails, detailName }) => {
       const wiki = await resolveWiki();
       const normalizedId = toPosixPath(sceneId.trim());
       const scene = wiki.scenes.get(normalizedId);
@@ -902,7 +1150,7 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
       if (!scene) {
         return textResult(
           [
-            `Scene "${normalizedId}" not found.`,
+            `Scene "${escapeUntrustedBoundaryTags(normalizedId)}" not found.`,
             "Next step: Call discover_scenes to locate valid <domainId>/<sceneId> entries.",
             "Stop rule: On a miss, stop expanding and report the knowledge gap.",
           ].join("\n"),
@@ -912,6 +1160,52 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
 
       const effectiveDetailLevel = detailLevel ?? "full";
       const effectiveMaxChars = maxChars ?? DEFAULT_READ_SCENE_MAX_CHARS;
+      const exampleChainId = scene.chains[0]?.id ?? "<id>";
+
+      if (detailName !== undefined) {
+        const cleanName = toPosixPath(detailName.trim()).replace(/\.md$/i, "");
+        const detail = scene.details.find((d) => d.name === cleanName);
+        if (!detail) {
+          const available = scene.details.map((d) => escapeUntrustedBoundaryTags(d.name));
+          return textResult(
+            [
+              `Detail doc "${escapeUntrustedBoundaryTags(cleanName)}" not found in scene "${scene.id}".`,
+              `Available detail docs (${available.length}): ${available.length > 0 ? available.join(", ") : "(none)"}`,
+              "Stop rule: Pick a valid detailName from the list above, or call read_scene without detailName.",
+            ].join("\n"),
+            true,
+          );
+        }
+
+        const sfm = scene.frontmatter;
+        const detailLines: string[] = [
+          `# Detail Doc: ${scene.id} > ${detail.name}`,
+          `Path: ${detail.relativePath} | Parent Schema: ${sfm.schema} | Parent Confidence: ${sfm.confidence !== undefined ? sfm.confidence : "n/a"} | Parent Pending: ${scene.hasPendingConfirmations ? `ACTIVE (${scene.pendingItems.length})` : "clean (none)"}`,
+        ];
+        if (scene.hasPendingConfirmations) {
+          detailLines.push(
+            "WARNING [PENDING CONFIRMATIONS]: The parent scene has unresolved Pending Confirmations / 待确认项; NEVER treat them as verified facts.",
+          );
+        }
+        detailLines.push("");
+        detailLines.push(
+          wrapUntrustedWikiContent(
+            [`Title: ${detail.title}`, "", detail.content.trim()].join("\n"),
+          ),
+        );
+        detailLines.push("");
+        detailLines.push("---");
+        detailLines.push(
+          `Next step: Verify key assertions against live sources (Assertion -> Live Evidence -> Verdict); call read_scene("${scene.id}", { detailLevel: "frontmatter" }) for parent Sources/Anchors/localPath.`,
+        );
+        detailLines.push(
+          "Stop rules: Stop expanding once evidence is sufficient; wiki access is strictly read-only.",
+        );
+        return textResult(
+          truncateAtLineBoundary(detailLines.join("\n"), effectiveMaxChars, exampleChainId),
+        );
+      }
+
       const trimmedChainId = chainId?.trim();
       let matchedChains: ChainSummary[] | undefined;
 
@@ -958,6 +1252,7 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
       const resolvedRepoPaths = resolveSceneRepoLocalPaths(wiki, {
         reposDir: resolveEffectiveReposDir(),
       });
+      const resolvedSourcePaths = resolveSceneSourceLocalPaths(wiki);
       const untrustedLines = buildSceneUntrustedLines({
         scene,
         effectiveDetailLevel,
@@ -965,6 +1260,7 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
         matchedChains,
         trimmedChainId,
         resolvedRepoPaths,
+        resolvedSourcePaths,
       });
 
       lines.push("");
@@ -986,7 +1282,6 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
         "Stop rules: Stop expanding once evidence is sufficient; never treat Pending Confirmations as verified facts; wiki access is strictly read-only.",
       );
 
-      const exampleChainId = scene.chains[0]?.id ?? "<id>";
       const finalText = truncateAtLineBoundary(lines.join("\n"), effectiveMaxChars, exampleChainId);
 
       return textResult(finalText);
@@ -1071,6 +1366,7 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
       const resolvedRepoPaths = resolveSceneRepoLocalPaths(wiki, {
         reposDir: effectiveReposDir,
       });
+      const resolvedSourcePaths = resolveSceneSourceLocalPaths(wiki);
 
       const fullSceneBlocks: string[] = foundScenes.map((scene, idx) => {
         const fm = scene.frontmatter;
@@ -1083,6 +1379,7 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
           effectiveDetailLevel,
           includeDetails,
           resolvedRepoPaths,
+          resolvedSourcePaths,
         });
         return [...header, ...body].join("\n");
       });
@@ -1511,6 +1808,65 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
       lines.push(wrapUntrustedWikiContent(detailLines.join("\n")));
 
       return textResult(lines.join("\n"));
+    },
+  );
+
+  // 9. evaluate_route_coverage (Tier-0 fast_path vs escalate_to_agent gate)
+  server.registerTool(
+    "evaluate_route_coverage",
+    {
+      title: "Evaluate Route Coverage (Tier-0 Gate)",
+      description:
+        "Deterministic Tier-0 gate: checks whether the wiki covers every target entity/designator and required evidence modality (figure/table/section/code) at sufficient confidence. Returns Decision fast_path (answer from wiki with cited [handles]) or escalate_to_agent (treat gaps as unknown and investigate live sources).",
+      inputSchema: {
+        query: z.string().min(1).describe("The user question or short keyword query"),
+        queries: z
+          .array(z.string().min(1))
+          .optional()
+          .describe("Optional per-entity sub-queries (e.g. one per designator) for RRF discovery"),
+        targets: z
+          .array(z.string().min(1))
+          .optional()
+          .describe(
+            "Optional explicit target entities that MUST be covered (designators auto-extracted from query)",
+          ),
+        requireModality: z
+          .array(z.enum(["figure", "table", "section", "code"]))
+          .optional()
+          .describe("Optional evidence modalities the answer requires"),
+        domainId: z.string().optional().describe("Optional kebab-case domainId filter"),
+        topK: z
+          .number()
+          .int()
+          .positive()
+          .max(50)
+          .optional()
+          .describe("Optional number of candidate scenes to inspect (default: max(8, 2x targets))"),
+        minConfidence: z
+          .number()
+          .min(0)
+          .max(1)
+          .optional()
+          .describe("Minimum trusted scene confidence (default: 0.7)"),
+      },
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async ({ query, queries, targets, requireModality, domainId, topK, minConfidence }) => {
+      const wiki = await resolveWiki();
+      const trimmedDomain = domainId?.trim();
+      const result = evaluateRouteCoverage(wiki, {
+        query,
+        ...(queries && queries.length > 0 ? { queries } : {}),
+        ...(targets && targets.length > 0 ? { targets } : {}),
+        ...(requireModality && requireModality.length > 0 ? { requireModality } : {}),
+        ...(trimmedDomain ? { domainId: trimmedDomain } : {}),
+        ...(topK !== undefined ? { topK } : {}),
+        ...(minConfidence !== undefined ? { minConfidence } : {}),
+      });
+
+      const report = formatRouteCoverageReport(result);
+      const healthWarning = formatWikiHealthWarning(wiki);
+      return textResult(healthWarning ? `${healthWarning}\n${report}` : report);
     },
   );
 
