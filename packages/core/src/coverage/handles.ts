@@ -7,7 +7,12 @@ import type {
   SceneDiscoveryItem,
 } from "../types.js";
 import { aligns, type SectionScope } from "./targets.js";
-import { visualAnchor, visualRelevance, type VisualQuery } from "./visuals.js";
+import {
+  anchorSatisfiesVisualQuery,
+  visualAnchor,
+  visualRelevance,
+  type VisualQuery,
+} from "./visuals.js";
 
 export function buildEvidenceHandles(
   wiki: LoadedWiki,
@@ -15,9 +20,12 @@ export function buildEvidenceHandles(
   scopes: Map<string, SectionScope[]>,
   required: RouteModality[],
   query: VisualQuery,
+  coveringSceneIds?: ReadonlySet<string>,
 ): EvidenceHandleItem[] {
   const items: { item: EvidenceHandleItem; score: number; priority: number }[] = [];
-  const visuals = (["figure", "table"] as const).filter((mod) => required.includes(mod));
+  const kinds = ["figure", "table"] as const;
+  const requested = kinds.filter((mod) => required.includes(mod));
+  const visuals = requested.length ? requested : kinds;
   const usedHandles = new Set<string>();
   const seenSceneAnchorKeys = new Set<string>();
 
@@ -79,6 +87,11 @@ export function buildEvidenceHandles(
     const matchedLabels = new Set(item.matchedAnchors?.map((anchor) => anchor.label));
     const representatives = new Map<SectionScope | string, (typeof items)[number]>();
 
+    const eligibleScene = !coveringSceneIds?.size || coveringSceneIds.has(scene.id);
+    const byKind = {
+      figure: allAnchors.filter((a) => visualAnchor(a, "figure")),
+      table: allAnchors.filter((a) => visualAnchor(a, "table")),
+    };
     for (const anchor of allAnchors) {
       const dedupeKey = [
         scene.id,
@@ -99,13 +112,11 @@ export function buildEvidenceHandles(
 
       const handle = allocateHandle(anchor);
       const aligned = scopes.get(scene.id)?.filter((scope) => aligns(anchor, scope)) ?? [];
-      const isVisual = (visuals.length ? visuals : (["figure", "table"] as const)).some((mod) =>
-        visualAnchor(anchor, mod),
-      );
+      const isVisual = visuals.some((mod) => visualAnchor(anchor, mod));
       const score = visualRelevance(query, anchor);
-      const groups = isVisual && !scopes.size && visuals.length ? [scene.id] : aligned;
+      const groups = requested.length && !scopes.has(scene.id) ? [scene.id] : aligned;
       const priority =
-        isVisual && aligned.length
+        eligibleScene && isVisual && aligned.length
           ? 1
           : matchedLabels.has(formatAnchorSummaryLabel(anchor)) || aligned.length
             ? 2
@@ -127,7 +138,11 @@ export function buildEvidenceHandles(
       };
       const candidate = { item, score, priority };
       items.push(candidate);
-      if (isVisual)
+      if (
+        eligibleScene &&
+        isVisual &&
+        visuals.some((mod) => anchorSatisfiesVisualQuery(anchor, mod, query, byKind[mod]).ok)
+      )
         for (const group of groups) {
           const prior = representatives.get(group);
           if (!prior || score > prior.score) representatives.set(group, candidate);

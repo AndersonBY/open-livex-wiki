@@ -9,7 +9,7 @@ import {
   type ResolvedCoverageTarget,
 } from "./coverage/targets.js";
 import { buildEvidenceHandles } from "./coverage/handles.js";
-import { prepareVisualQuery, missingVisualNames, visualAnchor } from "./coverage/visuals.js";
+import { prepareVisualQuery, missingVisualRequirements, visualAnchor } from "./coverage/visuals.js";
 import type {
   Anchor,
   LoadedWiki,
@@ -217,6 +217,7 @@ export function evaluateRouteCoverage(
     query: options.query,
     ...(discoverySubQueries.length > 0 ? { queries: discoverySubQueries } : {}),
     limit: effectiveTopK,
+    expandRelations: options.expandRelations,
   });
 
   const coveredTargets: string[] = [];
@@ -226,15 +227,18 @@ export function evaluateRouteCoverage(
   const covering = new Map<ResolvedCoverageTarget, SceneDoc[]>();
   const scopes = new Map<string, SectionScope[]>();
   const targetsWithOnlyUnverifiedScenes: string[] = [];
+  const needsVisual = requiredModalities.includes("figure") || requiredModalities.includes("table");
 
   for (const target of resolvedTargets) {
-    const matchingForTarget = matchedScenes.filter((item) => {
+    const matchingDocs: SceneDoc[] = [];
+    const locatedDocs: SceneDoc[] = [];
+    for (const item of matchedScenes) {
       const scene = wiki.scenes.get(item.id)!;
       const meta = scene.frontmatter;
       const anchors = meta.anchors ?? [];
       const sourceMatch = matchesTarget(sourceIdentity(scene), target);
       const data = inspectSceneCoverageData(wiki, item.id)!;
-      if (!sourceMatch && !matchesTarget(data.allTextLower, target, data.designators)) return false;
+      if (!sourceMatch && !matchesTarget(data.allTextLower, target, data.designators)) continue;
       if (sourceMatch) sourceScenes.add(scene);
       const sections = sourceMatch
         ? []
@@ -243,26 +247,29 @@ export function evaluateRouteCoverage(
               (anchor.kind === "section" || (anchor.sectionTitle && anchor.pageRange)) &&
               anchorMatches(anchor, target),
           );
+      // A multi-edition collection can identify the requested edition in a section.
+      // A body citation alone cannot establish which edition supplied an illustration.
+      if (needsVisual && target.sourceYear && !sourceMatch && !sections.length) continue;
+      matchingDocs.push(scene);
       if (sections.length) {
         const existing = scopes.get(scene.id) ?? [];
         existing.push({ target, sections });
         scopes.set(scene.id, existing);
       }
-      return true;
-    });
-    covering.set(
-      target,
-      matchingForTarget.map((item) => wiki.scenes.get(item.id)!),
-    );
-    if (matchingForTarget.length > 0) {
+      if (sourceMatch || sections.length) locatedDocs.push(scene);
+    }
+    const evidenceDocs = locatedDocs.length ? locatedDocs : matchingDocs;
+    covering.set(target, evidenceDocs);
+    if (evidenceDocs.length > 0) {
       coveredTargets.push(target.label);
-      for (const m of matchingForTarget) {
-        coveringSceneIds.add(m.id);
+      for (const scene of evidenceDocs) {
+        coveringSceneIds.add(scene.id);
       }
-      const hasTrustedScene = matchingForTarget.some(
-        (m) =>
-          (m.confidence === undefined || m.confidence >= minConfidence) &&
-          !m.hasPendingConfirmations,
+      const hasTrustedScene = evidenceDocs.some(
+        (scene) =>
+          (scene.frontmatter.confidence === undefined ||
+            scene.frontmatter.confidence >= minConfidence) &&
+          !scene.hasPendingConfirmations,
       );
       if (!hasTrustedScene) {
         targetsWithOnlyUnverifiedScenes.push(target.label);
@@ -300,9 +307,9 @@ export function evaluateRouteCoverage(
       const gaps: string[] = [];
       const visualsFor = (scene: SceneDoc) =>
         (scene.frontmatter.anchors ?? []).filter((anchor) => visualAnchor(anchor, mod));
-      const addNamedGaps = (label: string, visuals: Anchor[], aligned = visuals) => {
-        for (const name of missingVisualNames(visualQuery.names, mod, visuals, aligned))
-          gaps.push(`${label} (missing "${name}")`);
+      const addVisualGaps = (label: string, visuals: Anchor[], aligned = visuals) => {
+        for (const name of missingVisualRequirements(visualQuery, mod, visuals, aligned))
+          gaps.push(`${label} (${name})`);
       };
       for (const scene of sourceScenes)
         if (!sceneSatisfiesModality(scene, mod)) gaps.push(scene.id);
@@ -316,15 +323,20 @@ export function evaluateRouteCoverage(
           const label = `${sceneId}: ${scope.target.label}`;
           const aligned = visuals.filter((anchor) => aligns(anchor, scope));
           if (!aligned.length) gaps.push(label);
-          else addNamedGaps(label, visuals, aligned);
+          else addVisualGaps(label, visuals, aligned);
         }
       }
-      if (visualQuery.names.length) {
+      if (
+        visualQuery.names.length ||
+        visualQuery.requiredUnits.length ||
+        visualQuery.excludedUnits.length ||
+        visualQuery.metricConcepts.length
+      ) {
         if (covering.size) {
           for (const scene of sourceScenes.size ? sourceScenes : modalityCandidateScenes)
-            if (!scopes.has(scene.id)) addNamedGaps(scene.id, visualsFor(scene));
+            if (!scopes.has(scene.id)) addVisualGaps(scene.id, visualsFor(scene));
         } else {
-          addNamedGaps(
+          addVisualGaps(
             modalityCandidateScenes.map((scene) => scene.id).join(", "),
             modalityCandidateScenes.flatMap(visualsFor),
           );
@@ -411,6 +423,7 @@ export function evaluateRouteCoverage(
     scopes,
     requiredModalities,
     visualQuery,
+    coveringSceneIds,
   );
 
   return {

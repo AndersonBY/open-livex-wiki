@@ -183,7 +183,46 @@ export interface SceneDiscoveryItem {
   matchedAnchors?: MatchedAnchorSummary[];
 }
 
+export type ReferenceScopeMode = "auto" | "series-year" | "global";
+
+export interface ReferenceNamespaceMeta {
+  domainId?: string;
+  source?: string;
+  file?: string;
+  title?: string;
+}
+
+export interface ReferenceLinkCandidateScene extends ReferenceNamespaceMeta {
+  id: string;
+  domainId: string;
+  text: string;
+  existingDependsOn?: readonly string[];
+}
+
+export interface ComputeCrossSceneReferenceLinksOptions {
+  scopeMode?: ReferenceScopeMode;
+  maxGroupSize?: number;
+  crossDocumentOnly?: boolean;
+  mutableSceneIds?: ReadonlySet<string>;
+}
+
+export interface CrossSceneReferenceLinksResult {
+  dependsOnByScene: Map<string, string[]>;
+  edgeCount: number;
+  ambiguousCodes: string[];
+  skippedHubCodes: string[];
+}
+
+export type ExpandRelationsOption =
+  | boolean
+  | {
+      seedTopK?: number;
+      depth?: number;
+      direction?: RelationsDirection;
+    };
+
 export interface DiscoverScenesOptions {
+  expandRelations?: ExpandRelationsOption;
   domainId?: string;
   query?: string;
   queries?: string[];
@@ -195,6 +234,7 @@ export type RouteDecision = "fast_path" | "escalate_to_agent";
 export type RouteModality = "figure" | "table" | "section" | "code";
 
 export interface RouteCoverageOptions {
+  expandRelations?: ExpandRelationsOption;
   query: string;
   queries?: string[];
   targets?: string[];

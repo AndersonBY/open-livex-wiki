@@ -4,6 +4,7 @@ export {
   type DesignatorMention,
   discoverDomains,
   discoverScenes,
+  discoverScenesWithRelations,
   extractDesignatorMentions,
   extractDesignatorTokens,
   formatAnchorSummaryLabel,
@@ -47,6 +48,11 @@ export {
   WikiGovernanceConfigSchema,
   WikiRepoConfigSchema,
 } from "./schemas.js";
+export {
+  computeCrossSceneReferenceLinks,
+  extractReferenceCodes,
+  inferReferenceNamespace,
+} from "./reference-linker.js";
 export type {
   AnalyzeDiffImpactOptions,
   Anchor,
@@ -84,6 +90,12 @@ export type {
   LoadedWiki,
   LoadWikiOptions,
   MatchedAnchorSummary,
+  ComputeCrossSceneReferenceLinksOptions,
+  CrossSceneReferenceLinksResult,
+  ExpandRelationsOption,
+  ReferenceLinkCandidateScene,
+  ReferenceNamespaceMeta,
+  ReferenceScopeMode,
   RelationEdge,
   RelationsDirection,
   RelationsNodeSummary,

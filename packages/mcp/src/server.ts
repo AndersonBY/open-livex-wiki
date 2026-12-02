@@ -52,6 +52,21 @@ export const PROGRESSIVE_CONSUMPTION_INSTRUCTIONS = [
   "Hard Stop Rules: stop expanding once evidence is sufficient or on cycle/miss; NEVER treat Pending Confirmations (待确认项) as verified facts; NEVER infer 'no impact' when sources are unreachable or anchors are broken.",
 ].join("\n");
 
+const relationInputs = {
+  expandRelations: z.boolean().optional(),
+  relationDepth: z.number().int().min(1).max(4).optional(),
+  relationSeedTopK: z.number().int().min(1).max(5).optional(),
+};
+function expansion(input: {
+  expandRelations?: boolean;
+  relationDepth?: number;
+  relationSeedTopK?: number;
+}) {
+  return input.expandRelations
+    ? { depth: input.relationDepth ?? 2, seedTopK: input.relationSeedTopK }
+    : undefined;
+}
+
 const QUERIES_INPUT_SCHEMA = z
   .array(z.string().min(1))
   .max(12)
@@ -221,6 +236,7 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
       description:
         "Step 2 of 5 (Progressive Consumption): List scenes and/or shared infrastructure entries for candidate domain(s) or a concise 1-3 keyword query.",
       inputSchema: {
+        ...relationInputs,
         domainId: z.string().optional().describe("Filter by kebab-case domainId"),
         query: z
           .string()
@@ -237,9 +253,16 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ domainId, query, kind, queries, limit }) => {
+    async ({ domainId, query, kind, queries, limit, ...relations }) => {
       const wiki = await resolveWiki();
-      const scenes = discoverScenes(wiki, { domainId, query, queries, kind, limit });
+      const scenes = discoverScenes(wiki, {
+        domainId,
+        query,
+        queries,
+        kind,
+        limit,
+        expandRelations: expansion(relations),
+      });
       const trimmedDomain = domainId?.trim();
       const trimmedQuery = describeQueryLabel(query, queries);
 
@@ -324,6 +347,7 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
       description:
         "Deterministic Tier-0 gate: checks whether the wiki covers every target entity/designator and required target-x-section evidence modality (figure/table/section/code) at sufficient confidence. For multi-claim or multi-report audits, pass one focused sub-query per required claim/entity in queries: [...]. Returns Decision fast_path (answer from wiki with cited [handles] and verbatim source figures/units) or escalate_to_agent (treat gaps as unknown and investigate live sources).",
       inputSchema: {
+        ...relationInputs,
         query: z.string().min(1).describe("The user question or short keyword query"),
         queries: z
           .array(z.string().min(1))
@@ -358,10 +382,20 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ query, queries, targets, requireModality, domainId, topK, minConfidence }) => {
+    async ({
+      query,
+      queries,
+      targets,
+      requireModality,
+      domainId,
+      topK,
+      minConfidence,
+      ...relations
+    }) => {
       const wiki = await resolveWiki();
       const trimmedDomain = domainId?.trim();
       const result = evaluateRouteCoverage(wiki, {
+        expandRelations: expansion(relations),
         query,
         ...(queries && queries.length > 0 ? { queries } : {}),
         ...(targets && targets.length > 0 ? { targets } : {}),

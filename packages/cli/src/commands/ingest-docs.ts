@@ -4,6 +4,10 @@ import {
   type Anchor,
   AnchorSchema,
   type CorpusSourceRef,
+  type ReferenceLinkCandidateScene,
+  type SceneFrontmatter,
+  computeCrossSceneReferenceLinks,
+  extractReferenceCodes,
   computeFileSha256,
   DomainFrontmatterSchema,
   extractDesignatorMentions,
@@ -58,6 +62,8 @@ export interface IngestDocsCommandOptions {
   maintainers?: string;
   confidence?: string;
   force?: boolean;
+  linkRefs?: boolean;
+  refScope?: string;
   json?: boolean;
 }
 
@@ -83,6 +89,8 @@ export interface IngestDocsResult {
   sourceRegistered: boolean;
   domainCreated: boolean;
   scenes: IngestedSceneResult[];
+  linkedEdgeCount: number;
+  ambiguousReferenceCodes: string[];
   warnings: string[];
 }
 
@@ -142,6 +150,12 @@ export async function runIngestDocsCommand(
           )}`,
         );
       }
+      if (result.linkedEdgeCount || result.ambiguousReferenceCodes.length) {
+        writeLine(
+          ctx.io,
+          `  Linked ${result.linkedEdgeCount} reference edge(s)${result.ambiguousReferenceCodes.length ? `; ambiguous codes: ${result.ambiguousReferenceCodes.join(", ")}` : ""}`,
+        );
+      }
       for (const w of result.warnings) {
         writeLine(ctx.io, pc.yellow(`  WARN: ${w}`));
       }
@@ -161,6 +175,9 @@ export async function ingestDocs(
   inputPath: string,
   options: IngestDocsCommandOptions,
 ): Promise<IngestDocsResult> {
+  const refScope = options.refScope ?? "auto";
+  if (refScope !== "auto" && refScope !== "series-year" && refScope !== "global")
+    throw new IngestError("Invalid --ref-scope. Expected auto, series-year, or global.");
   const domainId = options.domain?.trim() ?? "";
   if (!KEBAB_CASE_REGEX.test(domainId)) {
     throw new IngestError(
@@ -205,6 +222,7 @@ export async function ingestDocs(
   let mode: "manifest" | "directory";
   let sourceDir: string;
   let manifestSource: string | undefined;
+  const sourceCodes = new Map<string, string[]>();
   let documents: IngestManifestDocument[];
 
   if (inputStat.isFile() && /\.json$/i.test(resolvedInput)) {
@@ -228,6 +246,7 @@ export async function ingestDocs(
     documents = [];
     for (const file of files) {
       const text = await fs.readFile(path.join(sourceDir, file), "utf8");
+      if (options.linkRefs !== false) sourceCodes.set(file, extractReferenceCodes(text));
       const outline = extractDocumentOutline(text);
       documents.push({
         file,
@@ -332,6 +351,16 @@ export async function ingestDocs(
     let sha256: string | undefined;
     if (await isRegularFile(absFile)) {
       sha256 = await computeFileSha256(absFile);
+      if (
+        mode === "manifest" &&
+        options.linkRefs !== false &&
+        /\.(?:md|markdown|txt|csv)$/i.test(doc.file) &&
+        !sourceCodes.has(doc.file) &&
+        (await fs.stat(absFile)).size <= 4_000_000
+      ) {
+        const text = await fs.readFile(absFile, "utf8");
+        sourceCodes.set(doc.file, extractReferenceCodes(text));
+      }
     } else {
       warnings.push(
         `Document file "${doc.file}" not found under "${sourceLocalPath}"; sha256 omitted (olw validate --check-anchors will report it)`,
@@ -377,6 +406,11 @@ export async function ingestDocs(
     mode === "manifest" ? "JSON bookmark-outline manifest" : "Markdown/text heading scan";
   const sceneResults: IngestedSceneResult[] = [];
 
+  const pending = new Map<
+    string,
+    { targetPath: string; frontmatter: SceneFrontmatter; body: string }
+  >();
+  const candidates: ReferenceLinkCandidateScene[] = [];
   for (const plan of planned) {
     const { doc, sceneId, sha256 } = plan;
     const id = `${domainId}/${sceneId}`;
@@ -490,7 +524,7 @@ export async function ingestDocs(
       summary: oneLine(summary, 600),
       maintainers,
       confidence,
-      dependsOn: [],
+      dependsOn: existingWiki.scenes.get(id)?.frontmatter.dependsOn ?? [],
       repositories: [],
       sources: [sourceRef],
       anchors,
@@ -503,12 +537,20 @@ export async function ingestDocs(
       source,
       ...(sha256 ? { sha256 } : {}),
       modeLabel,
+      referenceCodes: sourceCodes.get(doc.file),
     });
-    await writeFileAtomic(
-      targetPath,
-      ["---", stringifySafeYaml(frontmatter).trimEnd(), "---", "", body].join("\n"),
-      wikiDir,
-    );
+    if (options.linkRefs !== false) {
+      candidates.push({
+        id,
+        domainId,
+        text: [title, summary, body].join("\n"),
+        source,
+        file: doc.file,
+        title,
+        existingDependsOn: frontmatter.dependsOn,
+      });
+    }
+    pending.set(id, { targetPath, frontmatter, body });
     sceneResults.push({
       id,
       relativePath,
@@ -520,6 +562,48 @@ export async function ingestDocs(
       aliases,
       status: exists ? "overwritten" : "created",
     });
+  }
+
+  let linkedEdgeCount = 0;
+  let ambiguousReferenceCodes: string[] = [];
+  if (options.linkRefs !== false) {
+    for (const scene of existingWiki.scenes.values()) {
+      if (pending.has(scene.id)) continue;
+      const meta = scene.frontmatter;
+      const sourceRef = meta.sources?.[0];
+      const document = meta.anchors?.find((anchor) => anchor.kind === "document");
+      candidates.push({
+        id: scene.id,
+        domainId: scene.domainId,
+        source: sourceRef?.source ?? document?.source,
+        file: sourceRef?.path ?? document?.file,
+        title: meta.title,
+        text: [
+          meta.title,
+          meta.summary,
+          scene.content,
+          ...scene.details.map((detail) => detail.content),
+        ].join("\n"),
+        existingDependsOn: meta.dependsOn,
+      });
+    }
+    const links = computeCrossSceneReferenceLinks(candidates, {
+      scopeMode: refScope,
+      mutableSceneIds: new Set(pending.keys()),
+    });
+    linkedEdgeCount = links.edgeCount;
+    ambiguousReferenceCodes = links.ambiguousCodes;
+    for (const [id, additions] of links.dependsOnByScene) {
+      const { frontmatter } = pending.get(id)!;
+      frontmatter.dependsOn = [...new Set([...frontmatter.dependsOn, ...additions])].sort();
+    }
+  }
+  for (const { targetPath, frontmatter, body } of pending.values()) {
+    await writeFileAtomic(
+      targetPath,
+      ["---", stringifySafeYaml(frontmatter).trimEnd(), "---", "", body].join("\n"),
+      wikiDir,
+    );
   }
 
   if (nextConfig) {
@@ -536,6 +620,8 @@ export async function ingestDocs(
     sourceRegistered,
     domainCreated,
     scenes: sceneResults,
+    linkedEdgeCount,
+    ambiguousReferenceCodes,
     warnings,
   };
 }

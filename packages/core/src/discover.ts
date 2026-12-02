@@ -1,3 +1,4 @@
+import { getRelations } from "./relations.js";
 import { escapeRegExp } from "./utils/regexp.js";
 import type { IndexedDocument } from "./discover/document-types.js";
 import {
@@ -20,6 +21,8 @@ import type {
   DiscoverScenesOptions,
   DomainDiscoveryItem,
   LoadedWiki,
+  RelationsDirection,
+  SceneDoc,
   SceneDiscoveryItem,
 } from "./types.js";
 
@@ -265,6 +268,32 @@ function realizedSpecificity(
   return specificity * (0.5 + (0.5 * found) / plan.tokenized.groups.length);
 }
 
+function sceneItem(scene: SceneDoc): SceneDiscoveryItem {
+  const repoNames = scene.frontmatter.repositories.map((r) => r.repo);
+  const sourceNames = scene.frontmatter.sources?.map((s) => s.source);
+  const chainNames = scene.chains.map((c) => c.title);
+  return {
+    id: scene.id,
+    domainId: scene.domainId,
+    sceneId: scene.sceneId,
+    kind: scene.kind,
+    title: scene.frontmatter.title,
+    aliases: scene.frontmatter.aliases,
+    summary: scene.frontmatter.summary,
+    maintainers: scene.frontmatter.maintainers,
+    ...(scene.frontmatter.confidence !== undefined
+      ? { confidence: scene.frontmatter.confidence }
+      : {}),
+    dependsOn: scene.frontmatter.dependsOn,
+    repositories: repoNames,
+    ...(sourceNames && sourceNames.length > 0 ? { sources: sourceNames } : {}),
+    chainNames,
+    hasPendingConfirmations: scene.hasPendingConfirmations,
+    detailCount: scene.details.length,
+    relativePath: scene.relativePath,
+  };
+}
+
 /**
  * Level-2 progressive discovery: lists scenes/infrastructure entries filtered by domain and/or query/queries.
  */
@@ -275,6 +304,15 @@ export function discoverScenes(
   const kindFilter = options.kind ?? "all";
   const rawActiveQueries = collectActiveQueries(options.query, options.queries);
 
+  if (rawActiveQueries.length && options.expandRelations) {
+    const expansion = options.expandRelations === true ? {} : options.expandRelations;
+    return discoverScenesWithRelations(wiki, {
+      ...options,
+      seedTopK: expansion.seedTopK,
+      relationDepth: expansion.depth,
+      direction: expansion.direction,
+    });
+  }
   if (rawActiveQueries.length === 0) {
     const out: SceneDiscoveryItem[] = [];
     for (const scene of wiki.scenes.values()) {
@@ -284,29 +322,7 @@ export function discoverScenes(
       if (kindFilter !== "all" && scene.kind !== kindFilter) {
         continue;
       }
-      const repoNames = scene.frontmatter.repositories.map((r) => r.repo);
-      const sourceNames = scene.frontmatter.sources?.map((s) => s.source);
-      const chainNames = scene.chains.map((c) => c.title);
-      out.push({
-        id: scene.id,
-        domainId: scene.domainId,
-        sceneId: scene.sceneId,
-        kind: scene.kind,
-        title: scene.frontmatter.title,
-        aliases: scene.frontmatter.aliases,
-        summary: scene.frontmatter.summary,
-        maintainers: scene.frontmatter.maintainers,
-        ...(scene.frontmatter.confidence !== undefined
-          ? { confidence: scene.frontmatter.confidence }
-          : {}),
-        dependsOn: scene.frontmatter.dependsOn,
-        repositories: repoNames,
-        ...(sourceNames && sourceNames.length > 0 ? { sources: sourceNames } : {}),
-        chainNames,
-        hasPendingConfirmations: scene.hasPendingConfirmations,
-        detailCount: scene.details.length,
-        relativePath: scene.relativePath,
-      });
+      out.push(sceneItem(scene));
     }
     out.sort((a, b) => a.id.localeCompare(b.id));
     return applyLimit(out, options.limit);
@@ -476,4 +492,45 @@ export function discoverScenes(
       entry.pinpointDesignators,
     );
   });
+}
+
+export function discoverScenesWithRelations(
+  wiki: LoadedWiki,
+  options: DiscoverScenesOptions & {
+    seedTopK?: number;
+    relationDepth?: number;
+    direction?: RelationsDirection;
+    maxTotal?: number;
+  } = {},
+): SceneDiscoveryItem[] {
+  const { seedTopK = 2, relationDepth = 2, direction = "both" } = options;
+  const limit =
+    options.maxTotal === undefined
+      ? options.limit
+      : Math.min(options.limit ?? Infinity, options.maxTotal);
+  const base = discoverScenes(wiki, {
+    ...options,
+    expandRelations: false,
+    // A related scene can lie below the output window and still have lexical match evidence.
+    limit: limit !== undefined ? Math.max(limit, seedTopK, 32) : undefined,
+  });
+  if (!collectActiveQueries(options.query, options.queries).length) return applyLimit(base, limit);
+  const byId = new Map(base.map((item) => [item.id, item]));
+  const seeds = base.slice(0, seedTopK);
+  const merged = new Map(seeds.map((item) => [item.id, item]));
+  const distances = new Map<string, number>();
+  for (const seed of seeds) {
+    for (const edge of getRelations(wiki, seed.id, { direction, depth: relationDepth }).edges) {
+      const id = edge.direction === "deps" ? edge.to : edge.from;
+      if (!edge.missingTarget && !merged.has(id))
+        distances.set(id, Math.min(distances.get(id) ?? Infinity, edge.depth));
+    }
+  }
+  for (const [id] of [...distances].sort(([a, x], [b, y]) => x - y || a.localeCompare(b))) {
+    const scene = wiki.scenes.get(id);
+    if (scene && (!options.kind || options.kind === "all" || options.kind === scene.kind))
+      merged.set(id, byId.get(id) ?? { ...sceneItem(scene), matchedFields: ["relation"] });
+  }
+  for (const item of base) if (!merged.has(item.id)) merged.set(item.id, item);
+  return applyLimit([...merged.values()], limit);
 }

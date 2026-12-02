@@ -18,6 +18,8 @@ import {
   WHOLE_LABEL,
 } from "./tokenizer.js";
 
+export const VERBATIM_TECH_ID_COOCCURRENCE_BONUS = 30;
+const strongFields = new Set(["id", "title", "alias", "chain", "anchor", "code"]);
 const IDF_SCALING_MIN_SCENES = 8;
 
 interface GroupIdfProfile {
@@ -109,6 +111,8 @@ interface SelectiveBigramPhrase {
 export interface PreparedQueryPlan {
   tokenized: TokenizedDiscoveryQuery;
   groupIdf: GroupIdfProfile[];
+  subTokenProfiles: Map<string, GroupIdfProfile>;
+  subTokenIdfMultipliers: number[];
   phraseIdfMultiplier: number;
   useCorpusIdf: boolean;
   selectiveBigrams: SelectiveBigramPhrase[];
@@ -130,6 +134,21 @@ export function buildPreparedQueryPlan(
       ? termRows(index, term).filter((row) => scope.has(row)).length
       : getSceneTermDf(index, term);
   const groupIdf = tokenized.groups.map((g) => computeIdfProfileForGroup(index, g, scope));
+
+  const subTokenProfiles = new Map<string, GroupIdfProfile>();
+  const subTokenIdfMultipliers = tokenized.groups.map((group) => {
+    if (!group.subTokens?.length) return 1;
+    let sum = 0;
+    for (const primary of group.subTokens) {
+      if (!subTokenProfiles.has(primary))
+        subTokenProfiles.set(
+          primary,
+          computeIdfProfileForGroup(index, { primary, twoGrams: [], threeGrams: [] }, scope),
+        );
+      sum += subTokenProfiles.get(primary)!.multiplier;
+    }
+    return sum / group.subTokens.length;
+  });
 
   let phraseIdfMultiplier = 1;
   const selectiveBigrams: SelectiveBigramPhrase[] = [];
@@ -200,6 +219,8 @@ export function buildPreparedQueryPlan(
         .map((term) => [term, new RegExp(`\\b${term}\\b`)]),
     ),
     tokenized,
+    subTokenProfiles,
+    subTokenIdfMultipliers,
     groupIdf,
     phraseIdfMultiplier,
     useCorpusIdf,
@@ -250,8 +271,14 @@ export function evaluatePreparedQuery(
   const specificPinpointDesignators = new Set<string>();
   const fallbackPinpointDesignators = new Set<string>();
 
-  function scoreTerm(term: string, countBodyTf = false): TermHit {
-    return scoreTermAgainstDoc(term, doc, plan.labels.get(term), countBodyTf);
+  function scoreTerm(term: string, countBodyTf = false, isTechnicalIdentifier = false): TermHit {
+    return scoreTermAgainstDoc(
+      term,
+      doc,
+      plan.labels.get(term),
+      countBodyTf,
+      isTechnicalIdentifier,
+    );
   }
   const rawPhraseHit = phraseCandidate ? scoreTerm(tokenized.normalizedPhrase) : EMPTY_HIT;
   const weightedPhraseScore =
@@ -269,12 +296,14 @@ export function evaluatePreparedQuery(
 
   const groupScores: number[] = [];
   let matchedGroupCount = 0;
+  let verbatimTechIdCount = 0;
   let specificMatchedGroupCount = 0;
 
   for (const gIdx of relevantGroups ?? tokenized.groups.keys()) {
     const group = tokenized.groups[gIdx]!;
     const idfProfile = groupIdf[gIdx] ?? { multiplier: 1, docRatio: 0 };
-    const isSpecificGroup = !useCorpusIdf || idfProfile.docRatio <= 0.35;
+    let multiplier = idfProfile.multiplier;
+    let isSpecificGroup = !useCorpusIdf || idfProfile.docRatio <= 0.35;
 
     let primaryHit: TermHit;
     let effectivePrimaryTerm = group.primary;
@@ -293,7 +322,12 @@ export function evaluatePreparedQuery(
         };
       }
     } else {
-      primaryHit = scoreTerm(group.primary, idfProfile.docRatio <= 0.35);
+      primaryHit = scoreTerm(
+        group.primary,
+        idfProfile.docRatio <= 0.35,
+        group.isTechnicalIdentifier,
+      );
+      if (group.isTechnicalIdentifier && primaryHit.bestScore > 0) verbatimTechIdCount++;
     }
 
     // Match canonical designator variants ("AX-12" <-> "AX 12" <-> "AX12", "ORG-R12345" <-> "R12345") at full tier strength
@@ -411,7 +445,22 @@ export function evaluatePreparedQuery(
       );
       const coSubBonus = (subTokHits.length - 1) * 14 + (allPartsMatched ? 6 : 0);
       // Cap below verbatim anchor/chain/alias/title/id matches (>= 92) while beating single noisy words
-      weightedSubTok = Math.min(88, Math.round(leadSub * 0.62 + restSubSum * 0.45) + coSubBonus);
+      const strong = subTokHits.some(({ hit }) =>
+        [...hit.fields].some((field) => strongFields.has(field)),
+      );
+      weightedSubTok = Math.min(
+        strong ? 88 : 30,
+        Math.round(leadSub * 0.62 + restSubSum * 0.45) + coSubBonus,
+      );
+      if (weightedSubTok > weightedTri && weightedSubTok > weightedBi) {
+        const profiles = subTokHits.map(({ term }) => plan.subTokenProfiles.get(term)!);
+        multiplier = Math.min(
+          plan.subTokenIdfMultipliers[gIdx]!,
+          profiles.reduce((n, p) => n + p.multiplier, 0) / profiles.length,
+        );
+        if (!strong && group.isTechnicalIdentifier && profiles.every((p) => p.docRatio > 0.35))
+          isSpecificGroup = false;
+      }
     }
 
     const subGramScore = Math.max(weightedTri, weightedBi, weightedSubTok);
@@ -472,7 +521,7 @@ export function evaluatePreparedQuery(
           fallbackPinpointDesignators.add(d);
         }
       }
-      const scaledScore = Math.max(1, Math.round(rawGroupScore * idfProfile.multiplier));
+      const scaledScore = Math.max(1, Math.round(rawGroupScore * multiplier));
       groupScores.push(scaledScore);
     }
   }
@@ -530,7 +579,8 @@ export function evaluatePreparedQuery(
   }
 
   return {
-    score: combinedScore,
+    score:
+      combinedScore + Math.max(0, verbatimTechIdCount - 1) * VERBATIM_TECH_ID_COOCCURRENCE_BONUS,
     matchedFields: orderedFields,
     ...(bodySnippetTerms.length > 0 ? { bodySnippetTerms } : {}),
     ...(activeTerms && activeTerms.length > 0 ? { pinpointTerms: activeTerms } : {}),
