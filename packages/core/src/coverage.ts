@@ -2,7 +2,9 @@ import {
   discoverScenes,
   extractDesignatorMentions,
   extractDesignatorTokens,
+  formatAnchorSummaryLabel,
   inspectSceneCoverageData,
+  sourceYearMentions,
 } from "./discover.js";
 import type {
   Anchor,
@@ -31,7 +33,8 @@ const GFM_TABLE_SEP_REGEX = /^\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?$/;
 
 interface ResolvedCoverageTarget {
   label: string;
-  key: string;
+  literalDesignator?: RegExp;
+  sourceYear?: { prefix: RegExp; year: RegExp; short: string };
   designatorVariants: string[];
   normalizedTerms: string[];
 }
@@ -95,18 +98,19 @@ function hasMarkdownImage(markdown: string): boolean {
   return MARKDOWN_IMAGE_REGEX.test(withoutCode);
 }
 
+function visualAnchor(anchor: Anchor, modality: "figure" | "table"): boolean {
+  return modality === "table"
+    ? anchor.kind === "table" || anchor.kind === "dataset"
+    : anchor.kind === "figure" ||
+        IMAGE_FILE_EXT_REGEX.test(anchor.file) ||
+        /^FIG(?:[-_]|$)/i.test(anchor.handle ?? "");
+}
+
 function sceneSatisfiesModality(scene: SceneDoc, modality: RouteModality): boolean {
   const anchors = scene.frontmatter.anchors ?? [];
   switch (modality) {
     case "figure": {
-      if (
-        anchors.some(
-          (a) =>
-            a.kind === "figure" ||
-            IMAGE_FILE_EXT_REGEX.test(a.file) ||
-            Boolean(a.handle && /^FIG(?:[-_]|$)/i.test(a.handle)),
-        )
-      ) {
+      if (anchors.some((anchor) => visualAnchor(anchor, modality))) {
         return true;
       }
       if (
@@ -118,7 +122,7 @@ function sceneSatisfiesModality(scene: SceneDoc, modality: RouteModality): boole
       return false;
     }
     case "table": {
-      if (anchors.some((a) => a.kind === "table" || a.kind === "dataset")) {
+      if (anchors.some((anchor) => visualAnchor(anchor, modality))) {
         return true;
       }
       if (
@@ -185,6 +189,7 @@ function detectRequiredModalities(
 }
 
 function extractResolvedTargets(
+  wiki: LoadedWiki,
   texts: readonly string[],
   explicitTargets?: readonly string[],
 ): ResolvedCoverageTarget[] {
@@ -212,9 +217,26 @@ function extractResolvedTargets(
       seenVariantKeys.add(v);
     }
 
+    const year = /^([a-z]+)\s+(19[7-9]\d|20[0-4]\d)$/.exec(trimmedLabel.toLowerCase());
     targets.push({
+      ...(year
+        ? {
+            sourceYear: {
+              prefix: new RegExp(`(?:^|[^a-z0-9])${year[1]}(?![a-z])`),
+              year: new RegExp(`(?:^|[^a-z0-9])(?:fy)?${year[2]}(?![0-9])`),
+              short: `${year[1]}-${year[2]!.slice(-2)}-`,
+            },
+          }
+        : {}),
       label: trimmedLabel,
-      key: primaryKey,
+      ...(designatorVariants.length
+        ? {
+            literalDesignator: new RegExp(
+              `(?<![a-z0-9])(?:${normalizedTerms.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})(?![a-z0-9])`,
+              "i",
+            ),
+          }
+        : {}),
       designatorVariants,
       normalizedTerms,
     });
@@ -246,36 +268,91 @@ function extractResolvedTargets(
     }
   }
 
+  const modelPrefixes = new Set(
+    targets
+      .filter((t) => t.designatorVariants.length && /^[a-z]+[- ]\d+[a-z]?$/i.test(t.label))
+      .map((t) => /^[a-z]+/i.exec(t.label)?.[0]?.toLowerCase()),
+  );
+  for (const text of texts) {
+    for (const match of sourceYearMentions(text)) {
+      const prefix = match[1]!;
+      if (modelPrefixes.has(prefix.toLowerCase())) continue;
+      if (prefix === prefix.toLowerCase()) {
+        const namedSeries = new RegExp(`(?:^|[^a-z0-9])${prefix}(?:[-_ ]|$)`, "i");
+        if (
+          !Array.from(wiki.scenes.values()).some((scene) => namedSeries.test(sourceIdentity(scene)))
+        )
+          continue;
+      }
+      registerTarget(match[0], [], [match[0].toLowerCase()]);
+    }
+  }
   return targets;
 }
 
-function doesSceneCoverTarget(
-  wiki: LoadedWiki,
-  sceneId: string,
+function matchesTarget(
+  text: string,
   target: ResolvedCoverageTarget,
+  designators?: ReadonlySet<string>,
 ): boolean {
-  const cov = inspectSceneCoverageData(wiki, sceneId);
-  if (!cov) {
-    return false;
-  }
-  for (const d of target.designatorVariants) {
-    if (cov.designators.has(d)) {
-      return true;
-    }
-  }
-  for (const term of target.normalizedTerms) {
-    if (term.length >= 2 && cov.allTextLower.includes(term)) {
-      return true;
-    }
-  }
-  return false;
+  const lower = designators ? text : text.toLowerCase();
+  const year = target.sourceYear;
+  if (year) return year.prefix.test(lower) && (year.year.test(lower) || lower.includes(year.short));
+  if (!target.literalDesignator)
+    return target.normalizedTerms.some((term) => term.length >= 2 && lower.includes(term));
+  if (target.literalDesignator.test(text)) return true;
+  const keys = designators ?? new Set(extractDesignatorTokens(text));
+  return target.designatorVariants.some((key) => keys.has(key));
+}
+
+function sourceIdentity(scene: SceneDoc): string {
+  const meta = scene.frontmatter;
+  return [
+    scene.id,
+    scene.sceneId,
+    meta.title,
+    ...meta.repositories.flatMap((repo) => [repo.repo, repo.gitUrl]),
+    ...(meta.sources ?? []).flatMap((source) => [source.source, source.path]),
+    ...new Set(
+      meta.anchors
+        ?.filter((anchor) => anchor.kind === "document" || /\.(pdf|docx?)$/i.test(anchor.file))
+        .map((anchor) => anchor.file),
+    ),
+  ].join("\n");
+}
+
+function anchorMatches(anchor: Anchor, target: ResolvedCoverageTarget): boolean {
+  return matchesTarget([anchor.sectionTitle, anchor.scopeNote, anchor.symbol].join("\n"), target);
+}
+
+interface SectionScope {
+  target: ResolvedCoverageTarget;
+  sections: Anchor[];
+}
+
+function aligns(anchor: Anchor, scope: SectionScope): boolean {
+  return (
+    scope.sections.some(
+      (section) =>
+        section.pageRange &&
+        anchor.pageRange &&
+        section.source === anchor.source &&
+        section.repo === anchor.repo &&
+        (section.file === anchor.file || !/\.(pdf|docx?)$/i.test(anchor.file)) &&
+        anchor.pageRange[0] <= section.pageRange[1] + 1 &&
+        anchor.pageRange[1] >= section.pageRange[0],
+    ) || anchorMatches(anchor, scope.target)
+  );
 }
 
 function buildEvidenceHandles(
   wiki: LoadedWiki,
   matchedScenes: readonly SceneDiscoveryItem[],
+  scopes: Map<string, SectionScope[]>,
+  required: RouteModality[],
 ): EvidenceHandleItem[] {
-  const items: EvidenceHandleItem[] = [];
+  const items: EvidenceHandleItem[][] = [[], [], [], []];
+  const visuals = (["figure", "table"] as const).filter((mod) => required.includes(mod));
   const usedHandles = new Set<string>();
   const seenSceneAnchorKeys = new Set<string>();
 
@@ -334,20 +411,16 @@ function buildEvidenceHandles(
     }
 
     // Prioritize query-pinpointed anchors first, followed by remaining anchors on the matched scene
-    const matchedLabels = new Set(
-      (item.matchedAnchors ?? []).map((a) => a.file + (a.assetId ?? "")),
-    );
-    const orderedAnchors = [
-      ...allAnchors.filter((a) => matchedLabels.has(a.file + (a.assetId ?? ""))),
-      ...allAnchors.filter((a) => !matchedLabels.has(a.file + (a.assetId ?? ""))),
-    ];
+    const matchedLabels = new Set(item.matchedAnchors?.map((anchor) => anchor.label));
+    const represented = new Set<SectionScope>();
 
-    for (const anchor of orderedAnchors) {
+    for (const anchor of allAnchors) {
       const dedupeKey = [
         scene.id,
         anchor.repo ?? "",
         anchor.source ?? "",
         anchor.file,
+        anchor.kind ?? "",
         anchor.symbol ?? "",
         anchor.assetId ?? "",
         anchor.sectionTitle ?? "",
@@ -359,7 +432,18 @@ function buildEvidenceHandles(
       seenSceneAnchorKeys.add(dedupeKey);
 
       const handle = allocateHandle(anchor);
-      items.push({
+      const scope = scopes.get(scene.id)?.find((scope) => aligns(anchor, scope));
+      let priority = matchedLabels.has(formatAnchorSummaryLabel(anchor)) || scope ? 2 : 3;
+      if (
+        scope &&
+        (visuals.length
+          ? visuals.some((mod) => visualAnchor(anchor, mod))
+          : visualAnchor(anchor, "figure") || visualAnchor(anchor, "table"))
+      ) {
+        priority = represented.has(scope) ? 1 : 0;
+        represented.add(scope);
+      }
+      items[priority]!.push({
         handle,
         sceneId: scene.id,
         ...(anchor.kind ? { kind: anchor.kind } : {}),
@@ -376,7 +460,7 @@ function buildEvidenceHandles(
     }
   }
 
-  return items;
+  return items.flat();
 }
 
 /**
@@ -391,7 +475,7 @@ export function evaluateRouteCoverage(
   const minConfidence = options.minConfidence ?? 0.7;
   const queryTexts = [options.query, ...(options.queries ?? [])];
 
-  const resolvedTargets = extractResolvedTargets(queryTexts, options.targets);
+  const resolvedTargets = extractResolvedTargets(wiki, queryTexts, options.targets);
   const requiredModalities = detectRequiredModalities(queryTexts, options.requireModality);
 
   const defaultTopK = Math.max(8, resolvedTargets.length * 2);
@@ -424,11 +508,37 @@ export function evaluateRouteCoverage(
   const coveredTargets: string[] = [];
   const missingTargets: string[] = [];
   const coveringSceneIds = new Set<string>();
+  const sourceScenes = new Set<SceneDoc>();
+  const covering = new Map<ResolvedCoverageTarget, SceneDoc[]>();
+  const scopes = new Map<string, SectionScope[]>();
   const targetsWithOnlyUnverifiedScenes: string[] = [];
 
   for (const target of resolvedTargets) {
-    const matchingForTarget = matchedScenes.filter((item) =>
-      doesSceneCoverTarget(wiki, item.id, target),
+    const matchingForTarget = matchedScenes.filter((item) => {
+      const scene = wiki.scenes.get(item.id)!;
+      const meta = scene.frontmatter;
+      const anchors = meta.anchors ?? [];
+      const sourceMatch = matchesTarget(sourceIdentity(scene), target);
+      const data = inspectSceneCoverageData(wiki, item.id)!;
+      if (!sourceMatch && !matchesTarget(data.allTextLower, target, data.designators)) return false;
+      if (sourceMatch) sourceScenes.add(scene);
+      const sections = sourceMatch
+        ? []
+        : anchors.filter(
+            (anchor) =>
+              (anchor.kind === "section" || (anchor.sectionTitle && anchor.pageRange)) &&
+              anchorMatches(anchor, target),
+          );
+      if (sections.length) {
+        const existing = scopes.get(scene.id) ?? [];
+        existing.push({ target, sections });
+        scopes.set(scene.id, existing);
+      }
+      return true;
+    });
+    covering.set(
+      target,
+      matchingForTarget.map((item) => wiki.scenes.get(item.id)!),
     );
     if (matchingForTarget.length > 0) {
       coveredTargets.push(target.label);
@@ -469,8 +579,32 @@ export function evaluateRouteCoverage(
 
   const satisfiedModalities: string[] = [];
   const missingModalities: string[] = [];
+  const modalityReasons: string[] = [];
   for (const mod of requiredModalities) {
-    if (modalityCandidateScenes.some((s) => sceneSatisfiesModality(s, mod))) {
+    let satisfied = modalityCandidateScenes.some((s) => sceneSatisfiesModality(s, mod));
+    if (mod === "figure" || mod === "table") {
+      const gaps: string[] = [];
+      for (const scene of sourceScenes)
+        if (!sceneSatisfiesModality(scene, mod)) gaps.push(scene.id);
+      if (!sourceScenes.size)
+        for (const [target, scenes] of covering) {
+          if (!scenes.some((scene) => sceneSatisfiesModality(scene, mod))) gaps.push(target.label);
+        }
+      for (const [sceneId, sceneScopes] of scopes) {
+        const visuals =
+          wiki.scenes
+            .get(sceneId)!
+            .frontmatter.anchors?.filter((anchor) => visualAnchor(anchor, mod)) ?? [];
+        for (const scope of sceneScopes)
+          if (!visuals.some((anchor) => aligns(anchor, scope)))
+            gaps.push(`${sceneId}: ${scope.target.label}`);
+      }
+      if (gaps.length) {
+        satisfied = false;
+        modalityReasons.push(`Missing ${mod} evidence for ${gaps.join(", ")}`);
+      }
+    }
+    if (satisfied) {
       satisfiedModalities.push(mod);
     } else {
       missingModalities.push(mod);
@@ -494,7 +628,7 @@ export function evaluateRouteCoverage(
     }
   }
 
-  const reasons: string[] = [];
+  const reasons: string[] = [...modalityReasons];
   if (matchedScenes.length === 0) {
     reasons.push("Zero wiki scenes matched the query");
   }
@@ -540,7 +674,7 @@ export function evaluateRouteCoverage(
     );
   }
 
-  const evidenceHandles = buildEvidenceHandles(wiki, matchedScenes);
+  const evidenceHandles = buildEvidenceHandles(wiki, matchedScenes, scopes, requiredModalities);
 
   return {
     decision,
