@@ -86,6 +86,9 @@ export function buildGraphData(wiki: LoadedWiki, options: BuildGraphDataOptions 
       dependsOn: uniqueDependsOn,
       dependents,
       repositories: scene.frontmatter.repositories,
+      ...(scene.frontmatter.sources && scene.frontmatter.sources.length > 0
+        ? { sources: scene.frontmatter.sources }
+        : {}),
       hasPendingConfirmations: scene.hasPendingConfirmations,
       stale: isStale,
       ...(staleReason ? { staleReason } : {}),

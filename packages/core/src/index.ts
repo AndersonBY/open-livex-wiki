@@ -1,9 +1,16 @@
+export { evaluateRouteCoverage } from "./coverage.js";
 export { analyzeDiffImpact } from "./diff-impact.js";
 export {
+  type DesignatorMention,
   discoverDomains,
   discoverScenes,
+  extractDesignatorMentions,
+  extractDesignatorTokens,
+  formatAnchorSummaryLabel,
+  normalizeDesignatorToken,
   type TokenizedDiscoveryQuery,
   type TokenizedQueryGroup,
+  toMatchedAnchorSummary,
   tokenizeDiscoveryQuery,
 } from "./discover.js";
 export {
@@ -22,6 +29,8 @@ export {
   AnchorKindSchema,
   AnchorSchema,
   ConfidenceBreakdownSchema,
+  CorpusSourceConfigSchema,
+  CorpusSourceRefSchema,
   DomainFrontmatterSchema,
   exportJsonSchemas,
   FreshnessStatusSchema,
@@ -48,6 +57,8 @@ export type {
   ChainSummary,
   ChangedWikiFile,
   ConfidenceBreakdown,
+  CorpusSourceConfig,
+  CorpusSourceRef,
   DetailDoc,
   DiffImpactResult,
   DiscoverDomainsOptions,
@@ -56,6 +67,7 @@ export type {
   DomainDoc,
   DomainFrontmatter,
   EvaluateGovernanceGateOptions,
+  EvidenceHandleItem,
   FreshnessStatus,
   GateDecision,
   GetRelationsOptions,
@@ -71,6 +83,7 @@ export type {
   InfrastructureFrontmatter,
   LoadedWiki,
   LoadWikiOptions,
+  MatchedAnchorSummary,
   RelationEdge,
   RelationsDirection,
   RelationsNodeSummary,
@@ -78,6 +91,11 @@ export type {
   RepoDiffStatus,
   RepositoryRef,
   ResolveLocalRepoOptions,
+  ResolveLocalSourceOptions,
+  RouteCoverageOptions,
+  RouteCoverageResult,
+  RouteDecision,
+  RouteModality,
   SceneDiscoveryItem,
   SceneDoc,
   SceneFrontmatter,
@@ -104,7 +122,15 @@ export {
   matchesWatchPaths,
   normalizeGitUrlKey,
   SCENE_REF_REGEX,
+  SHA256_HEX_REGEX,
   sanitizeGitRemoteUrl,
   toPosixPath,
 } from "./utils.js";
-export { resolveLocalRepoDir, resolveSceneRepoLocalPaths, validateWiki } from "./validator.js";
+export {
+  computeFileSha256,
+  resolveLocalRepoDir,
+  resolveLocalSourceDir,
+  resolveSceneRepoLocalPaths,
+  resolveSceneSourceLocalPaths,
+  validateWiki,
+} from "./validator.js";

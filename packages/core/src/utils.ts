@@ -3,6 +3,7 @@ import type { ChainSummary } from "./types.js";
 export const KEBAB_CASE_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const SCENE_REF_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const COMMIT_SHA_REGEX = /^[0-9a-f]{7,40}$/i;
+export const SHA256_HEX_REGEX = /^[0-9a-f]{64}$/i;
 
 /**
  * Normalizes filesystem path separators (`\`) to POSIX forward slashes (`/`).
@@ -68,6 +69,15 @@ function updateFenceState(
   rawLine: string,
   state: { inFence: boolean; fenceChar: string; fenceLen: number },
 ): boolean {
+  const firstNonSpaceIdx = rawLine.search(/[^ ]/);
+  if (firstNonSpaceIdx === -1 || firstNonSpaceIdx > 3) {
+    return false;
+  }
+  const ch0 = rawLine[firstNonSpaceIdx];
+  if (ch0 !== "`" && ch0 !== "~") {
+    return false;
+  }
+
   if (!state.inFence) {
     // CommonMark fenced code blocks allow 0..3 leading spaces (4+ spaces is an indented code block)
     const openMatch = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(rawLine);
@@ -123,6 +133,9 @@ function hasFourColumnIndent(rawLine: string): boolean {
  * when not already inside a multi-line HTML comment. Mutates `commentState.inHtmlComment`.
  */
 function stripHtmlCommentsFromLine(line: string, commentState: { inHtmlComment: boolean }): string {
+  if (!commentState.inHtmlComment && !line.includes("<!--")) {
+    return line;
+  }
   let out = "";
   let i = 0;
   let inBackticks = 0;
@@ -212,6 +225,9 @@ const HTML_BLOCK_TYPE7_OPEN_REGEX =
 type HtmlBlockEndCondition = "type1" | "type2" | "type3" | "type4" | "type5" | "blank" | null;
 
 function detectHtmlBlockStart(rawLine: string, canInterrupt: boolean): HtmlBlockEndCondition {
+  if (!rawLine.includes("<")) {
+    return null;
+  }
   if (HTML_BLOCK_TYPE1_OPEN_REGEX.test(rawLine)) {
     return "type1";
   }
@@ -355,7 +371,7 @@ function scanMarkdownDocument(markdown: string): ScannedMarkdownLine[] {
     const commentStripped = stripHtmlCommentsFromLine(rawLine, inlineCommentState);
 
     // 7. CommonMark ATX heading: strictly 0..3 leading spaces before `#` (never 4+ spaces or `\t`)
-    if (!hasFourColumnIndent(rawLine)) {
+    if (commentStripped.includes("#") && !hasFourColumnIndent(rawLine)) {
       const headingMatch = /^ {0,3}(#{1,6})(?:[ \t]+(.+?))?[ \t]*#*[ \t]*$/.exec(commentStripped);
       if (headingMatch?.[2]) {
         const level = (headingMatch[1] ?? "#").length;
@@ -476,7 +492,10 @@ export function hasExplicitChainSubheadings(markdown: string): boolean {
  * Section 3 contains non-empty prose without explicit `###` chain subheadings.
  */
 export function extractSceneChains(markdown: string): ChainSummary[] {
-  const scanned = scanMarkdownDocument(markdown);
+  return extractSceneChainsFromScanned(scanMarkdownDocument(markdown));
+}
+
+function extractSceneChainsFromScanned(scanned: readonly ScannedMarkdownLine[]): ChainSummary[] {
   let inChainSection = false;
   let chainSectionLevel = 2;
   let chainHeadingLevel: number | null = null;
@@ -668,7 +687,39 @@ export function extractPendingConfirmations(markdown: string): {
   hasActiveItems: boolean;
   isEmptyBody?: boolean;
 } {
+  return extractPendingConfirmationsFromScanned(scanMarkdownDocument(markdown));
+}
+
+export function parseSceneMarkdownStructure(markdown: string): {
+  headings: string[];
+  chains: ChainSummary[];
+  pending: {
+    sectionFound: boolean;
+    items: string[];
+    hasActiveItems: boolean;
+    isEmptyBody?: boolean;
+  };
+} {
   const scanned = scanMarkdownDocument(markdown);
+  const headings: string[] = [];
+  for (const entry of scanned) {
+    if (entry.heading) {
+      headings.push(entry.heading.text);
+    }
+  }
+  return {
+    headings,
+    chains: extractSceneChainsFromScanned(scanned),
+    pending: extractPendingConfirmationsFromScanned(scanned),
+  };
+}
+
+function extractPendingConfirmationsFromScanned(scanned: readonly ScannedMarkdownLine[]): {
+  sectionFound: boolean;
+  items: string[];
+  hasActiveItems: boolean;
+  isEmptyBody?: boolean;
+} {
   let inPendingSection = false;
   let pendingLevel = 2;
   const nonEmptyLines: string[] = [];

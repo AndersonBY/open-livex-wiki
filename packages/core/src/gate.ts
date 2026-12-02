@@ -567,6 +567,8 @@ export async function evaluateGovernanceGate(
       checkAnchors: options.checkAnchors ?? false,
       reposDir: options.reposDir,
       repoPaths: options.repoPaths,
+      sourcesDir: options.sourcesDir,
+      sourcePaths: options.sourcePaths,
     });
 
     const changedFiles = plan.rawChangedFiles.map((f) =>

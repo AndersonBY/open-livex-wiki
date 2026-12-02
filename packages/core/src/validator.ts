@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -10,8 +11,10 @@ import {
 import { isPathStrictlyInsideRoot, loadWiki } from "./loader.js";
 import type {
   Anchor,
+  CorpusSourceRef,
   LoadedWiki,
   ResolveLocalRepoOptions,
+  ResolveLocalSourceOptions,
   ValidateWikiOptions,
   ValidationIssue,
   ValidationResult,
@@ -564,7 +567,7 @@ export function resolveSceneRepoLocalPaths(
       }
     }
     for (const anchor of scene.frontmatter.anchors ?? []) {
-      if (!repoGitUrls.has(anchor.repo)) {
+      if (anchor.repo && !repoGitUrls.has(anchor.repo)) {
         repoGitUrls.set(anchor.repo, undefined);
       }
     }
@@ -585,6 +588,386 @@ export function resolveSceneRepoLocalPaths(
   }
 
   return resolvedMap;
+}
+
+/**
+ * Resolves a logical corpus `source` identifier to a local filesystem directory, supporting
+ * `options.sourcePaths`, `wiki.config.sources[].localPath` (relative to `wiki.rootDir` or absolute),
+ * and `options.sourcesDir` (falling back to `process.env.OLW_SOURCES_DIR`) with strict path-traversal
+ * and symlink/junction containment.
+ */
+export function resolveLocalSourceDir(
+  wiki: LoadedWiki,
+  sourceName: string,
+  options?: ResolveLocalSourceOptions,
+): string | undefined;
+export function resolveLocalSourceDir(
+  rootDir: string,
+  config: WikiConfig,
+  sourceName: string,
+  options?: ResolveLocalSourceOptions,
+): string | undefined;
+export function resolveLocalSourceDir(
+  wikiOrRootDir: LoadedWiki | string,
+  configOrSourceName: WikiConfig | string,
+  sourceNameOrOptions?: string | ResolveLocalSourceOptions,
+  maybeOptions?: ResolveLocalSourceOptions,
+): string | undefined {
+  let rootDir: string;
+  let config: WikiConfig;
+  let sourceName: string;
+  let options: ResolveLocalSourceOptions;
+
+  if (typeof wikiOrRootDir === "string") {
+    rootDir = wikiOrRootDir;
+    config = configOrSourceName as WikiConfig;
+    sourceName = sourceNameOrOptions as string;
+    options = maybeOptions ?? {};
+  } else {
+    rootDir = wikiOrRootDir.rootDir;
+    config = wikiOrRootDir.config;
+    sourceName = configOrSourceName as string;
+    options = (sourceNameOrOptions as ResolveLocalSourceOptions | undefined) ?? {};
+  }
+
+  const trimmedSource = sourceName.trim();
+  if (!trimmedSource) {
+    return undefined;
+  }
+
+  const normalizedSource = toPosixPath(trimmedSource);
+  const baseSourceName = normalizedSource.split("/").pop() ?? normalizedSource;
+
+  const explicit =
+    options.sourcePaths?.[sourceName] ??
+    options.sourcePaths?.[normalizedSource] ??
+    options.sourcePaths?.[baseSourceName];
+  if (explicit) {
+    return path.resolve(explicit);
+  }
+
+  const effectiveSourcesDir =
+    options.sourcesDir?.trim() || process.env.OLW_SOURCES_DIR?.trim() || undefined;
+
+  const configuredExact = config.sources?.find(
+    (s) => toPosixPath(s.source.trim()).toLowerCase() === normalizedSource.toLowerCase(),
+  );
+
+  if (configuredExact?.localPath) {
+    const candidate = path.resolve(rootDir, configuredExact.localPath);
+    if (fsSync.existsSync(candidate) && isDirectorySync(candidate)) {
+      return candidate;
+    }
+  }
+
+  if (effectiveSourcesDir) {
+    if (!isSafeContainedRelativePath(normalizedSource)) {
+      return undefined;
+    }
+    const resolvedSourcesDir = path.resolve(effectiveSourcesDir);
+    if (!fsSync.existsSync(resolvedSourcesDir)) {
+      return undefined;
+    }
+    let sourcesRealDir: string;
+    try {
+      sourcesRealDir = fsSync.realpathSync(resolvedSourcesDir);
+    } catch {
+      return undefined;
+    }
+
+    const directCandidate = path.resolve(resolvedSourcesDir, normalizedSource);
+    const verifiedDirect = resolveCandidateInReposDirSync(
+      resolvedSourcesDir,
+      sourcesRealDir,
+      directCandidate,
+    );
+    if (verifiedDirect) {
+      return verifiedDirect.candidateDir;
+    }
+
+    if (normalizedSource.includes("/") && isSafeContainedRelativePath(baseSourceName)) {
+      const baseCandidate = path.resolve(resolvedSourcesDir, baseSourceName);
+      const verifiedBase = resolveCandidateInReposDirSync(
+        resolvedSourcesDir,
+        sourcesRealDir,
+        baseCandidate,
+      );
+      if (verifiedBase) {
+        return verifiedBase.candidateDir;
+      }
+    }
+  }
+
+  return undefined;
+}
+
+/**
+ * Resolves all corpus sources referenced across `wiki.config.yaml` and loaded scenes to verified
+ * existing local POSIX directory paths (keyed by `source` identifier).
+ */
+export function resolveSceneSourceLocalPaths(
+  wiki: LoadedWiki,
+  options: ResolveLocalSourceOptions = {},
+): Record<string, string> {
+  const sourceNames = new Set<string>();
+  for (const cfgSrc of wiki.config.sources ?? []) {
+    sourceNames.add(cfgSrc.source);
+  }
+  for (const scene of wiki.scenes.values()) {
+    for (const srcRef of scene.frontmatter.sources ?? []) {
+      sourceNames.add(srcRef.source);
+    }
+    for (const anchor of scene.frontmatter.anchors ?? []) {
+      if (anchor.source) {
+        sourceNames.add(anchor.source);
+      }
+    }
+  }
+
+  const resolvedMap: Record<string, string> = {};
+  const sortedSources = Array.from(sourceNames).sort((a, b) => a.localeCompare(b));
+  for (const source of sortedSources) {
+    const candidate = resolveLocalSourceDir(wiki, source, options);
+    if (candidate && fsSync.existsSync(candidate) && isDirectorySync(candidate)) {
+      resolvedMap[source] = toPosixPath(candidate);
+    }
+  }
+  return resolvedMap;
+}
+
+export async function computeFileSha256(
+  filePath: string,
+  cache?: Map<string, string>,
+): Promise<string> {
+  const cached = cache?.get(filePath);
+  if (cached) {
+    return cached;
+  }
+  const digest = await new Promise<string>((resolve, reject) => {
+    const hash = crypto.createHash("sha256");
+    const stream = fsSync.createReadStream(filePath);
+    stream.on("data", (chunk) => hash.update(chunk));
+    stream.on("error", reject);
+    stream.on("end", () => resolve(hash.digest("hex")));
+  });
+  cache?.set(filePath, digest);
+  return digest;
+}
+
+async function resolveContainedRegularFile(
+  resolvedRootDir: string,
+  rootRealDir: string,
+  ownerLabel: string,
+  ownerKind: "repository" | "source",
+  normRelFile: string,
+): Promise<{ ok: true; realFilePath: string } | { ok: false; message: string }> {
+  const targetFile = path.resolve(resolvedRootDir, normRelFile);
+  if (
+    !isSafeContainedRelativePath(normRelFile) ||
+    !isPathStrictlyInsideRoot(resolvedRootDir, targetFile)
+  ) {
+    return {
+      ok: false,
+      message: `File "${normRelFile}" escapes ${ownerKind} root "${ownerLabel}"`,
+    };
+  }
+
+  try {
+    const lstat = await fs.lstat(targetFile);
+    const targetRealFile = await fs.realpath(targetFile);
+    if (!isPathStrictlyInsideRoot(rootRealDir, targetRealFile)) {
+      return {
+        ok: false,
+        message: `File "${normRelFile}" resolves via symlink/junction outside ${ownerKind} root "${ownerLabel}"`,
+      };
+    }
+    const stat = lstat.isSymbolicLink() ? await fs.stat(targetRealFile) : lstat;
+    if (!stat.isFile()) {
+      return {
+        ok: false,
+        message: `Path "${normRelFile}" in ${ownerKind} "${ownerLabel}" is not a regular file`,
+      };
+    }
+    return { ok: true, realFilePath: targetRealFile };
+  } catch {
+    let ancestor = path.dirname(targetFile);
+    while (isPathStrictlyInsideRoot(resolvedRootDir, ancestor)) {
+      try {
+        const ancestorReal = await fs.realpath(ancestor);
+        if (!isPathStrictlyInsideRoot(rootRealDir, ancestorReal)) {
+          return {
+            ok: false,
+            message: `Path "${normRelFile}" traverses a symlink/junction outside ${ownerKind} root "${ownerLabel}"`,
+          };
+        }
+        break;
+      } catch {
+        ancestor = path.dirname(ancestor);
+      }
+    }
+    return {
+      ok: false,
+      message: `File "${normRelFile}" not found in ${ownerKind} "${ownerLabel}"`,
+    };
+  }
+}
+
+export async function verifySourceAnchorOnDisk(
+  sourceDir: string | undefined,
+  anchor: Anchor,
+): Promise<
+  | { ok: true }
+  | {
+      ok: false;
+      code: "ANCHOR_SOURCE_UNREACHABLE" | "BROKEN_ANCHOR_FILE" | "BROKEN_ANCHOR_SYMBOL";
+      message: string;
+    }
+> {
+  const sourceLabel = anchor.source ?? "unknown-source";
+  if (!sourceDir) {
+    return {
+      ok: false,
+      code: "ANCHOR_SOURCE_UNREACHABLE",
+      message: `No local path configured for corpus source "${sourceLabel}"`,
+    };
+  }
+
+  const resolvedSourceDir = path.resolve(sourceDir);
+  let sourceRealDir: string;
+  try {
+    await fs.access(resolvedSourceDir);
+    sourceRealDir = await fs.realpath(resolvedSourceDir);
+    if (!(await fs.stat(sourceRealDir)).isDirectory()) {
+      return {
+        ok: false,
+        code: "ANCHOR_SOURCE_UNREACHABLE",
+        message: `Corpus source path "${sourceDir}" for "${sourceLabel}" is not a directory`,
+      };
+    }
+  } catch {
+    return {
+      ok: false,
+      code: "ANCHOR_SOURCE_UNREACHABLE",
+      message: `Corpus source directory "${sourceDir}" for "${sourceLabel}" does not exist`,
+    };
+  }
+
+  const normAnchorFile = toPosixPath(anchor.file).replace(/^(?:\.\/|\/)+/, "");
+  const fileCheck = await resolveContainedRegularFile(
+    resolvedSourceDir,
+    sourceRealDir,
+    sourceLabel,
+    "source",
+    normAnchorFile,
+  );
+  if (!fileCheck.ok) {
+    return {
+      ok: false,
+      code: "BROKEN_ANCHOR_FILE",
+      message: `Anchor ${fileCheck.message}`,
+    };
+  }
+
+  if (anchor.symbol) {
+    const content = await fs.readFile(fileCheck.realFilePath, "utf8");
+    if (!containsSymbol(content, anchor.symbol)) {
+      return {
+        ok: false,
+        code: "BROKEN_ANCHOR_SYMBOL",
+        message: `Anchor symbol "${anchor.symbol}" not found in "${normAnchorFile}" (${sourceLabel})`,
+      };
+    }
+  }
+
+  return { ok: true };
+}
+
+export async function verifyCorpusSourceRefOnDisk(
+  sourceDir: string | undefined,
+  sourceRef: CorpusSourceRef,
+  fallbackDocFile: string | undefined,
+  sha256Cache?: Map<string, string>,
+): Promise<
+  | { ok: true; normPath?: string }
+  | {
+      ok: false;
+      code: "SOURCE_UNREACHABLE" | "BROKEN_SOURCE_FILE" | "SOURCE_SHA256_MISMATCH";
+      normPath?: string;
+      actualSha256?: string;
+      message: string;
+    }
+> {
+  if (!sourceDir) {
+    return {
+      ok: false,
+      code: "SOURCE_UNREACHABLE",
+      message: `No local path configured for corpus source "${sourceRef.source}"`,
+    };
+  }
+
+  const resolvedSourceDir = path.resolve(sourceDir);
+  let sourceRealDir: string;
+  try {
+    await fs.access(resolvedSourceDir);
+    sourceRealDir = await fs.realpath(resolvedSourceDir);
+    if (!(await fs.stat(sourceRealDir)).isDirectory()) {
+      return {
+        ok: false,
+        code: "SOURCE_UNREACHABLE",
+        message: `Corpus source path "${sourceDir}" for "${sourceRef.source}" is not a directory`,
+      };
+    }
+  } catch {
+    return {
+      ok: false,
+      code: "SOURCE_UNREACHABLE",
+      message: `Corpus source directory "${sourceDir}" for "${sourceRef.source}" does not exist`,
+    };
+  }
+
+  const rawTargetRel = sourceRef.path ?? (sourceRef.sha256 ? fallbackDocFile : undefined);
+  if (!rawTargetRel) {
+    if (sourceRef.sha256) {
+      return {
+        ok: false,
+        code: "BROKEN_SOURCE_FILE",
+        message: `Source "${sourceRef.source}" specifies sha256 without a file path`,
+      };
+    }
+    return { ok: true };
+  }
+
+  const normRel = toPosixPath(rawTargetRel).replace(/^(?:\.\/|\/)+/, "");
+  const fileCheck = await resolveContainedRegularFile(
+    resolvedSourceDir,
+    sourceRealDir,
+    sourceRef.source,
+    "source",
+    normRel,
+  );
+  if (!fileCheck.ok) {
+    return {
+      ok: false,
+      code: "BROKEN_SOURCE_FILE",
+      normPath: normRel,
+      message: fileCheck.message,
+    };
+  }
+
+  if (sourceRef.sha256) {
+    const actualSha256 = await computeFileSha256(fileCheck.realFilePath, sha256Cache);
+    if (actualSha256.toLowerCase() !== sourceRef.sha256.toLowerCase()) {
+      return {
+        ok: false,
+        code: "SOURCE_SHA256_MISMATCH",
+        normPath: normRel,
+        actualSha256,
+        message: `Source "${sourceRef.source}" file "${normRel}" SHA-256 mismatch (pinned ${sourceRef.sha256.slice(0, 12)}..., actual ${actualSha256.slice(0, 12)}...)`,
+      };
+    }
+  }
+
+  return { ok: true, normPath: normRel };
 }
 
 async function verifyAnchorOnDisk(
@@ -911,6 +1294,7 @@ export async function validateWiki(
   let infrastructureCount = 0;
 
   const sortedScenes = Array.from(wiki.scenes.values()).sort((a, b) => a.id.localeCompare(b.id));
+  const sha256Cache = new Map<string, string>();
 
   for (const scene of sortedScenes) {
     if (scene.kind === "infrastructure") {
@@ -930,11 +1314,13 @@ export async function validateWiki(
       }
     }
     for (const anchor of scene.frontmatter.anchors ?? []) {
-      referencedRepoKeys.add(
-        toPosixPath(anchor.repo.trim())
-          .replace(/\.git$/i, "")
-          .toLowerCase(),
-      );
+      if (anchor.repo) {
+        referencedRepoKeys.add(
+          toPosixPath(anchor.repo.trim())
+            .replace(/\.git$/i, "")
+            .toLowerCase(),
+        );
+      }
     }
 
     const parentDomain = wiki.domains.get(scene.domainId);
@@ -1106,31 +1492,81 @@ export async function validateWiki(
       }
     }
 
-    if (options.checkAnchors && scene.frontmatter.anchors) {
-      for (const anchor of scene.frontmatter.anchors) {
-        const anchorNorm = toPosixPath(anchor.repo.trim())
-          .replace(/\.git$/i, "")
-          .toLowerCase();
-        const matchingRepoRef = scene.frontmatter.repositories.find(
-          (r) =>
-            toPosixPath(r.repo.trim())
+    if (options.checkAnchors) {
+      if (scene.frontmatter.sources) {
+        for (const sourceRef of scene.frontmatter.sources) {
+          if (!sourceRef.path && !sourceRef.sha256) {
+            continue;
+          }
+          const docAnchors = (scene.frontmatter.anchors ?? []).filter(
+            (a) =>
+              a.source &&
+              toPosixPath(a.source.trim()).toLowerCase() ===
+                toPosixPath(sourceRef.source.trim()).toLowerCase() &&
+              a.kind === "document",
+          );
+          const fallbackDocFile = docAnchors.length === 1 ? docAnchors[0]?.file : undefined;
+          const sourceDir = resolveLocalSourceDir(wiki, sourceRef.source, options);
+          const srcCheck = await verifyCorpusSourceRefOnDisk(
+            sourceDir,
+            sourceRef,
+            fallbackDocFile,
+            sha256Cache,
+          );
+          if (!srcCheck.ok) {
+            issues.push({
+              code: srcCheck.code,
+              severity: "error",
+              message: srcCheck.message,
+              path: scene.relativePath,
+              entityId: scene.id,
+              field: "sources",
+            });
+          }
+        }
+      }
+
+      if (scene.frontmatter.anchors) {
+        for (const anchor of scene.frontmatter.anchors) {
+          if (anchor.repo) {
+            const anchorNorm = toPosixPath(anchor.repo.trim())
               .replace(/\.git$/i, "")
-              .toLowerCase() === anchorNorm,
-        );
-        const repoDir = resolveLocalRepoDir(wiki, anchor.repo, {
-          ...options,
-          ...(matchingRepoRef?.gitUrl ? { gitUrl: matchingRepoRef.gitUrl } : {}),
-        });
-        const check = await verifyAnchorOnDisk(repoDir, anchor);
-        if (!check.ok) {
-          issues.push({
-            code: check.code,
-            severity: "error",
-            message: check.message,
-            path: scene.relativePath,
-            entityId: scene.id,
-            field: "anchors",
-          });
+              .toLowerCase();
+            const matchingRepoRef = scene.frontmatter.repositories.find(
+              (r) =>
+                toPosixPath(r.repo.trim())
+                  .replace(/\.git$/i, "")
+                  .toLowerCase() === anchorNorm,
+            );
+            const repoDir = resolveLocalRepoDir(wiki, anchor.repo, {
+              ...options,
+              ...(matchingRepoRef?.gitUrl ? { gitUrl: matchingRepoRef.gitUrl } : {}),
+            });
+            const check = await verifyAnchorOnDisk(repoDir, anchor);
+            if (!check.ok) {
+              issues.push({
+                code: check.code,
+                severity: "error",
+                message: check.message,
+                path: scene.relativePath,
+                entityId: scene.id,
+                field: "anchors",
+              });
+            }
+          } else if (anchor.source) {
+            const sourceDir = resolveLocalSourceDir(wiki, anchor.source, options);
+            const check = await verifySourceAnchorOnDisk(sourceDir, anchor);
+            if (!check.ok) {
+              issues.push({
+                code: check.code,
+                severity: "error",
+                message: check.message,
+                path: scene.relativePath,
+                entityId: scene.id,
+                field: "anchors",
+              });
+            }
+          }
         }
       }
     }

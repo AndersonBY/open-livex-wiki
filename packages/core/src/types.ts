@@ -2,6 +2,8 @@ import type {
   Anchor,
   AnchorKind,
   ConfidenceBreakdown,
+  CorpusSourceConfig,
+  CorpusSourceRef,
   DomainFrontmatter,
   FreshnessStatus,
   GraphData,
@@ -22,6 +24,8 @@ export type {
   Anchor,
   AnchorKind,
   ConfidenceBreakdown,
+  CorpusSourceConfig,
+  CorpusSourceRef,
   DomainFrontmatter,
   FreshnessStatus,
   GraphData,
@@ -133,7 +137,23 @@ export interface DomainDiscoveryItem {
 
 export interface DiscoverDomainsOptions {
   query?: string;
+  queries?: string[];
   includeInfrastructure?: boolean;
+  limit?: number;
+}
+
+export interface MatchedAnchorSummary {
+  label: string;
+  repo?: string;
+  source?: string;
+  file: string;
+  symbol?: string;
+  kind?: AnchorKind;
+  pageRange?: [number, number];
+  sectionTitle?: string;
+  assetId?: string;
+  handle?: string;
+  scopeNote?: string;
 }
 
 export interface SceneDiscoveryItem {
@@ -149,6 +169,7 @@ export interface SceneDiscoveryItem {
   confidence?: number;
   dependsOn: string[];
   repositories: string[];
+  sources?: string[];
   chainNames: string[];
   hasPendingConfirmations: boolean;
   detailCount: number;
@@ -156,12 +177,58 @@ export interface SceneDiscoveryItem {
   score?: number;
   matchedFields?: string[];
   matchSnippet?: string;
+  matchedChains?: string[];
+  matchedDetails?: string[];
+  matchedAnchors?: MatchedAnchorSummary[];
 }
 
 export interface DiscoverScenesOptions {
   domainId?: string;
   query?: string;
+  queries?: string[];
   kind?: "scene" | "infrastructure" | "all";
+  limit?: number;
+}
+
+export type RouteDecision = "fast_path" | "escalate_to_agent";
+export type RouteModality = "figure" | "table" | "section" | "code";
+
+export interface RouteCoverageOptions {
+  query: string;
+  queries?: string[];
+  targets?: string[];
+  requireModality?: Array<"figure" | "table" | "section" | "code">;
+  domainId?: string;
+  topK?: number;
+  minConfidence?: number;
+}
+
+export interface EvidenceHandleItem {
+  handle: string;
+  sceneId: string;
+  kind?: AnchorKind;
+  repo?: string;
+  source?: string;
+  file: string;
+  pageRange?: [number, number];
+  sectionTitle?: string;
+  assetId?: string;
+  scopeNote?: string;
+}
+
+export interface RouteCoverageResult {
+  decision: "fast_path" | "escalate_to_agent";
+  reasons: string[];
+  coveredTargets: string[];
+  missingTargets: string[];
+  coverageRatio: number;
+  requiredModalities: string[];
+  satisfiedModalities: string[];
+  missingModalities: string[];
+  lowConfidenceScenes: string[];
+  pendingConfirmationScenes: string[];
+  matchedScenes: SceneDiscoveryItem[];
+  evidenceHandles: EvidenceHandleItem[];
 }
 
 export type RelationsDirection = "both" | "deps" | "dependents";
@@ -232,6 +299,8 @@ export interface ValidateWikiOptions {
   checkAnchors?: boolean;
   reposDir?: string;
   repoPaths?: Record<string, string>;
+  sourcesDir?: string;
+  sourcePaths?: Record<string, string>;
 }
 
 export type GateDecision = "auto_merge" | "maintainer_review" | "blocked";
@@ -272,12 +341,19 @@ export interface EvaluateGovernanceGateOptions {
   checkAnchors?: boolean;
   reposDir?: string;
   repoPaths?: Record<string, string>;
+  sourcesDir?: string;
+  sourcePaths?: Record<string, string>;
 }
 
 export interface ResolveLocalRepoOptions {
   reposDir?: string;
   repoPaths?: Record<string, string>;
   gitUrl?: string;
+}
+
+export interface ResolveLocalSourceOptions {
+  sourcesDir?: string;
+  sourcePaths?: Record<string, string>;
 }
 
 export interface RepoDiffStatus {
@@ -298,7 +374,7 @@ export interface RepoDiffStatus {
 export interface BrokenAnchor {
   sceneId: string;
   anchor: Anchor;
-  reason: "repo_unreachable" | "file_missing" | "symbol_missing";
+  reason: "repo_unreachable" | "source_unreachable" | "file_missing" | "symbol_missing";
   message: string;
 }
 
@@ -335,6 +411,8 @@ export interface DiffImpactResult {
 export interface AnalyzeDiffImpactOptions {
   reposDir?: string;
   repoPaths?: Record<string, string>;
+  sourcesDir?: string;
+  sourcePaths?: Record<string, string>;
   targetRef?: string;
   includeDependents?: boolean;
 }
