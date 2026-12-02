@@ -27,23 +27,24 @@ Use either the MCP server (`@open-livex-wiki/mcp`) or CLI (`olw ... --json`):
 ## Query & Token Efficiency Rules
 
 1. **Query Wiki BEFORE Grepping Code**: Always call `discover_domains` / `discover_scenes` FIRST before running broad `rg` / `grep` / file scans across codebases or document corpora.
-2. **Short 1–3 Keyword Queries (or `queries: [...]` for Multi-Target Audits)**: Pass 1–3 core domain, feature, designator, or code-symbol keywords to `query` (e.g. `"check-in"`, `"settings_api"`, `"FFG-62"`), **never** full natural-language sentences. For multi-entity or multi-report audits (e.g. comparing 4 programs or reports), pass separate short targets via `queries: ["FFG-62", "SSBN-826", ...]` so one high-frequency term cannot crowd out other targets.
+2. **Decompose Multi-Claim Audits into Per-Claim `queries`**: Pass 1–3 core domain, feature, designator, or code-symbol keywords to `query` (e.g. `"check-in"`, `"settings_api"`, `"FFG-62"`), **never** full natural-language sentences. For multi-claim or multi-report audits, pass **one focused sub-query per required claim/entity** in `queries: [...]` (e.g. `["FFG-62 Program Performance", "FFG-62 design commonality", "SSBN-826 Program Performance"]`) rather than concatenating unrelated claims into a single phrase string, which dilutes specialist claim recall.
 3. **Catalog Overview Fast-Path (Stop Early!)**: When the user asks what domains or scenes the wiki covers, `discover_domains()` + `discover_scenes()` ALREADY gives the complete catalog — summarize directly and **DO NOT** call `read_scene` on every scene!
 4. **Use Sub-Scene Precision Before Full Reads**: Inspect `matchedChains`, `matchedDetails`, and `matchedAnchors` returned by `discover_scenes`, then fetch only the needed slice via `read_scene({ sceneId, chainId })`, `read_scene({ sceneId, detailName })`, or batch `read_scenes({ sceneIds: [...], detailLevel: "chains" })`.
 
 ## Tier-0 Fast-Path vs. Agent Escalation Protocol
 
-Before answering a multi-entity, multi-report, or visual/figure-dependent question from wiki summaries alone, run `evaluate_route_coverage` (MCP) / `olw coverage` (CLI) with the required `queries: [...]` (and required modalities such as `figure` / `table` when applicable):
+Before answering a multi-entity, multi-report, or visual/figure-dependent question from wiki summaries alone, run `evaluate_route_coverage` (MCP) / `olw coverage` (CLI) with claim-decomposed `queries: [...]` (and required modalities such as `figure` / `table` when applicable) to verify **target-×-section modality sufficiency** before fast-path answering:
 
-- **`decision === "fast_path"`**: Every requested entity/report and required evidence modality is covered by matched scenes/anchors — proceed directly with targeted `read_scene` / `read_scenes` and live source verification.
+- **`decision === "fast_path"`**: Every requested entity/report and required target-×-section evidence modality is covered by matched scenes/anchors (unrelated cover/overview images do not satisfy a section chart requirement) — proceed directly with targeted `read_scene` / `read_scenes` and live source verification.
 - **`decision === "escalate_to_agent"`**: **Stop and escalate immediately** to direct source inspection (raw repo files, PDFs, charts, or tables). Never produce a partial fast-path answer when a target report/entity is uncovered or a required `figure`/`table` anchor modality is missing.
 
-## Citation Handle & Scope Qualifier Integrity
+## Citation Handle, Scope Qualifier & Numeric/Unit Integrity
 
-When citing document sections, tables, figures, or sidecar assets from `matchedAnchors` or scene docs:
+When citing document sections, tables, figures, metrics, or sidecar assets from `matchedAnchors` or scene docs:
 
 - **Preserve Handles & Canonical IDs Verbatim**: Keep deterministic short handles (`[FIG-1]`, `[SEC-1]`) and canonical `assetId`s exactly as recorded — **never** invent prefix macros, rewrite handles, or truncate `assetId`s.
 - **Strictly Honor `scopeNote` Qualifiers**: Always carry forward any `scopeNote` qualifier attached to a figure or table anchor (for example, never generalize a chart bar subset scoped as `"R&D + procurement only"` into `"total program cost"`).
+- **Verbatim Source Unit + Scale Check**: Whenever citing financial, engineering, or statistical numbers across unit systems (e.g. `million` / `billion` → `亿` / `万`), always output the exact verbatim source numeral and unit (`$126,495 million`, `36 months`) next to any translated/converted unit (e.g. `$126,495 million (1,264.95 亿美元)`; explicitly verify `1,000 million = 1 billion = 10 亿`) so `10x` conversion slips never occur silently.
 
 ## 5-Step Progressive Flow
 

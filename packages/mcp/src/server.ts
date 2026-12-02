@@ -54,12 +54,12 @@ export const PROGRESSIVE_CONSUMPTION_INSTRUCTIONS = [
   "Open LiveX Wiki MCP Server (strictly read-only).",
   "Mandatory Consumption & Token-Efficiency Protocol:",
   "1. Query Wiki BEFORE Grepping Code: Always call discover_domains / discover_scenes FIRST before scanning codebases with rg, grep, or broad file searches.",
-  '2. Short Keyword Queries: Pass 1-3 core domain, feature, or code-symbol keywords to query (e.g. "高超音速", "settings_api", "check-in"), NEVER full natural-language sentences. For multi-entity questions pass queries: ["FFG-62", "SSBN-826"] (one short query per entity) instead of one long query.',
+  '2. Short Keyword Queries & Claim Decomposition: Pass 1-3 core domain, feature, or code-symbol keywords to query (e.g. "高超音速", "settings_api", "check-in"), NEVER full natural-language sentences. For multi-claim or multi-report audits, pass one focused sub-query per required claim/entity in queries: [...] (e.g. ["FFG-62 Program Performance", "FFG-62 design commonality", "SSBN-826 Program Performance"]) rather than concatenating unrelated claims into one string.',
   "3. Catalog Overview Fast-Path (Stop Early!): When the user asks what domains/scenes the wiki covers, discover_domains() + discover_scenes() ALREADY gives the complete catalog — summarize directly and DO NOT call read_scene on every scene!",
-  "4. Tier-0 Route Gate: For factual/report questions, call evaluate_route_coverage(query, queries?, targets?, requireModality?) once. Decision fast_path => answer from the listed scenes/evidence handles; escalate_to_agent => treat Missing Targets/Modalities as knowledge gaps and investigate live sources instead of guessing.",
+  "4. Tier-0 Route Gate: For factual/report questions, call evaluate_route_coverage(query, queries?, targets?, requireModality?) once with claim-decomposed queries: [...]. Decision fast_path => answer from the listed scenes/evidence handles; escalate_to_agent => treat Missing Targets/Modalities as knowledge gaps and investigate live sources instead of guessing.",
   "5. Targeted Deep Read & Local Checkout Paths: Call read_scene (or batch read_scenes for 2-10 scenes) ONLY on the 1-3 task-relevant scenes; use chainId or detailName (sibling detail doc, from matchedChains/matchedDetails) to read just the pinpointed part. Expand direct dependsOn via get_relations (with a visited list and bounded depth), and use the reported localPath on Repositories/Sources to verify exact files (Assertion -> Live Evidence -> Verdict; never blind-crawl parent directories like '..' or drive roots!).",
   "6. Baseline Drift & Diff-Impact Fast-Path: Whenever checking what changed since the wiki's baseline commitIds, repository freshness, or direct/indirect scene blast radius, call analyze_diff_impact FIRST in 1 deterministic call instead of manually looping git rev-parse/git log across repositories.",
-  "Citation Integrity: Cite evidence with the exact [handle] labels (e.g. [FIG-1], [SEC-2]), assetId, and pageRange verbatim, and preserve every scopeNote qualifier — never broaden a figure/section claim beyond its scopeNote.",
+  "Citation & Verbatim Numeric/Unit Guardrail: Cite evidence with the exact [handle] labels (e.g. [FIG-1], [SEC-2]), assetId, and pageRange verbatim, and preserve every scopeNote qualifier — never broaden a figure/section claim beyond its scopeNote. Whenever citing financial, engineering, or statistical numbers across unit systems (e.g. million/billion -> 亿/万), ALWAYS retain the verbatim source figure and unit alongside any conversion (e.g. $126,495 million (1,264.95 亿美元); 1,000 million = 1 billion = 10 亿) so 10x unit slips never occur silently.",
   "Hard Stop Rules: stop expanding once evidence is sufficient or on cycle/miss; NEVER treat Pending Confirmations (待确认项) as verified facts; NEVER infer 'no impact' when sources are unreachable or anchors are broken.",
 ].join("\n");
 
@@ -75,7 +75,7 @@ const QUERIES_INPUT_SCHEMA = z
   .max(12)
   .optional()
   .describe(
-    'Optional multi-entity sub-queries fused via Reciprocal Rank Fusion (one short query per entity, e.g. ["FFG-62", "SSBN-826"])',
+    'Optional claim-decomposed sub-queries fused via Reciprocal Rank Fusion — pass one focused sub-query per required claim/entity (e.g. ["FFG-62 Program Performance", "FFG-62 design commonality", "SSBN-826 Program Performance"]) rather than concatenating unrelated claims into one string',
   );
 
 const LIMIT_INPUT_SCHEMA = z
@@ -561,11 +561,11 @@ export function formatRouteCoverageReport(result: RouteCoverageResult): string {
   lines.push("---");
   if (result.decision === "fast_path") {
     lines.push(
-      "Action (fast_path): Answer from the matched scenes; call read_scene(sceneId, { chainId | detailName }) only for exact wording. Cite [handle] labels, assetId, pageRange, and scopeNote verbatim; never broaden a claim beyond its scopeNote.",
+      "Action (fast_path): Answer from the matched scenes; call read_scene(sceneId, { chainId | detailName }) only for exact wording. Cite [handle] labels, assetId, pageRange, and scopeNote verbatim; retain verbatim source figures and units alongside any unit conversion (e.g. $126,495 million (1,264.95 亿美元)) and never broaden a claim beyond its scopeNote.",
     );
   } else {
     lines.push(
-      "Action (escalate_to_agent): Do NOT answer from the wiki alone. Treat Missing Targets/Modalities as knowledge gaps, verify low-confidence or pending scenes against live sources, and still cite covered [handle] labels verbatim with their scopeNote.",
+      "Action (escalate_to_agent): Do NOT answer from the wiki alone. Treat Missing Targets/Modalities as knowledge gaps, verify low-confidence or pending scenes against live sources, and still cite covered [handle] labels, verbatim source figures/units, and scopeNote qualifiers.",
     );
   }
   return lines.join("\n");
@@ -1104,7 +1104,7 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
     {
       title: "Read Scene / Infrastructure Index",
       description:
-        "Step 2-3 of 5 (Progressive Consumption): Read a single scene or shared infrastructure index.md with progressive detailLevel ('frontmatter' | 'chains' | 'full'), optional chainId filter, local checkout paths, and maxChars truncation.",
+        "Step 2-3 of 5 (Progressive Consumption): Read a single scene or shared infrastructure index.md with progressive detailLevel ('frontmatter' | 'chains' | 'full'), optional chainId or detailName filter, local checkout paths, and maxChars truncation. Preserve verbatim source figures/units and scopeNote qualifiers when citing.",
       inputSchema: {
         sceneId: z.string().min(1).describe("Canonical scene ID in <domainId>/<sceneId> format"),
         detailLevel: z
@@ -1199,7 +1199,7 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
           `Next step: Verify key assertions against live sources (Assertion -> Live Evidence -> Verdict); call read_scene("${scene.id}", { detailLevel: "frontmatter" }) for parent Sources/Anchors/localPath.`,
         );
         detailLines.push(
-          "Stop rules: Stop expanding once evidence is sufficient; wiki access is strictly read-only.",
+          "Stop rules: Stop expanding once evidence is sufficient; retain verbatim source figures and units alongside any conversion (e.g. $126,495 million (1,264.95 亿美元)) and honor scopeNote qualifiers; wiki access is strictly read-only.",
         );
         return textResult(
           truncateAtLineBoundary(detailLines.join("\n"), effectiveMaxChars, exampleChainId),
@@ -1279,7 +1279,7 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
         `Next step (Step 3-5/5): Select only the task-relevant chain(s) from Section 3. If direct dependencies are needed, call get_relations("${scene.id}", { direction: "deps", depth: 1, visited: ["${scene.id}"] }). Then verify key assertions in the reported localPath repository checkouts (Assertion -> Live Evidence -> Verdict).`,
       );
       lines.push(
-        "Stop rules: Stop expanding once evidence is sufficient; never treat Pending Confirmations as verified facts; wiki access is strictly read-only.",
+        "Stop rules: Stop expanding once evidence is sufficient; never treat Pending Confirmations as verified facts; retain verbatim source figures and units alongside any conversion (e.g. $126,495 million (1,264.95 亿美元)) and honor scopeNote qualifiers; wiki access is strictly read-only.",
       );
 
       const finalText = truncateAtLineBoundary(lines.join("\n"), effectiveMaxChars, exampleChainId);
@@ -1817,13 +1817,15 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
     {
       title: "Evaluate Route Coverage (Tier-0 Gate)",
       description:
-        "Deterministic Tier-0 gate: checks whether the wiki covers every target entity/designator and required evidence modality (figure/table/section/code) at sufficient confidence. Returns Decision fast_path (answer from wiki with cited [handles]) or escalate_to_agent (treat gaps as unknown and investigate live sources).",
+        "Deterministic Tier-0 gate: checks whether the wiki covers every target entity/designator and required target-x-section evidence modality (figure/table/section/code) at sufficient confidence. For multi-claim or multi-report audits, pass one focused sub-query per required claim/entity in queries: [...]. Returns Decision fast_path (answer from wiki with cited [handles] and verbatim source figures/units) or escalate_to_agent (treat gaps as unknown and investigate live sources).",
       inputSchema: {
         query: z.string().min(1).describe("The user question or short keyword query"),
         queries: z
           .array(z.string().min(1))
           .optional()
-          .describe("Optional per-entity sub-queries (e.g. one per designator) for RRF discovery"),
+          .describe(
+            'Optional claim-decomposed sub-queries for RRF discovery — pass one focused sub-query per required claim/entity (e.g. ["FFG-62 Program Performance", "FFG-62 design commonality", "SSBN-826 Program Performance"]) rather than bundling unrelated claims into one string',
+          ),
         targets: z
           .array(z.string().min(1))
           .optional()

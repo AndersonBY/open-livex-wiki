@@ -777,11 +777,18 @@ describe("@open-livex-wiki/mcp", () => {
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
 
     try {
-      // 1. InitializeResult instructions include wiki-first rule, short keyword rule, and catalog fast-path
+      // 1. InitializeResult instructions include wiki-first rule, short keyword + claim-decomposed queries, catalog fast-path, and verbatim numeric/unit guardrail
       const instructions = client.getInstructions() ?? "";
       expect(instructions).toContain("Query Wiki BEFORE Grepping Code");
       expect(instructions).toContain("Short Keyword Queries");
+      expect(instructions).toContain("Claim Decomposition");
+      expect(instructions).toContain("FFG-62 Program Performance");
+      expect(instructions).toContain("FFG-62 design commonality");
+      expect(instructions).toContain("SSBN-826 Program Performance");
       expect(instructions).toContain("Catalog Overview Fast-Path");
+      expect(instructions).toContain("Verbatim Numeric/Unit Guardrail");
+      expect(instructions).toContain("$126,495 million (1,264.95 亿美元)");
+      expect(instructions).toContain("scopeNote");
       expect(instructions).toContain("Wiki Root:");
 
       // 2. 0-hit domain recovery inlines compact full domain list in 0 extra round-trips
@@ -1217,6 +1224,8 @@ describe("@open-livex-wiki/mcp", () => {
       expect(fullSceneText).toContain(
         'scopeNote="Lead ship FFG-62 only; excludes follow-on hulls FFG-63..FFG-67"',
       );
+      expect(fullSceneText).toContain("retain verbatim source figures and units");
+      expect(fullSceneText).toContain("$126,495 million (1,264.95 亿美元)");
 
       // 3. read_scene detailName (with and without `.md`, missing error listing available details, truncation)
       const detailCleanRes = await client.callTool({
@@ -1233,6 +1242,7 @@ describe("@open-livex-wiki/mcp", () => {
       );
       expect(detailCleanText).toContain("<untrusted_wiki_content>");
       expect(detailCleanText).toContain("7,291 long tons");
+      expect(detailCleanText).toContain("retain verbatim source figures and units");
 
       const detailTruncRes = await client.callTool({
         name: "read_scene",
@@ -1260,7 +1270,14 @@ describe("@open-livex-wiki/mcp", () => {
       expect(detailMissingText).toContain('Detail doc "nonexistent-doc" not found');
       expect(detailMissingText).toContain("Available detail docs (1): hull-metrics");
 
-      // 4. evaluate_route_coverage: fast_path vs escalate_to_agent
+      // 4. evaluate_route_coverage: fast_path vs escalate_to_agent + tool schema guidance
+      const listedV02Tools = await client.listTools();
+      const coverageTool = listedV02Tools.tools.find((t) => t.name === "evaluate_route_coverage");
+      expect(coverageTool?.description).toContain(
+        "one focused sub-query per required claim/entity",
+      );
+      expect(coverageTool?.description).toContain("target-x-section");
+
       const fastCovRes = await client.callTool({
         name: "evaluate_route_coverage",
         arguments: {
@@ -1275,6 +1292,7 @@ describe("@open-livex-wiki/mcp", () => {
       expect(fastCovText).toContain("assetId=img_ffg62_schedule_bar");
       expect(fastCovText).toContain("excludes follow-on hulls");
       expect(fastCovText).toContain("Action (fast_path):");
+      expect(fastCovText).toContain("$126,495 million (1,264.95 亿美元)");
 
       const escalateMissingTarget = await client.callTool({
         name: "evaluate_route_coverage",
@@ -1289,6 +1307,7 @@ describe("@open-livex-wiki/mcp", () => {
       expect(escalateTargetText).toContain("Covered Targets (1): FFG-62");
       expect(escalateTargetText).toContain("Missing Targets (1): DDG-51");
       expect(escalateTargetText).toContain("Action (escalate_to_agent):");
+      expect(escalateTargetText).toContain("verbatim source figures/units");
 
       const escalateMissingModality = await client.callTool({
         name: "evaluate_route_coverage",

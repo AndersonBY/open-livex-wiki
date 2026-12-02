@@ -11,9 +11,9 @@
 
 ![Open LiveX Wiki — Git-native, OKF-compatible source-linked knowledge map connecting domains, business scenes, and shared infrastructure](./docs/media/hero-banner.svg)
 
-- **Find the right scenario fast.** Start with the domain, run high-recall multi-query RRF discovery (with designator normalization like `FFG-62` ↔ `FFG 62` and Corpus IDF), and pinpoint sub-scene chains, detail docs, and anchors.
-- **Route deterministically before spending agent turns.** Use Tier-0 `olw coverage` / MCP `evaluate_route_coverage` to choose `fast_path` vs. `escalate_to_agent` based on target completeness and required `figure`/`table`/`section`/`code` modalities.
-- **Verify against code and documents.** Pin scenes to Git `repositories` (`commitId`) and/or content-addressed `sources` (`sha256`) with multimodal `section`/`figure` anchors (`pageRange`, `assetId`, `[FIG-1]` handles, `scopeNote`) and Git CI gates.
+- **Find the right scenario fast.** Start with the domain, run sub-25ms inverted-index multi-query RRF discovery (with CJK/designator normalization like `FFG-62` ↔ `FFG 62`, domain-local IDF, and numbered figure/table phrase preservation), and pinpoint sub-scene chains, detail docs, and anchors.
+- **Route deterministically before spending agent turns.** Use Tier-0 `olw coverage` / MCP `evaluate_route_coverage` to choose `fast_path` vs. `escalate_to_agent` based on target completeness and target-×-section `figure`/`table`/`section`/`code` modality sufficiency.
+- **Verify against code and documents.** Pin scenes to Git `repositories` (`commitId`) and/or content-addressed `sources` (`sha256`) with multimodal `section`/`figure` anchors (`pageRange`, `assetId`, `[FIG-1]` handles, `scopeNote`), verbatim source unit guardrails, and Git CI gates.
 
 ### Try in 30 Seconds (`npx`)
 
@@ -126,6 +126,15 @@ flowchart LR
 - **Stop on cycle or miss**: Track `visited` scenes; if a domain or scene is missing, report a **knowledge coverage gap** instead of guessing.
 - **Never trust `4. Pending Confirmations`**: Unverified items are strictly isolated and must never be treated as established facts.
 - **Never infer "no impact" on unreachable sources**: Broken code anchors or missing checkouts surface explicit verification warnings.
+
+### What's New in v0.2.1
+
+`open-livex-wiki` v0.2.1 hardens multi-report RAG routing accuracy, search latency, and numeric fidelity based on real-world multi-document financial & engineering audit benchmarks:
+
+- **Target-×-Section Modality Gate Calibration (`olw coverage` / `evaluate_route_coverage`)**: Verifies required `figure`/`table`/`section`/`code` evidence per matched target and section scope—preventing unrelated cover or overview images from falsely satisfying a section chart requirement.
+- **Sub-25ms Inverted-Index CJK/Designator Search with Domain-Local IDF**: Accelerates large-wiki discovery across CJK bigrams and alphanumeric designators (`FFG-62` ↔ `FFG 62`) using an in-memory inverted index and domain-local IDF weighting so domain-scoped queries do not drown rare specialist terms.
+- **Numbered Figure/Table Phrase Preservation**: Keeps numbered references such as `Figure 3`, `Table 2`, and `图 4` intact during tokenization and anchor matching so figure/table lookups land on the exact anchor.
+- **Claim-Decomposed & Verbatim-Unit Consumption Rules**: MCP server instructions, `evaluate_route_coverage` / `read_scene` guidance, and `wiki-consume` / `AGENTS.md` templates now enforce one focused sub-query per required claim in `queries: [...]` and require retaining verbatim source figures + units alongside any unit conversion (e.g. `$126,495 million (1,264.95 亿美元)`) while honoring `scopeNote` qualifiers.
 
 ### What's New in v0.2.0
 
@@ -307,10 +316,10 @@ olw eval logs --file examples/demo-wiki/eval/consumption-logs.json
 `olw mcp --wiki <path>` (or `packages/mcp/dist/stdio.js`) exposes **9 read-only, token-efficient tools** backed by a fast stat-fingerprinted wiki cache, annotated with `readOnlyHint: true` and embedded 5-step Progressive Consumption prompts:
 
 1. `discover_domains` — Compact one-line-per-domain catalog with aliases, scene counts, relevance scores, optional multi-query RRF (`queries`) & `limit`, match snippets, and automatic full-catalog fallback on zero-hit queries.
-2. `discover_scenes` — High-recall scene and infrastructure discovery supporting `domainId`, `query`, multi-query RRF `queries`, `limit`, `kind`, alphanumeric designator normalization (`FFG-62` ↔ `FFG 62`), Corpus IDF weighting, and sub-scene pinpointing (`matchedChains`, `matchedDetails`, `matchedAnchors`).
-3. `evaluate_route_coverage` — Tier-0 deterministic coverage gate returning `fast_path` vs. `escalate_to_agent` after checking target completeness, required modalities (`figure`, `table`, `section`, `code`), `minConfidence`, and active `Pending Confirmations`, with short citation `evidenceHandles` (`[FIG-1]`, `[SEC-1]`) and `scopeNote` qualifiers.
+2. `discover_scenes` — High-recall, sub-25ms inverted-index scene and infrastructure discovery supporting `domainId`, `query`, claim-decomposed multi-query RRF `queries`, `limit`, `kind`, CJK & alphanumeric designator normalization (`FFG-62` ↔ `FFG 62`), domain-local IDF weighting, numbered figure/table phrase preservation, and sub-scene pinpointing (`matchedChains`, `matchedDetails`, `matchedAnchors`).
+3. `evaluate_route_coverage` — Tier-0 deterministic coverage gate returning `fast_path` vs. `escalate_to_agent` after checking target completeness, target-×-section required modalities (`figure`, `table`, `section`, `code`), `minConfidence`, and active `Pending Confirmations`, with short citation `evidenceHandles` (`[FIG-1]`, `[SEC-1]`), `scopeNote` qualifiers, and verbatim source unit guidance.
 4. `read_domain` — Read full domain `index.md` identity, boundaries, and member scene list.
-5. `read_scene` — Read scene or infrastructure `index.md` (or a specific sibling detail file via `detailName`) with token-budgeted progressive disclosure: `detailLevel` (`"frontmatter" | "chains" | "full"`), optional `chainId`, resolved local repository & corpus `Sources` (`localPath`), multimodal `Anchors` (`[handle]`, `pageRange`, `assetId`, `scopeNote`), `maxChars` cap, and prominent `Pending Confirmations` warnings.
+5. `read_scene` — Read scene or infrastructure `index.md` (or a specific sibling detail file via `detailName`) with token-budgeted progressive disclosure: `detailLevel` (`"frontmatter" | "chains" | "full"`), optional `chainId`, resolved local repository & corpus `Sources` (`localPath`), multimodal `Anchors` (`[handle]`, `pageRange`, `assetId`, `scopeNote`), `maxChars` cap, verbatim numeric/unit guardrails, and prominent `Pending Confirmations` warnings.
 6. `read_scenes` — Batch-read 1 to 10 scenes/infrastructure entries inside a **single** `<untrusted_wiki_content>` envelope to eliminate repeated per-call framing overhead when comparing candidate scenes or expanding direct dependencies.
 7. `get_relations` — Cycle-safe dependency and dependent lookup with `direction`, bounded `depth` (`1..5`), and `visited` set tracking.
 8. `validate_wiki` — Run structural, schema, section, graph, Git anchor, and content-addressed `sources` (`sha256`) checks (honoring `OLW_REPOS_DIR`).
