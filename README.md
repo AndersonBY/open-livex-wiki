@@ -11,9 +11,9 @@
 
 ![Open LiveX Wiki — Git-native, OKF-compatible source-linked knowledge map connecting domains, business scenes, and shared infrastructure](./docs/media/hero-banner.svg)
 
-- **Find the right scenario.** Start with the domain, follow the relevant chain, and expand only the dependencies you need.
-- **Verify against source.** Pin knowledge to Git commits and trace the impact when code changes.
-- **Review changes with clear rules.** View the same graph in two layouts and use Git gates to decide what can merge automatically.
+- **Find the right scenario fast.** Start with the domain, run high-recall multi-query RRF discovery (with designator normalization like `FFG-62` ↔ `FFG 62` and Corpus IDF), and pinpoint sub-scene chains, detail docs, and anchors.
+- **Route deterministically before spending agent turns.** Use Tier-0 `olw coverage` / MCP `evaluate_route_coverage` to choose `fast_path` vs. `escalate_to_agent` based on target completeness and required `figure`/`table`/`section`/`code` modalities.
+- **Verify against code and documents.** Pin scenes to Git `repositories` (`commitId`) and/or content-addressed `sources` (`sha256`) with multimodal `section`/`figure` anchors (`pageRange`, `assetId`, `[FIG-1]` handles, `scopeNote`) and Git CI gates.
 
 ### Try in 30 Seconds (`npx`)
 
@@ -80,11 +80,11 @@ flowchart TB
   end
 
   subgraph Engine["Deterministic Toolkit (@open-livex-wiki/*)"]
-    CORE["@open-livex-wiki/core (Zod Schemas, Discovery, Relations, Validator, Diff-Impact, Gate)"]
-    CLI["olw CLI (--json, Authoring, Linker, Graph Server)"]
-    MCP["@open-livex-wiki/mcp (8 Read-Only Stdio Tools)"]
+    CORE["@open-livex-wiki/core (Zod Schemas, Discovery/RRF, Coverage Router, Validator, Diff-Impact, Gate)"]
+    CLI["olw CLI (--json, Authoring, Coverage, Ingest-Docs, Linker, Graph Server)"]
+    MCP["@open-livex-wiki/mcp (9 Read-Only Stdio Tools)"]
     UI["@open-livex-wiki/graph-ui (Organic + Dependency Hierarchy SPA)"]
-    EVAL["@open-livex-wiki/eval (4D Routing F1 + Telemetry)"]
+    EVAL["@open-livex-wiki/eval (4D Routing F1, All-Scenes Hit Rate, Escalation Calibration)"]
   end
 
   subgraph Agents["Agent-Agnostic Runtimes"]
@@ -127,6 +127,15 @@ flowchart LR
 - **Never trust `4. Pending Confirmations`**: Unverified items are strictly isolated and must never be treated as established facts.
 - **Never infer "no impact" on unreachable sources**: Broken code anchors or missing checkouts surface explicit verification warnings.
 
+### What's New in v0.2.0
+
+`open-livex-wiki` v0.2.0 generalizes the Git-native OKF architecture from pure source-code knowledge bases to **high-recall, multimodal Agentic RAG routing** at multi-thousand-scene scale:
+
+- **Tier-0 Deterministic Router for Agentic RAG (`olw coverage` / MCP `evaluate_route_coverage`)**: Evaluates target completeness, required evidence modalities (`figure`, `table`, `section`, `code`), `minConfidence`, and active `Pending Confirmations` before invoking an expensive exploratory agent—returning `fast_path` (with deterministic citation `evidenceHandles`) or `escalate_to_agent` with explicit gap reasons.
+- **High-Recall Discovery & Sub-Second Scale**: Normalizes alphanumeric designators (`FFG-62` ↔ `FFG 62` ↔ `FFG62`, `QRA-2025` ↔ `QRA 2025`), applies Corpus IDF weighting (`>= 8` scenes), supports **Multi-Query RRF** (`--queries` / `queries`), returns sub-scene pinpointing (`matchedChains`, `matchedDetails`, `matchedAnchors`), and uses a bounded-concurrency parallel `loadWiki` + stat-fingerprinted MCP cache for sub-second startup across 3,000+ scenes.
+- **Hybrid Source Pinning & Multimodal Evidence Sidecars**: Scenes can pin Git `repositories` (`commitId`) and/or content-addressed document/dataset `sources` (`sha256`, `localPath`, `pageCount`), attach `document`/`section`/`figure`/`dataset` `anchors` with `pageRange`, `sectionTitle`, `assetId`, short citation handles (`[FIG-1]`), and `scopeNote` footnote qualifiers, and bootstrap corpus folders deterministically via `olw ingest-docs`.
+- **Extended Routing Eval Metrics (`olw eval route`)**: Adds strict multi-target **`allExpectedScenesHitRate`** across `all`, `fully_covered`, and `partially_uncovered` slices plus **`escalationCalibration`** (`evaluatedItems`, `matchedDecisionCount`, `accuracy`, `falseFastPathCount`, `unnecessaryEscalationCount`) when datasets/predictions annotate `expectedDecision` / `decision`.
+
 ---
 
 ## Monorepo Architecture
@@ -151,11 +160,11 @@ open-livex-wiki/
 
 | Package | Description |
 | --- | --- |
-| [`@open-livex-wiki/core`](./packages/core) | Sole authoritative implementation of OKF schemas (`domain-index/v1`, `scene-index/v1`, `infrastructure-index/v1`, `livex-graph/v1`), progressive discovery scoring, cycle-safe dependency traversal, bare and working-tree Git anchor verification, `analyzeDiffImpact`, and `evaluateGovernanceGate`. |
-| [`open-livex-wiki`](./packages/cli) | `olw` CLI providing authoring scaffolds (`init --bare`, `domain new`, `scene new`, `schema`), cross-repo linking (`olw link`), human-readable reports, and deterministic `--json` outputs. |
-| [`@open-livex-wiki/mcp`](./packages/mcp) | Model Context Protocol server exposing 8 read-only tools (including single-envelope batch `read_scenes` and zero-hit recovery hints) with embedded progressive consumption prompts. |
+| [`@open-livex-wiki/core`](./packages/core) | Sole authoritative implementation of OKF schemas (`domain-index/v1`, `scene-index/v1`, `infrastructure-index/v1`, `livex-graph/v1`), parallel sub-second `loadWiki`, designator-normalized & Corpus-IDF discovery with Multi-Query RRF, Tier-0 `evaluateRouteCoverage`, cycle-safe dependency traversal, Git & content-addressed `sources` (`sha256`) validation, `analyzeDiffImpact`, and `evaluateGovernanceGate`. |
+| [`open-livex-wiki`](./packages/cli) | `olw` CLI providing authoring scaffolds (`init --bare`, `domain new`, `scene new`, `ingest-docs`, `schema`), Tier-0 routing (`olw coverage`), cross-repo linking (`olw link`), human-readable reports, and deterministic `--json` outputs. |
+| [`@open-livex-wiki/mcp`](./packages/mcp) | Model Context Protocol server exposing 9 read-only tools (including `evaluate_route_coverage`, `detailName` reads, batch `read_scenes`, and a stat-fingerprinted wiki cache) with embedded progressive consumption prompts. |
 | [`@open-livex-wiki/graph-ui`](./packages/graph-ui) | Interactive light-theme knowledge graph SPA supporting **Organic** and **Dependency Hierarchy** layouts, `⌘K`/`Ctrl+K` search, health and staleness filters, and a Markdown detail drawer. |
-| [`@open-livex-wiki/eval`](./packages/eval) | Offline and CI evaluation suite computing 4-dimension (`domain`, `scene`, `repo`, `chain`) Precision/Recall/F1, **Normalized F1** across `fully_covered` vs. `partially_uncovered` task groups, and consumption telemetry metrics. |
+| [`@open-livex-wiki/eval`](./packages/eval) | Offline and CI evaluation suite computing 4-dimension (`domain`, `scene`, `repo`, `chain`) Precision/Recall/F1, **Normalized F1** across `fully_covered` vs. `partially_uncovered` task groups, strict `allExpectedScenesHitRate`, `escalationCalibration`, and consumption telemetry metrics. |
 
 ---
 
@@ -242,14 +251,16 @@ Every read and validation command supports `--json` for deterministic agent and 
 | `olw link [targetProjectDir]` | Wire a business code or QA repo to consume `<wikiDir>` (`.agents/skills/wiki-consume`, `.codex/config.toml`, `.mcp.json`, bounded `AGENTS.md`) | `--wiki <wikiDir>`, `--repos-dir <dir>`, `--local`, `--cli-path <binJsPath>`, `--json` |
 | `olw repos list` | List all unique source repositories declared across `wiki.config.yaml` and scenes | `--wiki <dir>`, `--json` |
 | `olw repos sync` | Clone or fetch declared source repositories into `--repos-dir` for CI diff-impact & anchor checks | `--repos-dir <dir>` (`".repos"` or `OLW_REPOS_DIR`), `--wiki <dir>`, `--json` |
-| `olw discover` | Level-1 domain discovery and Level-2 scene discovery / keyword routing | `--domain <id>`, `--query <q>`, `--kind <scene\|infrastructure\|all>`, `--wiki <dir>`, `--json` |
+| `olw discover` | Level-1 domain discovery and Level-2 scene discovery with designator normalization, Corpus IDF, Multi-Query RRF, and sub-scene pinpointing (`matchedChains`, `matchedDetails`, `matchedAnchors`) | `--domain <id>`, `--query <q>`, `--queries <q...>`, `--limit <n>`, `--kind <scene\|infrastructure\|all>`, `--wiki <dir>`, `--json` |
+| `olw coverage <query>` | Tier-0 deterministic route coverage gate returning `fast_path` vs. `escalate_to_agent`, target/modality checks, and deterministic `evidenceHandles` | `--queries <q...>`, `--targets <t...>`, `--modality <figure\|table\|section\|code...>`, `--top-k <n>`, `--min-confidence <n>`, `--domain <id>`, `--wiki <dir>`, `--json` |
+| `olw ingest-docs <inputPath>` | Ingest Markdown/text documents or structured manifest JSON into content-addressed `sources` (`sha256`) scenes with TOC/figure `anchors` | `--domain <id>`, `--source <sourceId>`, `--maintainers <csv>`, `--wiki <dir>`, `--json` |
 | `olw relations <sceneId>` | Traverse upstream `dependsOn` and/or reverse `dependents` with cycle guard | `--direction <both\|deps\|dependents>` (default `"both"`), `--depth <n>` (default `"1"`), `--wiki <dir>`, `--json` |
-| `olw validate` | Validate frontmatter schemas, folder IDs, required sections, graph, and anchors | `--strict`, `--check-anchors`, `--repos-dir <dir>` (or `OLW_REPOS_DIR`), `--wiki <dir>`, `--json` |
+| `olw validate` | Validate frontmatter schemas, folder IDs, required sections, graph, Git anchors, and content-addressed `sources` (`sha256`) | `--strict`, `--check-anchors`, `--repos-dir <dir>` (or `OLW_REPOS_DIR`), `--wiki <dir>`, `--json` |
 | `olw gate` | Evaluate tiered Git governance gate (`auto_merge` \| `maintainer_review` \| `blocked`) | `--base <ref>` (`"HEAD~1"`), `--head <ref>` (`"HEAD"`), `--strict`, `--check-anchors`, `--repos-dir <dir>` (or `OLW_REPOS_DIR`), `--wiki <dir>`, `--json` |
-| `olw diff-impact` | Compare pinned `commitId` against live repo `HEAD` and propagate 1-hop dependents | `--repos-dir <dir>` (or `OLW_REPOS_DIR`), `--target-ref <ref>` (`"HEAD"`), `--no-dependents`, `--wiki <dir>`, `--json` |
+| `olw diff-impact` | Compare pinned Git `commitId` & document `sources[].sha256` against live sources and propagate 1-hop dependents | `--repos-dir <dir>` (or `OLW_REPOS_DIR`), `--target-ref <ref>` (`"HEAD"`), `--no-dependents`, `--wiki <dir>`, `--json` |
 | `olw graph build` | Export static Graph UI SPA bundle and `graph.json` (`livex-graph/v1`) | `--out <dir>` (`<wiki>/dist-graph`), `--repos-dir <dir>` (or `OLW_REPOS_DIR`), `--no-markdown`, `--wiki <dir>`, `--json` |
 | `olw graph serve` | Serve interactive Graph UI with live `/graph.json` (and lazy Markdown fetch with `--no-markdown`) | `--port <port>` (`"4173"`), `--host <host>` (`"127.0.0.1"`), `--allow-remote`, `--token <token>`, `--repos-dir <dir>` (or `OLW_REPOS_DIR`), `--no-markdown`, `--wiki <dir>` |
-| `olw eval route` | Compute 4D routing Precision/Recall/F1 and covered/uncovered Normalized F1 | `--dataset <file>`, `--predictions <file>`, `--wiki <dir>`, `--json` |
+| `olw eval route` | Compute 4D routing Precision/Recall/F1, covered/uncovered Normalized F1, `allExpectedScenesHitRate`, and `escalationCalibration` | `--dataset <file>`, `--predictions <file>`, `--wiki <dir>`, `--json` |
 | `olw eval logs` | Summarize consumption telemetry logs (relevance, adoption, mismatch breakdown) | `--file <file>`, `--json` |
 | `olw mcp` | Launch the read-only LiveX Wiki MCP server over `stdio` | `--wiki <dir>` (or `OLW_WIKI_DIR` / `OLW_REPOS_DIR` env vars) |
 
@@ -257,8 +268,14 @@ Every read and validation command supports `--json` for deterministic agent and 
 <summary><strong>Show common CLI examples</strong></summary>
 
 ```bash
-# JSON discovery for programmatic or Coding Agent consumption
-olw discover --wiki ./my-team-wiki --domain core-business --json
+# JSON discovery with Multi-Query RRF for programmatic or Coding Agent consumption
+olw discover --wiki ./my-team-wiki --queries "QRA 2025 figure" "daily check-in" --limit 5 --json
+
+# Tier-0 deterministic route coverage gate (fast_path vs. escalate_to_agent)
+olw coverage "QRA 2025 retention figure" --wiki examples/demo-wiki --modality figure --json
+
+# Ingest local Markdown/text corpus or manifest JSON into SHA-256 pinned scenes
+olw ingest-docs ./reports --wiki ./my-team-wiki --domain audit-reports --source quarterly-reports --json
 
 # Inspect and sync declared source repositories for CI diff-impact & anchor checks
 olw repos list --wiki ./my-team-wiki --json
@@ -287,16 +304,17 @@ olw eval logs --file examples/demo-wiki/eval/consumption-logs.json
 
 > **Fastest Setup for Business Code / QA Repos**: Run `olw link /path/to/your-app-repo --wiki /absolute/path/to/your-wiki [--repos-dir /path/to/repos]` to automatically configure `.codex/config.toml`, `.mcp.json`, `.agents/skills/wiki-consume/SKILL.md`, and an idempotent `<!-- open-livex-wiki:start -->` section inside your project's `AGENTS.md` without overwriting existing instructions.
 
-`olw mcp --wiki <path>` (or `packages/mcp/dist/stdio.js`) exposes **8 read-only, token-efficient tools** annotated with `readOnlyHint: true` and embedded 5-step Progressive Consumption prompts:
+`olw mcp --wiki <path>` (or `packages/mcp/dist/stdio.js`) exposes **9 read-only, token-efficient tools** backed by a fast stat-fingerprinted wiki cache, annotated with `readOnlyHint: true` and embedded 5-step Progressive Consumption prompts:
 
-1. `discover_domains` — Compact one-line-per-domain catalog with aliases, scene counts, relevance scores, match snippets, and automatic full-catalog fallback on zero-hit queries.
-2. `discover_scenes` — Filter scenes and shared infrastructure by `domainId`, concise 1–3 keyword `query`, or `kind`, with zero-hit domain recovery hints and catalog-overview early-stop guidance.
-3. `read_domain` — Read full domain `index.md` identity, boundaries, and member scene list.
-4. `read_scene` — Read scene or infrastructure `index.md` with token-budgeted progressive disclosure: `detailLevel` (`"frontmatter" | "chains" | "full"`), optional `chainId` to isolate a single interface chain, resolved local repository checkout paths (`localPath`), explicit `Sibling Detail Docs` status, `maxChars` truncation cap, and prominent warnings when `Pending Confirmations` exist.
-5. `read_scenes` — Batch-read 1 to 10 scenes/infrastructure entries inside a **single** `<untrusted_wiki_content>` envelope to eliminate repeated per-call framing overhead when comparing candidate scenes or expanding direct dependencies.
-6. `get_relations` — Cycle-safe dependency and dependent lookup with `direction`, bounded `depth` (`1..5`), and `visited` set tracking.
-7. `validate_wiki` — Run structural, schema, section, graph, and optional live code anchor checks (honoring `OLW_REPOS_DIR`).
-8. `analyze_diff_impact` — Detect stale scenes, broken anchors, remote-tracking drift, and 1-hop reverse dependents against local source checkouts (honoring `OLW_REPOS_DIR`).
+1. `discover_domains` — Compact one-line-per-domain catalog with aliases, scene counts, relevance scores, optional multi-query RRF (`queries`) & `limit`, match snippets, and automatic full-catalog fallback on zero-hit queries.
+2. `discover_scenes` — High-recall scene and infrastructure discovery supporting `domainId`, `query`, multi-query RRF `queries`, `limit`, `kind`, alphanumeric designator normalization (`FFG-62` ↔ `FFG 62`), Corpus IDF weighting, and sub-scene pinpointing (`matchedChains`, `matchedDetails`, `matchedAnchors`).
+3. `evaluate_route_coverage` — Tier-0 deterministic coverage gate returning `fast_path` vs. `escalate_to_agent` after checking target completeness, required modalities (`figure`, `table`, `section`, `code`), `minConfidence`, and active `Pending Confirmations`, with short citation `evidenceHandles` (`[FIG-1]`, `[SEC-1]`) and `scopeNote` qualifiers.
+4. `read_domain` — Read full domain `index.md` identity, boundaries, and member scene list.
+5. `read_scene` — Read scene or infrastructure `index.md` (or a specific sibling detail file via `detailName`) with token-budgeted progressive disclosure: `detailLevel` (`"frontmatter" | "chains" | "full"`), optional `chainId`, resolved local repository & corpus `Sources` (`localPath`), multimodal `Anchors` (`[handle]`, `pageRange`, `assetId`, `scopeNote`), `maxChars` cap, and prominent `Pending Confirmations` warnings.
+6. `read_scenes` — Batch-read 1 to 10 scenes/infrastructure entries inside a **single** `<untrusted_wiki_content>` envelope to eliminate repeated per-call framing overhead when comparing candidate scenes or expanding direct dependencies.
+7. `get_relations` — Cycle-safe dependency and dependent lookup with `direction`, bounded `depth` (`1..5`), and `visited` set tracking.
+8. `validate_wiki` — Run structural, schema, section, graph, Git anchor, and content-addressed `sources` (`sha256`) checks (honoring `OLW_REPOS_DIR`).
+9. `analyze_diff_impact` — Detect stale scenes (from Git commit drift or corpus `sha256` drift), broken anchors, remote-tracking drift, and 1-hop reverse dependents against local source checkouts (honoring `OLW_REPOS_DIR`).
 
 ### Claude Code (`.mcp.json` or CLI)
 
@@ -405,7 +423,7 @@ Every wiki initialized via `olw init` ships with four concise, agent-agnostic sk
 | Schema | Path Pattern | Purpose & Contract Highlights |
 | --- | --- | --- |
 | `domain-index/v1` | `domains/<domainId>/index.md` | Declares `domainId` (must match folder name), `title`, business jargon `aliases`, `summary`, `maintainers`, and the required **`Domain Identity & Boundaries`** section. |
-| `scene-index/v1` | `domains/<domainId>/<sceneId>/index.md` | Core business unit. Declares `confidence` in `[0, 1]` (enforced `=== min(confidenceBreakdown)` when breakdown is present), `dependsOn` (`<domainId>/<sceneId>`), commit-pinned `repositories` (`7..40` hex SHA), optional code `anchors`, and **4 mandatory Markdown sections**:<br/>`1. Business Background`<br/>`2. Change History`<br/>`3. Chain Details` (L1 → L2 → L3 → L4)<br/>`4. Pending Confirmations` (`None` when clean) |
+| `scene-index/v1` | `domains/<domainId>/<sceneId>/index.md` | Core business or knowledge unit. Declares `confidence` in `[0, 1]` (enforced `=== min(confidenceBreakdown)` when breakdown is present), `dependsOn` (`<domainId>/<sceneId>`), commit-pinned Git `repositories` (`7..40` hex SHA, may be `[]` for pure corpus scenes), optional content-addressed `sources` (`source`, `path`, 64-char `sha256`, `pageCount`), optional code or multimodal `anchors` (`interface`/`class`/`function`/`config`/`table`/`document`/`section`/`figure`/`dataset`, `pageRange`, `sectionTitle`, `assetId`, short `handle` like `FIG-1`, `scopeNote`), and **4 mandatory Markdown sections**:<br/>`1. Business Background`<br/>`2. Change History`<br/>`3. Chain Details` (L1 → L2 → L3 → L4)<br/>`4. Pending Confirmations` (`None` when clean) |
 | `infrastructure-index/v1` | `domains/business-infrastructure/<sceneId>/index.md` | Cross-domain SDKs, configuration centers, and experiment frameworks, plus optional sibling detail docs (such as `initBiz.md` and `getData.md`). Protected from auto-merge. |
 
 > **Notes**: Canonical Chinese section heading equivalents are also supported by the parser alongside the English headings listed above. Export standard JSON Schemas programmatically via `exportJsonSchemas()` from `@open-livex-wiki/core`.
@@ -439,6 +457,10 @@ To separate **knowledge coverage gaps** from **agent routing accuracy**, `@open-
 | `chain` | 80.0% (1.00) | 100.0% | **1.25** | 40.0% | **0.50** |
 
 Predictions may also include optional **Agent Execution Trajectory** telemetry (`toolCalls`, `latencyMs`, `tokensUsed`, `verifiedLiveSources`, `adoptedPendingItems`), which `olw eval route` aggregates into `trajectorySummary` to flag unverified live sources and prohibited adoption of `4. Pending Confirmations`.
+
+In v0.2.0, `olw eval route` also reports:
+- **`allExpectedScenesHitRate`** (`allExpectedScenesHitCount` / `taskCount`) on `all`, `fully_covered`, and `partially_uncovered` slices — measuring strict multi-entity completeness where **every** expected scene must be retrieved.
+- **`escalationCalibration`** (when dataset items include `expectedDecision` and predictions include `decision` in `"fast_path" | "escalate_to_agent"`) — tracking `evaluatedItems`, `matchedDecisionCount`, `accuracy`, `falseFastPathCount`, and `unnecessaryEscalationCount` to validate Tier-0 routing thresholds.
 
 ---
 
