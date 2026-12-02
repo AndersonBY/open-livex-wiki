@@ -2,6 +2,7 @@ import process from "node:process";
 import { getGraphUiDistDir } from "@open-livex-wiki/graph-ui";
 import { Command, CommanderError } from "commander";
 import pc from "picocolors";
+import { runCoverageCommand } from "./commands/coverage.js";
 import { runDiffImpactCommand } from "./commands/diff-impact.js";
 import { runDiscoverCommand } from "./commands/discover.js";
 import { runEvalLogsCommand, runEvalRouteCommand } from "./commands/eval.js";
@@ -17,6 +18,12 @@ import {
   type StartGraphServerOptions,
   startGraphServer,
 } from "./commands/graph.js";
+import {
+  type IngestDocsResult,
+  ingestDocs,
+  parseIngestManifest,
+  runIngestDocsCommand,
+} from "./commands/ingest-docs.js";
 import {
   type BuildBuiltinStarterOptions,
   buildBuiltinStarterFiles,
@@ -84,6 +91,8 @@ const KNOWN_TOP_LEVEL_ARGS = new Set([
   "link",
   "repos",
   "discover",
+  "coverage",
+  "ingest-docs",
   "relations",
   "validate",
   "gate",
@@ -296,6 +305,11 @@ export function createProgram(ctx?: CliContext): Command {
     .description("Progressive discovery of wiki domains (Level-1) and scenes (Level-2)")
     .option("--domain <id>", "Filter scenes by kebab-case domain ID")
     .option("--query <q>", "Filter by keyword, alias, repo, or chain name")
+    .option(
+      "--queries <queries...>",
+      "Multi-entity sub-queries fused via Reciprocal Rank Fusion (e.g. --queries FFG-62 SSBN-826)",
+    )
+    .option("--limit <number>", "Maximum number of results (1-100)")
     .option("--kind <kind>", "Filter scene kind: scene, infrastructure, or all")
     .option(
       "--wiki <dir>",
@@ -304,6 +318,50 @@ export function createProgram(ctx?: CliContext): Command {
     .option("--json", "Output machine-readable JSON", false)
     .action(async (opts) => {
       await runDiscoverCommand(opts, context);
+    });
+
+  program
+    .command("coverage")
+    .description(
+      "Tier-0 route coverage gate: decide fast_path vs escalate_to_agent for a query (targets, modalities, confidence)",
+    )
+    .argument("<query>", "User question or short keyword query")
+    .option(
+      "-w, --wiki <dir>",
+      "Path to wiki repository root (defaults to OLW_WIKI_DIR, linked .mcp.json, or cwd)",
+    )
+    .option("-d, --domain <domainId>", "Restrict candidate scenes to a domain")
+    .option("--queries <queries...>", "Per-entity sub-queries for multi-query RRF discovery")
+    .option("-t, --targets <targets...>", "Explicit target entities that must be covered")
+    .option(
+      "-m, --modality <modalities...>",
+      "Required evidence modalities: figure, table, section, code",
+    )
+    .option("--top-k <number>", "Number of candidate scenes to inspect (1-50)")
+    .option("--min-confidence <number>", "Minimum trusted scene confidence in [0, 1] (default 0.7)")
+    .option("--json", "Output machine-readable JSON", false)
+    .action(async (query: string, opts) => {
+      await runCoverageCommand(query, opts, context);
+    });
+
+  program
+    .command("ingest-docs")
+    .description(
+      "Ingest a document corpus (JSON bookmark-outline manifest or directory of .md/.txt files) into sha256-pinned scene-index/v1 scenes with section/figure anchors",
+    )
+    .argument("<inputPath>", "Manifest file (*.json) or directory of .md/.txt documents")
+    .option("-w, --wiki <dir>", "Path to wiki repository root", process.cwd())
+    .requiredOption("-d, --domain <domainId>", "Target kebab-case business domain ID")
+    .option(
+      "--source <sourceId>",
+      "Corpus source ID for wiki.config.yaml (default: <domainId>-corpus)",
+    )
+    .option("--maintainers <list>", "Comma-separated maintainer handles", "@wiki-maintainers")
+    .option("--confidence <n>", "Scene confidence in [0, 1] (default 0.85 -> maintainer_review)")
+    .option("--force", "Overwrite existing scenes / update a conflicting source localPath", false)
+    .option("--json", "Output machine-readable JSON", false)
+    .action(async (inputPath: string, opts) => {
+      await runIngestDocsCommand(inputPath, opts, context);
     });
 
   program
@@ -506,9 +564,11 @@ export {
   getGraphUiDistDir,
   getStarterBundleCandidates,
   GRAPH_SESSION_COOKIE_NAME,
+  ingestDocs,
   isLoopbackHost,
   listDeclaredWikiRepositories,
   loadStarterBundleFiles,
+  parseIngestManifest,
   parseTomlKeySegments,
   sanitizeRemoteUrl,
   serializeWikiConfigYaml,
@@ -526,6 +586,7 @@ export {
   type DomainNewResult,
   type GraphBuildResult,
   type GraphServerHandle,
+  type IngestDocsResult,
   type InitCommandResult,
   type LinkCommandResult,
   type ReposListResult,

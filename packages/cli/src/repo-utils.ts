@@ -370,6 +370,15 @@ export function serializeWikiConfigYaml(config: WikiConfig): string {
           })),
         }
       : {}),
+    ...(config.sources !== undefined
+      ? {
+          sources: config.sources.map((entry) => ({
+            source: entry.source,
+            ...(entry.localPath ? { localPath: toPosixPath(entry.localPath) } : {}),
+            ...(entry.description !== undefined ? { description: entry.description } : {}),
+          })),
+        }
+      : {}),
     governance: {
       autoMergeMinConfidence: gov.autoMergeMinConfidence,
       requireZeroPendingForAutoMerge: gov.requireZeroPendingForAutoMerge,
