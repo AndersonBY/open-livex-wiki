@@ -14,6 +14,10 @@ repositories:
   - repo: demo-team/live-interaction-service
     gitUrl: https://example.com/demo-team/live-interaction-service.git
     branch: main
+sources:
+  - source: retention-reports
+    localPath: corpus
+    description: Synthetic quarterly retention and point-subsidy audit corpus (QRA series).
 governance:
   autoMergeMinConfidence: 0.9
   requireZeroPendingForAutoMerge: true

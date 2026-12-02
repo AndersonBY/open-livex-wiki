@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "demo-livex-wiki-routing-benchmark-v1",
-  "description": "8-task synthetic requirement routing benchmark (5 fully covered, 3 partially uncovered) demonstrating 4D F1 and Normalized F1 coverage split.",
+  "description": "8-task synthetic requirement routing benchmark (5 fully covered, 3 partially uncovered) demonstrating 4D F1, Normalized F1 coverage split, all-scenes hit rate, and escalation calibration.",
   "items": [
     {
       "id": "REQ-001",
@@ -16,7 +16,8 @@
         ],
         "repos": ["demo-team/demo-app-server", "demo-team/demo-common-libs"],
         "chains": ["mtop.example.checkin.do"]
-      }
+      },
+      "expectedDecision": "fast_path"
     },
     {
       "id": "REQ-002",
@@ -31,7 +32,8 @@
         ],
         "repos": ["demo-team/demo-app-server", "demo-team/demo-common-libs"],
         "chains": ["mtop.example.checkin.init"]
-      }
+      },
+      "expectedDecision": "fast_path"
     },
     {
       "id": "REQ-003",
@@ -46,7 +48,8 @@
         ],
         "repos": ["demo-team/demo-app-server", "demo-team/demo-common-libs"],
         "chains": ["mtop.example.mall.exchange"]
-      }
+      },
+      "expectedDecision": "fast_path"
     },
     {
       "id": "REQ-004",
@@ -57,7 +60,8 @@
         "scenes": ["live-interaction/red-packet-rain", "business-infrastructure/demo-config-sdk"],
         "repos": ["demo-team/live-interaction-service", "demo-team/demo-common-libs"],
         "chains": ["mtop.example.live.redpacket.trigger"]
-      }
+      },
+      "expectedDecision": "fast_path"
     },
     {
       "id": "REQ-005",
@@ -76,7 +80,8 @@
           "demo-team/demo-common-libs"
         ],
         "chains": ["mtop.example.live.redpacket.claim"]
-      }
+      },
+      "expectedDecision": "fast_path"
     },
     {
       "id": "REQ-006",
@@ -87,7 +92,8 @@
         "scenes": ["live-interaction/lucky-draw-wheel", "business-infrastructure/demo-config-sdk"],
         "repos": ["demo-team/live-interaction-service", "demo-team/demo-common-libs"],
         "chains": ["mtop.example.live.wheel.spin"]
-      }
+      },
+      "expectedDecision": "escalate_to_agent"
     },
     {
       "id": "REQ-007",
@@ -98,7 +104,8 @@
         "scenes": ["demo-growth/invite-friends-task", "demo-growth/daily-check-in"],
         "repos": ["demo-team/demo-app-server"],
         "chains": ["mtop.example.growth.invite.bind", "mtop.example.checkin.do"]
-      }
+      },
+      "expectedDecision": "escalate_to_agent"
     },
     {
       "id": "REQ-008",
@@ -109,7 +116,8 @@
         "scenes": ["live-commerce/flash-coupon-drop", "business-infrastructure/experiment-ab-sdk"],
         "repos": ["demo-team/live-commerce-service", "demo-team/demo-common-libs"],
         "chains": ["mtop.example.commerce.coupon.grab"]
-      }
+      },
+      "expectedDecision": "escalate_to_agent"
     }
   ]
 }

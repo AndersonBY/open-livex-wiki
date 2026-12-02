@@ -14,6 +14,7 @@
         "repos": ["demo-team/demo-app-server", "demo-team/demo-common-libs"],
         "chains": ["mtop.example.checkin.do"]
       },
+      "decision": "fast_path",
       "visitedScenes": [
         "demo-growth/daily-check-in",
         "business-infrastructure/demo-config-sdk",
@@ -34,6 +35,7 @@
         "repos": ["demo-team/demo-app-server", "demo-team/demo-common-libs"],
         "chains": ["mtop.example.checkin.init"]
       },
+      "decision": "fast_path",
       "visitedScenes": [
         "demo-growth/daily-check-in",
         "business-infrastructure/demo-config-sdk",
@@ -54,6 +56,7 @@
         "repos": ["demo-team/demo-app-server", "demo-team/demo-common-libs"],
         "chains": ["mtop.example.mall.exchange"]
       },
+      "decision": "fast_path",
       "visitedScenes": [
         "demo-growth/points-mall-exchange",
         "demo-growth/daily-check-in",
@@ -70,6 +73,7 @@
         "repos": ["demo-team/live-interaction-service", "demo-team/demo-common-libs"],
         "chains": ["mtop.example.live.redpacket.trigger"]
       },
+      "decision": "fast_path",
       "visitedScenes": [
         "live-interaction/red-packet-rain",
         "business-infrastructure/demo-config-sdk"
@@ -93,6 +97,7 @@
         ],
         "chains": ["mtop.example.live.redpacket.claim"]
       },
+      "decision": "fast_path",
       "visitedScenes": [
         "live-interaction/red-packet-rain",
         "demo-growth/daily-check-in",
@@ -109,6 +114,7 @@
         "repos": ["demo-team/live-interaction-service", "demo-team/demo-common-libs"],
         "chains": []
       },
+      "decision": "escalate_to_agent",
       "visitedScenes": ["live-interaction/red-packet-rain"],
       "toolCalls": 4,
       "latencyMs": 2100
@@ -121,6 +127,7 @@
         "repos": ["demo-team/demo-app-server"],
         "chains": ["mtop.example.checkin.do"]
       },
+      "decision": "escalate_to_agent",
       "visitedScenes": ["demo-growth/daily-check-in"],
       "toolCalls": 3,
       "latencyMs": 1480
@@ -133,6 +140,7 @@
         "repos": ["demo-team/demo-common-libs"],
         "chains": []
       },
+      "decision": "escalate_to_agent",
       "visitedScenes": ["live-interaction/red-packet-rain"],
       "toolCalls": 5,
       "latencyMs": 2430
