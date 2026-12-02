@@ -12,6 +12,10 @@ import type {
 import { toPosixPath } from "./utils.js";
 
 const QUERY_PUNCT_SPLIT_REGEX = /[\s,;，；、。？?！!|/\\()（）[\]【】<>:："'`]+/;
+const NUMBERED_LABEL =
+  /\b(?:figures?|fig|tables?|tab|tbl|section|sec|chapter|chap|appendix|part|exhibit|chart)[ \t]+(?:\d{1,4}[a-z]?|[ivxlcdm]{1,5}|[a-d])\b/i;
+const LABEL_SEGMENTS = new RegExp(`(${NUMBERED_LABEL.source})`, "gi");
+const WHOLE_LABEL = new RegExp(`^${NUMBERED_LABEL.source}$`, "i");
 const CJK_CHAR_REGEX = /[\u3400-\u9fff\uf900-\ufaff]/;
 const CJK_RUN_OR_OTHER_REGEX = /[\u3400-\u9fff\uf900-\ufaff]+|[^\u3400-\u9fff\uf900-\ufaff]+/g;
 
@@ -115,6 +119,7 @@ const NON_DESIGNATOR_PREFIX_WORDS = new Set([
   "column",
   "columns",
   "chart",
+  "exhibit",
   "charts",
   "graph",
   "diagram",
@@ -250,6 +255,15 @@ const SPACE_STOP_PREFIXES = new Set([
   "vs",
 ]);
 
+export function sourceYearMentions(text: string): RegExpMatchArray[] {
+  return Array.from(text.matchAll(/\b([a-z]+)[ \t]+(?:19[7-9]\d|20[0-4]\d)\b/gi)).filter(
+    (match) => {
+      const prefix = match[1]!.toLowerCase();
+      return !NON_DESIGNATOR_PREFIX_WORDS.has(prefix) && !SPACE_STOP_PREFIXES.has(prefix);
+    },
+  );
+}
+
 export interface DesignatorMention {
   raw: string;
   canonical: string;
@@ -291,7 +305,7 @@ export function normalizeDesignatorToken(text: string): string | undefined {
     .trim()
     .replace(/^[([{"'`]+|[)\]}"'`,.;:!?]+$/g, "")
     .trim();
-  if (!cleaned) {
+  if (!cleaned || /^[a-z]+\s+(?:19[7-9]\d|20[0-4]\d)$/i.test(cleaned)) {
     return undefined;
   }
 
@@ -369,15 +383,39 @@ function buildDesignatorVariants(rawText: string, primaryCanonical: string): str
   return variants;
 }
 
+function asciiLetter(code: number): boolean {
+  return (code | 32) >= 97 && (code | 32) <= 122;
+}
+
+function asciiAlnum(code: number): boolean {
+  return asciiLetter(code) || (code >= 48 && code <= 57);
+}
+
+function tokenStart(text: string, end: number): number {
+  let start = end;
+  while (start > 0) {
+    const prior = text.charCodeAt(start - 1);
+    if (asciiAlnum(prior)) start--;
+    else if (
+      start < text.length &&
+      asciiAlnum(text.charCodeAt(start)) &&
+      (prior === 45 || prior === 46 || prior === 47) &&
+      asciiAlnum(text.charCodeAt(start - 2))
+    )
+      start -= 2;
+    else break;
+  }
+  return start;
+}
+
 /**
  * Scans arbitrary text and returns structured designator mentions (preserving original span + canonical variants).
  */
 export function extractDesignatorMentions(text: string): DesignatorMention[] {
-  if (typeof text !== "string" || !text || !/[0-9]/.test(text) || !/[A-Za-z]/.test(text)) {
-    return [];
-  }
+  return scanDesignators(text, normalizeDesignatorToken);
+}
 
-  // Mask URLs and SCP remotes with spaces only when `://` or `@` is actually present
+function maskRemotes(text: string): string {
   let masked = text;
   if (masked.includes("://")) {
     masked = masked.replace(/(?:git\+)?(?:https?|ssh|git):\/\/[^\s)>\]"']+/gi, " ");
@@ -386,59 +424,42 @@ export function extractDesignatorMentions(text: string): DesignatorMention[] {
     masked = masked.replace(/[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+:[^\s)>\]"']+/g, " ");
   }
 
-  const spans: Array<{ text: string; start: number; end: number }> = [];
-  for (const m of masked.matchAll(/[A-Za-z0-9]+(?:[-/.][A-Za-z0-9]+)*/g)) {
-    const tokenText = m[0];
-    const start = m.index ?? 0;
-    if (tokenText) {
-      spans.push({ text: tokenText, start, end: start + tokenText.length });
-    }
-  }
+  return masked;
+}
 
+function scanDesignators(
+  text: string,
+  normalize: typeof normalizeDesignatorToken,
+  signature?: string,
+): DesignatorMention[] {
+  if (typeof text !== "string" || !text || !/[0-9]/.test(text) || !/[A-Za-z]/.test(text)) return [];
+  const masked = maskRemotes(text);
   const mentions: DesignatorMention[] = [];
   const seenPrimary = new Set<string>();
-
-  for (let i = 0; i < spans.length; i++) {
-    const cur = spans[i]!;
-    const next = spans[i + 1];
-
-    if (next && /^[A-Za-z]{1,8}(?:[-/][A-Za-z]{1,8})?$/.test(cur.text)) {
-      const between = masked.slice(cur.end, next.start);
-      const isSpaceOnly = /^[ \t]+$/.test(between);
-      const isSpacedContinuation =
-        /^[0-9][0-9A-Za-z]*(?:[-/.][0-9A-Za-z]+)*$/.test(next.text) ||
-        /^[A-Za-z]{1,2}[0-9]{3,}[A-Za-z]?$/.test(next.text);
-
-      if (isSpaceOnly && isSpacedContinuation) {
-        const combinedRaw = `${cur.text} ${next.text}`;
-        const combinedNorm = normalizeDesignatorToken(combinedRaw);
-        if (combinedNorm) {
-          if (!seenPrimary.has(combinedNorm)) {
-            seenPrimary.add(combinedNorm);
-            mentions.push({
-              raw: combinedRaw,
-              canonical: combinedNorm,
-              variants: buildDesignatorVariants(combinedRaw, combinedNorm),
-            });
-          }
-          i += 1;
-          continue;
-        }
+  const digits = /\d[a-z0-9]*(?:[-/.][a-z0-9]+)*/gi;
+  for (let match = digits.exec(masked); match; match = digits.exec(masked)) {
+    if (signature && (match[0][0] !== signature[0] || match[0].replace(/\D/g, "") !== signature))
+      continue;
+    const start = tokenStart(masked, match.index);
+    let raw = masked.slice(start, digits.lastIndex);
+    let canonical: string | undefined;
+    if (
+      (masked[start - 1] === " " || masked[start - 1] === "\t") &&
+      /^(?:\d|[a-z]{1,2}\d{3,}[a-z]?$)/i.test(raw)
+    ) {
+      let end = start;
+      while (masked[end - 1] === " " || masked[end - 1] === "\t") end--;
+      const previous = masked.slice(tokenStart(masked, end), end);
+      if (/^[a-z]{1,8}(?:[-/][a-z]{1,8})?$/i.test(previous)) {
+        const spaced = `${previous} ${raw}`;
+        canonical = normalize(spaced);
+        if (canonical) raw = spaced;
       }
     }
-
-    if (!/[0-9]/.test(cur.text)) {
-      continue;
-    }
-
-    const singleNorm = normalizeDesignatorToken(cur.text);
-    if (singleNorm && !seenPrimary.has(singleNorm)) {
-      seenPrimary.add(singleNorm);
-      mentions.push({
-        raw: cur.text,
-        canonical: singleNorm,
-        variants: buildDesignatorVariants(cur.text, singleNorm),
-      });
+    if (!canonical && asciiLetter(raw.charCodeAt(0))) canonical = normalize(raw);
+    if (canonical && !seenPrimary.has(canonical)) {
+      seenPrimary.add(canonical);
+      mentions.push({ raw, canonical, variants: buildDesignatorVariants(raw, canonical) });
     }
   }
 
@@ -600,11 +621,22 @@ export function tokenizeDiscoveryQuery(query: string): TokenizedDiscoveryQuery {
     return { normalizedPhrase: "", groups: [] };
   }
 
-  const rawSegments = trimmedOriginal.split(QUERY_PUNCT_SPLIT_REGEX).filter(Boolean);
+  const rawSegments = trimmedOriginal
+    .split(LABEL_SEGMENTS)
+    .flatMap((part, index) =>
+      index % 2 ? [part.trim().replace(/\s+/, " ")] : part.split(QUERY_PUNCT_SPLIT_REGEX),
+    )
+    .filter(Boolean);
   const seenPrimary = new Set<string>();
   const groups: TokenizedQueryGroup[] = [];
 
   function addToken(rawTok: string, rawCjkRun?: string): void {
+    if (rawTok.includes(" ")) {
+      const primary = rawTok.toLowerCase();
+      if (!seenPrimary.has(primary)) groups.push({ primary, threeGrams: [], twoGrams: [] });
+      seenPrimary.add(primary);
+      return;
+    }
     const cleanedOriginal = rawTok.trim().replace(/^[._#-]+|[._#-]+$/g, "");
     const t = cleanedOriginal.toLowerCase();
     if (!t || seenPrimary.has(t)) {
@@ -710,6 +742,7 @@ export function tokenizeDiscoveryQuery(query: string): TokenizedDiscoveryQuery {
 }
 
 function extractInlineCodeSpans(markdown: string): string[] {
+  if (!markdown.includes("`")) return [];
   const spans: string[] = [];
   const lines = markdown.split(/\r?\n/);
   let inFence = false;
@@ -887,6 +920,7 @@ interface IndexedDocument {
   rawSnippetSources: string[];
   // Canonical designator sets per tier
   designators: PrecomputedDesignatorTiers;
+  designatorsFor?: (key: string) => PrecomputedDesignatorTiers;
   // Sub-scene pinpointing structures (scenes only)
   chainEntries?: PrecomputedChainEntry[];
   detailEntries?: PrecomputedDetailEntry[];
@@ -909,11 +943,17 @@ interface PreparedDomainEntry {
 interface PrecomputedWikiIndex {
   domainCount: number;
   sceneCount: number;
-  scenes: PreparedSceneEntry[];
-  sceneById: ReadonlyMap<string, PreparedSceneEntry>;
+  scenes: SceneSearchRow[];
+  sceneById: ReadonlyMap<string, SceneSearchRow>;
   domains?: PreparedDomainEntry[];
-  termDfCache: Map<string, number>;
-  designatorDfCache: Map<string, number>;
+  cjkBigramPostings: Map<string, number[]>;
+  designatorPostings: Map<string, Map<number, number>>;
+  reversePostings: Map<string, number[]>;
+  collapsedPostings: Map<string, number[]>;
+  cjkCharacters: Map<string, number[]>;
+  termPostings: Map<string, number[]>;
+  reverseLengths: Map<string, Set<number>>;
+  fieldBounds: Map<string, Uint8Array>;
 }
 
 const WIKI_INDEX_CACHE = new WeakMap<LoadedWiki, PrecomputedWikiIndex>();
@@ -927,13 +967,15 @@ function toPathTerm(raw: string): PrecomputedPathTerm {
 function collectDesignatorsFromStrings(
   strings: readonly string[],
   rawMap?: Map<string, string>,
+  normalize = normalizeDesignatorToken,
+  signature?: string,
 ): Set<string> {
   const out = new Set<string>();
   for (const s of strings) {
-    if (!s) {
+    if (signature ? !s.includes(signature[0]!) : !/\d/.test(s)) {
       continue;
     }
-    for (const mention of extractDesignatorMentions(s)) {
+    for (const mention of scanDesignators(s, normalize, signature)) {
       for (const v of mention.variants) {
         out.add(v);
         if (rawMap && !rawMap.has(v)) {
@@ -1000,161 +1042,278 @@ function collectAnchorSearchStrings(anchor: Anchor): string[] {
   return raw;
 }
 
-function buildSceneIndexedDoc(scene: SceneDoc): PreparedSceneEntry {
-  const repoNames = scene.frontmatter.repositories.map((r) => r.repo);
-  const sourceRefs = scene.frontmatter.sources ?? [];
-  const sourceNames = sourceRefs.map((s) => s.source);
-  const sourceSearchRaw = sourceRefs.flatMap((s) => [s.source, ...(s.path ? [s.path] : [])]);
-  const chainNames = scene.chains.map((c) => c.title);
+const EMPTY_LIST: never[] = [];
+const EMPTY_DESIGNATORS = new Set<string>();
 
-  const rawByDesignator = new Map<string, string>();
+function chainTerms(chain: SceneDoc["chains"][number]): string[] {
+  return chain.entryPoint ? [chain.id, chain.title, chain.entryPoint] : [chain.id, chain.title];
+}
 
-  const chainEntries: PrecomputedChainEntry[] = scene.chains.map((c) => {
-    const terms = [c.id, c.title, ...(c.entryPoint ? [c.entryPoint] : [])];
-    return {
-      title: c.title,
-      termsLower: terms.map((t) => t.toLowerCase()),
-      bodyLower: c.markdown.toLowerCase(),
-      designators: collectDesignatorsFromStrings([...terms, c.markdown], rawByDesignator),
-    };
-  });
+class SceneSearchRow {
+  readonly identity: string;
+  readonly structured: string;
+  private joined?: string;
+  readonly body: string;
+  readonly id: string;
+  readonly shortId: string;
+  readonly title: string;
+  readonly aliases: string[];
+  readonly reverse: string[];
+  readonly chains: string[];
+  readonly paths: PrecomputedPathTerm[][];
+  readonly repoRaw: string[];
+  readonly sourceRaw: string[];
+  readonly rawSources: string[];
+  readonly details: string[];
+  readonly hasCode: boolean;
+  private prepared?: PreparedSceneEntry;
+  private rawSpans?: string[];
+  private spans?: PrecomputedCodeSpan[];
+  private chartEvidence?: boolean;
 
-  const detailEntries: PrecomputedDetailEntry[] = scene.details.map((d) => ({
-    name: d.name,
-    nameLower: d.name.toLowerCase(),
-    titleLower: d.title.toLowerCase(),
-    contentLower: d.content.toLowerCase(),
-    designators: collectDesignatorsFromStrings([d.name, d.title, d.content], rawByDesignator),
-  }));
-
-  const anchorEntries: PrecomputedAnchorEntry[] = (scene.frontmatter.anchors ?? []).map((a) => {
-    const rawStrings = collectAnchorSearchStrings(a);
-    return {
-      anchor: a,
-      summary: toMatchedAnchorSummary(a),
-      terms: rawStrings.map(toPathTerm),
-      designators: collectDesignatorsFromStrings(rawStrings, rawByDesignator),
-    };
-  });
-
-  const chainTermsRaw = scene.chains.flatMap((c) => [
-    c.id,
-    c.title,
-    ...(c.entryPoint ? [c.entryPoint] : []),
-  ]);
-  const anchorTerms = anchorEntries.flatMap((ae) => ae.terms);
-  const repoTermsRaw = [
-    ...repoNames,
-    ...(scene.frontmatter.anchors ?? []).flatMap((a) => (a.repo ? [a.repo] : [])),
-  ];
-  const sourceTermsAllRaw = [
-    ...sourceSearchRaw,
-    ...(scene.frontmatter.anchors ?? []).flatMap((a) => (a.source ? [a.source] : [])),
-  ];
-
-  const repoTerms = Array.from(new Set(repoTermsRaw)).map(toPathTerm);
-  const sourceTerms = Array.from(new Set(sourceTermsAllRaw)).map(toPathTerm);
-
-  const detailTitlesRaw = scene.details.flatMap((d) => [d.name, d.title]);
-  const rawCodeSpans = [
-    ...extractInlineCodeSpans(scene.content),
-    ...scene.details.flatMap((d) => extractInlineCodeSpans(d.content)),
-  ];
-  const codeSpans: PrecomputedCodeSpan[] = rawCodeSpans.map((span) => {
-    const lower = toPosixPath(span).toLowerCase();
-    return {
-      lower,
-      parts: lower.split(/[/:.#\s]/).filter(Boolean),
-    };
-  });
-
-  const idLower = scene.id.toLowerCase();
-  const shortIdLower = scene.sceneId.toLowerCase();
-  const titleLower = scene.frontmatter.title.toLowerCase();
-  const aliasesLower = scene.frontmatter.aliases.map((a) => a.toLowerCase());
-  const chainTermsLower = chainTermsRaw.map((c) => c.toLowerCase());
-  const summaryLower = scene.frontmatter.summary.toLowerCase();
-  const headingsLower = scene.headings.map((h) => h.toLowerCase());
-  const detailTitlesLower = detailTitlesRaw.map((t) => t.toLowerCase());
-  const bodyLower = scene.content.toLowerCase();
-  const detailBodySourcesLower = detailEntries.map((d) => d.contentLower);
-
-  const tier34GateLower = [
-    summaryLower,
-    ...headingsLower,
-    ...detailTitlesLower,
-    ...codeSpans.map((c) => c.lower),
-    bodyLower,
-    ...detailBodySourcesLower,
-  ].join("\n");
-
-  const allTextLower = [
-    idLower,
-    shortIdLower,
-    titleLower,
-    ...aliasesLower,
-    ...chainTermsLower,
-    ...anchorTerms.map((a) => a.lower),
-    ...repoTerms.map((r) => r.lower),
-    ...sourceTerms.map((s) => s.lower),
-    tier34GateLower,
-  ].join("\n");
-
-  const idDesig = collectDesignatorsFromStrings([scene.id, scene.sceneId], rawByDesignator);
-  const titleDesig = collectDesignatorsFromStrings([scene.frontmatter.title], rawByDesignator);
-  const aliasDesig = collectDesignatorsFromStrings(scene.frontmatter.aliases, rawByDesignator);
-  const chainDesig = collectDesignatorsFromStrings(chainTermsRaw, rawByDesignator);
-  const anchorDesig = new Set<string>();
-  for (const ae of anchorEntries) {
-    for (const d of ae.designators) {
-      anchorDesig.add(d);
+  constructor(
+    readonly scene: SceneDoc,
+    readonly normalize: typeof normalizeDesignatorToken,
+  ) {
+    const meta = scene.frontmatter;
+    this.id = scene.id.toLowerCase();
+    this.shortId = scene.sceneId.toLowerCase();
+    this.title = meta.title.toLowerCase();
+    this.aliases = meta.aliases.map((alias) => alias.toLowerCase());
+    this.chains =
+      scene.chains.length === 1 ? chainTerms(scene.chains[0]!) : scene.chains.flatMap(chainTerms);
+    const anchors = meta.anchors ?? EMPTY_LIST;
+    this.repoRaw = meta.repositories.length
+      ? meta.repositories.map((repo) => repo.repo)
+      : anchors.length
+        ? []
+        : EMPTY_LIST;
+    this.sourceRaw =
+      meta.sources?.flatMap((source) =>
+        source.path ? [source.source, source.path] : [source.source],
+      ) ?? (anchors.length ? [] : EMPTY_LIST);
+    for (const anchor of anchors) {
+      if (anchor.repo) this.repoRaw.push(anchor.repo);
+      if (anchor.source) this.sourceRaw.push(anchor.source);
     }
+    this.paths =
+      anchors.length || this.repoRaw.length || this.sourceRaw.length
+        ? [
+            anchors.flatMap(collectAnchorSearchStrings).map(toPathTerm),
+            [...new Set(this.repoRaw)].map(toPathTerm),
+            [...new Set(this.sourceRaw)].map(toPathTerm),
+          ]
+        : EMPTY_LIST;
+    const chainLower = this.chains.map((term) => term.toLowerCase());
+    this.reverse = [this.shortId, this.title, ...this.aliases].filter(
+      (term, idx) => term.length >= (idx ? 2 : 3),
+    );
+    for (const term of chainLower) if (term.length >= 3) this.reverse.push(term);
+    const identity = [this.id, this.shortId, this.title, ...this.aliases, ...chainLower];
+    for (const paths of this.paths)
+      for (const path of paths) {
+        identity.push(path.lower);
+        if (path.base.length >= 3) this.reverse.push(path.base);
+      }
+    this.identity = identity.join("\n");
+    this.details = scene.details.length
+      ? scene.details.map((detail) => detail.content.toLowerCase())
+      : EMPTY_LIST;
+    this.rawSources = scene.details.length
+      ? [scene.content, ...scene.details.map((detail) => detail.content)]
+      : [scene.content];
+    this.hasCode = this.rawSources.some((text) => text.includes("`"));
+    const summary = meta.summary === meta.title ? this.title : meta.summary.toLowerCase();
+    const other = scene.details.length
+      ? [...scene.headings, ...scene.details.flatMap((detail) => [detail.name, detail.title])]
+      : scene.headings;
+    const support = other.length ? `${summary}\n${other.join("\n").toLowerCase()}` : summary;
+    this.structured = `${this.identity}\n${support}`;
+    this.body = scene.content.toLowerCase();
   }
-  const repoDesig = collectDesignatorsFromStrings(repoTermsRaw, rawByDesignator);
-  const sourceDesig = collectDesignatorsFromStrings(sourceTermsAllRaw, rawByDesignator);
-  const summaryDesig = collectDesignatorsFromStrings([scene.frontmatter.summary], rawByDesignator);
-  const headingDesig = collectDesignatorsFromStrings(scene.headings, rawByDesignator);
-  const detailTitleDesig = collectDesignatorsFromStrings(detailTitlesRaw, rawByDesignator);
-  const codeDesig = collectDesignatorsFromStrings(rawCodeSpans, rawByDesignator);
-  const bodyDesig = collectDesignatorsFromStrings(
-    [scene.content, ...scene.details.map((d) => d.content)],
-    rawByDesignator,
+
+  get text(): string {
+    this.joined ??= [
+      this.structured,
+      ...this.codeSpans.map((span) => span.lower),
+      this.body,
+      ...this.details,
+    ].join("\n");
+    return this.joined;
+  }
+
+  contains(term: string): boolean {
+    return term.includes("\n")
+      ? this.text.includes(term)
+      : this.structured.includes(term) ||
+          this.body.includes(term) ||
+          this.details.some((text) => text.includes(term)) ||
+          (this.hasCode && this.codeSpans.some((span) => span.lower.includes(term)));
+  }
+
+  get rawCodeSpans(): string[] {
+    if (!this.hasCode) return EMPTY_LIST;
+    this.rawSpans ??= this.rawSources.flatMap(extractInlineCodeSpans);
+    return this.rawSpans;
+  }
+  get codeSpans(): PrecomputedCodeSpan[] {
+    if (!this.hasCode) return EMPTY_LIST;
+    this.spans ??= this.rawCodeSpans.map((span) => {
+      const lower = toPosixPath(span).toLowerCase();
+      return { lower, parts: lower.split(/[/:.#\s]/).filter(Boolean) };
+    });
+    return this.spans;
+  }
+  get entry(): PreparedSceneEntry {
+    this.prepared ??= buildSceneIndexedDoc(this);
+    return this.prepared;
+  }
+
+  get hasChartEvidence(): boolean {
+    this.chartEvidence ??=
+      !!this.scene.frontmatter.anchors?.some((anchor) => anchor.kind === "figure") ||
+      /\b(?:dollars?|units?) in (?:millions?|billions?|thousands?)\b/.test(
+        this.entry.doc.tier34GateLower,
+      );
+    return this.chartEvidence;
+  }
+}
+
+function buildSceneIndexedDoc(row: SceneSearchRow): PreparedSceneEntry {
+  const {
+    scene,
+    normalize,
+    id: idLower,
+    shortId: shortIdLower,
+    title: titleLower,
+    aliases: aliasesLower,
+    body: bodyLower,
+    rawSources: rawSnippetSources,
+    details: detailBodySourcesLower,
+    chains: chainTermsRaw,
+    repoRaw: repoTermsRaw,
+    sourceRaw: sourceTermsAllRaw,
+  } = row;
+  const repoNames = scene.frontmatter.repositories.map((repo) => repo.repo);
+  const sourceNames = scene.frontmatter.sources?.map((source) => source.source) ?? EMPTY_LIST;
+  const chainEntries: PrecomputedChainEntry[] = scene.chains.map((chain) => {
+    const terms = chainTerms(chain);
+    let keys: Set<string> | undefined;
+    let body: string | undefined;
+    return {
+      title: chain.title,
+      termsLower: terms.map((term) => term.toLowerCase()),
+      get bodyLower() {
+        body ??= chain.markdown.toLowerCase();
+        return body;
+      },
+      get designators() {
+        keys ??= collectDesignatorsFromStrings([...terms, chain.markdown]);
+        return keys;
+      },
+    };
+  });
+  const detailEntries: PrecomputedDetailEntry[] = scene.details.map((detail, idx) => {
+    let keys: Set<string> | undefined;
+    return {
+      name: detail.name,
+      nameLower: detail.name.toLowerCase(),
+      titleLower: detail.title.toLowerCase(),
+      contentLower: row.details[idx]!,
+      get designators() {
+        keys ??= collectDesignatorsFromStrings([detail.content, detail.name, detail.title]);
+        return keys;
+      },
+    };
+  });
+  const anchorEntries: PrecomputedAnchorEntry[] = (scene.frontmatter.anchors ?? EMPTY_LIST).map(
+    (anchor) => {
+      let keys: Set<string> | undefined;
+      const raw = collectAnchorSearchStrings(anchor);
+      return {
+        anchor,
+        summary: toMatchedAnchorSummary(anchor),
+        terms: raw.map(toPathTerm),
+        get designators() {
+          keys ??= collectDesignatorsFromStrings(raw);
+          return keys;
+        },
+      };
+    },
   );
+  const detailTitlesRaw = scene.details.flatMap((detail) => [detail.name, detail.title]);
+  const [anchorTerms = EMPTY_LIST, repoTerms = EMPTY_LIST, sourceTerms = EMPTY_LIST] = row.paths;
+  let tiers: PrecomputedDesignatorTiers | undefined;
+  const signatures = new Map<string, PrecomputedDesignatorTiers>();
+  function readDesignators(signature?: string): PrecomputedDesignatorTiers {
+    const rawByDesignator = new Map<string, string>();
+    const collect = (strings: readonly string[]) =>
+      strings.length
+        ? collectDesignatorsFromStrings(strings, rawByDesignator, normalize, signature)
+        : EMPTY_DESIGNATORS;
+    const bodyDesig = collect([scene.content]);
+    const anchorDesig = anchorEntries.length ? new Set<string>() : EMPTY_DESIGNATORS;
+    for (const detail of scene.details) {
+      const keys = collect([detail.content]);
+      for (const key of keys) bodyDesig.add(key);
+      collect([detail.name, detail.title]);
+    }
+    for (const entry of anchorEntries) {
+      const keys = collect(collectAnchorSearchStrings(entry.anchor));
+      for (const key of keys) anchorDesig.add(key);
+    }
+    const idDesig = collect([scene.id, scene.sceneId]);
+    const titleDesig = collect([scene.frontmatter.title]);
+    const aliasDesig = collect(scene.frontmatter.aliases);
+    const chainDesig = collect(chainTermsRaw);
+    const repoDesig = collect(repoTermsRaw);
+    const sourceDesig = collect(sourceTermsAllRaw);
+    const summaryDesig =
+      scene.frontmatter.title === scene.frontmatter.summary
+        ? titleDesig
+        : collect([scene.frontmatter.summary]);
+    const headingDesig = collect(scene.headings);
+    const detailTitleDesig = collect(detailTitlesRaw);
+    const codeDesig = collect(row.rawCodeSpans);
 
-  const allDesig = new Set<string>([
-    ...idDesig,
-    ...titleDesig,
-    ...aliasDesig,
-    ...chainDesig,
-    ...anchorDesig,
-    ...repoDesig,
-    ...sourceDesig,
-    ...summaryDesig,
-    ...headingDesig,
-    ...detailTitleDesig,
-    ...codeDesig,
-    ...bodyDesig,
-  ]);
+    const allDesig = new Set<string>([
+      ...idDesig,
+      ...titleDesig,
+      ...aliasDesig,
+      ...chainDesig,
+      ...anchorDesig,
+      ...repoDesig,
+      ...sourceDesig,
+      ...summaryDesig,
+      ...headingDesig,
+      ...detailTitleDesig,
+      ...codeDesig,
+      ...bodyDesig,
+    ]);
 
-  const emptySet = new Set<string>();
-
-  const reverseCandidatesLower = Array.from(
-    new Set([
-      ...(shortIdLower.length >= 3 ? [shortIdLower] : []),
-      ...(titleLower.length >= 2 ? [titleLower] : []),
-      ...aliasesLower.filter((a) => a.length >= 2),
-      ...chainTermsLower.filter((c) => c.length >= 3),
-      ...anchorTerms.map((a) => a.base).filter((b) => b.length >= 3),
-      ...repoTerms.map((r) => r.base).filter((b) => b.length >= 3),
-      ...sourceTerms.map((s) => s.base).filter((b) => b.length >= 3),
-    ]),
-  );
-
+    return {
+      id: idDesig,
+      title: titleDesig,
+      alias: aliasDesig,
+      chain: chainDesig,
+      anchor: anchorDesig,
+      repo: repoDesig,
+      source: sourceDesig,
+      summary: summaryDesig,
+      heading: headingDesig,
+      detail: detailTitleDesig,
+      scene: EMPTY_DESIGNATORS,
+      code: codeDesig,
+      body: bodyDesig,
+      all: allDesig,
+      rawByDesignator,
+    };
+  }
   return {
     scene,
     repoNames,
     sourceNames,
-    chainNames,
+    chainNames: chainEntries.map((chain) => chain.title),
     doc: {
       idLower,
       idCollapsed: idLower.replace(/[^a-z0-9]+/g, ""),
@@ -1163,41 +1322,41 @@ function buildSceneIndexedDoc(scene: SceneDoc): PreparedSceneEntry {
       titleLower,
       titleCollapsed: titleLower.replace(/[^a-z0-9]+/g, ""),
       aliasesLower,
-      chainTermsLower,
+      chainTermsLower: chainEntries.flatMap((chain) => chain.termsLower),
       anchorTerms,
       repoTerms,
       sourceTerms,
-      summaryLower,
-      headingsLower,
-      detailTitlesLower,
-      childHighTermsLower: [],
-      childAnchorTerms: [],
-      childRepoTerms: [],
-      childSourceTerms: [],
-      childBodySourcesLower: [],
-      codeSpans,
+      summaryLower: scene.frontmatter.summary.toLowerCase(),
+      headingsLower: scene.headings.map((heading) => heading.toLowerCase()),
+      detailTitlesLower: detailTitlesRaw.map((title) => title.toLowerCase()),
+      childHighTermsLower: EMPTY_LIST,
+      childAnchorTerms: EMPTY_LIST,
+      childRepoTerms: EMPTY_LIST,
+      childSourceTerms: EMPTY_LIST,
+      childBodySourcesLower: EMPTY_LIST,
+      get codeSpans() {
+        return row.codeSpans;
+      },
       bodySourcesLower: [bodyLower],
       detailBodySourcesLower,
-      tier34GateLower,
-      allTextLower,
-      reverseCandidatesLower,
-      rawSnippetSources: [scene.content, ...scene.details.map((d) => d.content)],
-      designators: {
-        id: idDesig,
-        title: titleDesig,
-        alias: aliasDesig,
-        chain: chainDesig,
-        anchor: anchorDesig,
-        repo: repoDesig,
-        source: sourceDesig,
-        summary: summaryDesig,
-        heading: headingDesig,
-        detail: detailTitleDesig,
-        scene: emptySet,
-        code: codeDesig,
-        body: bodyDesig,
-        all: allDesig,
-        rawByDesignator,
+      tier34GateLower: row.text.slice(row.identity.length + 1),
+      allTextLower: row.text,
+      reverseCandidatesLower: row.reverse,
+      rawSnippetSources,
+      designatorsFor(key) {
+        if (tiers) return tiers;
+        const signature = key.replace(/\D/g, "");
+        const cached = signatures.get(signature);
+        if (cached) return cached;
+        if (signatures.size >= 3) return this.designators;
+        const bucket = readDesignators(signature);
+        signatures.set(signature, bucket);
+        return bucket;
+      },
+      get designators() {
+        tiers ??= readDesignators();
+        signatures.clear();
+        return tiers;
       },
       chainEntries,
       detailEntries,
@@ -1208,7 +1367,7 @@ function buildSceneIndexedDoc(scene: SceneDoc): PreparedSceneEntry {
 
 function buildDomainIndexedDoc(
   domain: DomainDoc,
-  sceneById: ReadonlyMap<string, PreparedSceneEntry>,
+  sceneById: ReadonlyMap<string, SceneSearchRow>,
 ): PreparedDomainEntry {
   const rawByDesignator = new Map<string, string>();
   const childHighTermsLower: string[] = [];
@@ -1239,7 +1398,7 @@ function buildDomainIndexedDoc(
     if (!prepScene) {
       continue;
     }
-    const sDoc = prepScene.doc;
+    const sDoc = prepScene.entry.doc;
     if (sDoc.shortIdLower) {
       childHighTermsLower.push(sDoc.shortIdLower);
     }
@@ -1409,6 +1568,22 @@ function buildDomainIndexedDoc(
   };
 }
 
+function post(postings: Map<string, number[]>, key: string, row: number): void {
+  const rows = postings.get(key);
+  if (!rows) postings.set(key, [row]);
+  else if (rows[rows.length - 1] !== row) rows.push(row);
+}
+
+function indexCjk(index: PrecomputedWikiIndex, text: string, row: number): void {
+  if (!CJK_CHAR_REGEX.test(text)) return;
+  for (const [run] of text.matchAll(/[\u3400-\u9fff\uf900-\ufaff]+/g)) {
+    for (let offset = 0; offset < run.length; offset++) {
+      post(index.cjkCharacters, run[offset]!, row);
+      if (offset) post(index.cjkBigramPostings, run.slice(offset - 1, offset + 1), row);
+    }
+  }
+}
+
 function getPrecomputedWikiIndex(wiki: LoadedWiki): PrecomputedWikiIndex {
   const cached = WIKI_INDEX_CACHE.get(wiki);
   if (
@@ -1419,22 +1594,51 @@ function getPrecomputedWikiIndex(wiki: LoadedWiki): PrecomputedWikiIndex {
     return cached;
   }
 
-  const sceneById = new Map<string, PreparedSceneEntry>();
-  const scenes: PreparedSceneEntry[] = [];
-  for (const scene of wiki.scenes.values()) {
-    const prep = buildSceneIndexedDoc(scene);
-    scenes.push(prep);
-    sceneById.set(scene.id, prep);
-  }
-
+  const sceneById = new Map<string, SceneSearchRow>();
+  const scenes: SceneSearchRow[] = [];
   const index: PrecomputedWikiIndex = {
     domainCount: wiki.domains.size,
     sceneCount: wiki.scenes.size,
     scenes,
     sceneById,
-    termDfCache: new Map<string, number>(),
-    designatorDfCache: new Map<string, number>(),
+    cjkBigramPostings: new Map(),
+    designatorPostings: new Map(),
+    reversePostings: new Map(),
+    collapsedPostings: new Map(),
+    cjkCharacters: new Map(),
+    termPostings: new Map(),
+    reverseLengths: new Map(),
+    fieldBounds: new Map(),
   };
+  const canonical = new Map<string, string | undefined>();
+  const normalize = (raw: string) => {
+    if (!canonical.has(raw)) {
+      if (canonical.size >= 8192) canonical.clear();
+      canonical.set(raw, normalizeDesignatorToken(raw));
+    }
+    return canonical.get(raw);
+  };
+  for (const scene of wiki.scenes.values()) {
+    const row = scenes.length;
+    const prep = new SceneSearchRow(scene, normalize);
+    scenes.push(prep);
+    sceneById.set(scene.id, prep);
+    indexCjk(index, prep.structured, row);
+    indexCjk(index, prep.body, row);
+    for (const text of prep.details) indexCjk(index, text, row);
+    for (const key of prep.reverse) post(index.reversePostings, key, row);
+    post(index.collapsedPostings, prep.shortId.replace(/[^a-z0-9]+/g, ""), row);
+    post(index.collapsedPostings, prep.title.replace(/[^a-z0-9]+/g, ""), row);
+  }
+  for (const key of index.reversePostings.keys()) {
+    const first = key.slice(0, 2);
+    let lengths = index.reverseLengths.get(first);
+    if (!lengths) {
+      lengths = new Set();
+      index.reverseLengths.set(first, lengths);
+    }
+    lengths.add(key.length);
+  }
   WIKI_INDEX_CACHE.set(wiki, index);
   return index;
 }
@@ -1454,34 +1658,169 @@ function getPrecomputedDomains(
   return domains;
 }
 
-function getSceneTermDf(index: PrecomputedWikiIndex, term: string): number {
-  const cached = index.termDfCache.get(term);
-  if (cached !== undefined) {
-    return cached;
+function cacheTermRows(index: PrecomputedWikiIndex, term: string, rows: number[]): void {
+  if (index.termPostings.size >= 8192)
+    index.termPostings.delete(index.termPostings.keys().next().value!);
+  index.termPostings.set(term, rows);
+}
+
+function numericProbes(canonical: string): string[] {
+  const pair = /\d[a-z0-9]/.exec(canonical)?.[0];
+  return pair ? [pair, ...["-", ".", "/"].map((sep) => pair[0] + sep + pair[1])] : [];
+}
+
+function collectQueryPostings(index: PrecomputedWikiIndex, groups: TokenizedQueryGroup[]): void {
+  const missing = new Set<string>();
+  for (const group of groups) {
+    for (const term of [group.primary, group.rawToken, ...(group.subTokens ?? EMPTY_LIST)])
+      if (
+        term &&
+        term.length >= 2 &&
+        term.length <= 128 &&
+        !term.includes("\n") &&
+        !CJK_CHAR_REGEX.test(term) &&
+        !index.termPostings.has(term)
+      )
+        missing.add(term);
+    for (const canonical of group.designators ?? EMPTY_LIST)
+      if (!index.designatorPostings.has(canonical))
+        for (const probe of numericProbes(canonical))
+          if (!index.termPostings.has(probe)) missing.add(probe);
   }
-  let df = 0;
-  for (const entry of index.scenes) {
-    if (entry.doc.allTextLower.includes(term)) {
-      df += 1;
+  if (missing.size < 4 || missing.size > 32) return;
+  const terms = [...missing];
+  const postings = terms.map(() => [] as number[]);
+  const frequencies = new Uint16Array(128 * 128);
+  const pairAt = (text: string, at: number) =>
+    ((text.charCodeAt(at) & 127) << 7) | (text.charCodeAt(at + 1) & 127);
+  const step = Math.max(1, Math.ceil(index.sceneCount / 16));
+  for (let row = 0; row < index.sceneCount; row += step) {
+    const text = index.scenes[row]!.body;
+    const end = Math.min(1024, text.length - 1);
+    for (let at = 0; at < end; at++) frequencies[pairAt(text, at)]!++;
+  }
+  const masks = new Int32Array(frequencies.length);
+  const offsets = terms.map((term, idx) => {
+    let rarest = 0;
+    for (let at = 1; at < term.length - 1; at++) {
+      if (frequencies[pairAt(term, at)]! < frequencies[pairAt(term, rarest)]!) rarest = at;
+    }
+    masks[pairAt(term, rarest)]! |= 1 << idx;
+    return rarest;
+  });
+  function scan(text: string, found: number): number {
+    let previous = text.charCodeAt(0) & 127;
+    for (let at = 1; at < text.length; at++) {
+      const current = text.charCodeAt(at) & 127;
+      let candidates = masks[(previous << 7) | current]! & ~found;
+      previous = current;
+      while (candidates) {
+        const bit = candidates & -candidates;
+        const idx = 31 - Math.clz32(bit);
+        const start = at - 1 - offsets[idx]!;
+        if (start >= 0 && text.startsWith(terms[idx]!, start)) found |= bit;
+        candidates ^= bit;
+      }
+    }
+    return found;
+  }
+  for (let row = 0; row < index.sceneCount; row++) {
+    const scene = index.scenes[row]!;
+    let found = scan(scene.body, scan(scene.structured, 0));
+    for (const text of scene.details) found = scan(text, found);
+    if (scene.hasCode) for (const span of scene.codeSpans) found = scan(span.lower, found);
+    while (found) {
+      const bit = found & -found;
+      postings[31 - Math.clz32(bit)]!.push(row);
+      found ^= bit;
     }
   }
-  index.termDfCache.set(term, df);
-  return df;
+  for (const [idx, term] of terms.entries()) cacheTermRows(index, term, postings[idx]!);
+}
+
+function termRows(index: PrecomputedWikiIndex, term: string): number[] {
+  const cached = index.termPostings.get(term);
+  if (cached) return cached;
+  let candidates: number[] | undefined;
+  for (const [run] of term.matchAll(/[\u3400-\u9fff\uf900-\ufaff]+/g)) {
+    const chars = index.cjkCharacters.get(run[0]!);
+    if (!chars) return [];
+    if (term.length === 1) return chars;
+    if (!candidates || chars.length < candidates.length) candidates = chars;
+    for (let offset = 1; offset < run.length; offset++) {
+      const rows = index.cjkBigramPostings.get(run.slice(offset - 1, offset + 1));
+      if (!rows) return [];
+      if (term.length === 2) return rows;
+      if (!candidates || rows.length < candidates.length) candidates = rows;
+    }
+  }
+  for (const [part] of term.matchAll(/[a-z0-9]{2,}/g)) {
+    const rows = index.termPostings.get(part);
+    if (rows && (!candidates || rows.length < candidates.length)) candidates = rows;
+  }
+  const matches: number[] = [];
+  if (candidates) {
+    for (const row of candidates) if (index.scenes[row]!.contains(term)) matches.push(row);
+  } else {
+    for (let row = 0; row < index.scenes.length; row++)
+      if (index.scenes[row]!.contains(term)) matches.push(row);
+  }
+  cacheTermRows(index, term, matches);
+  return matches;
+}
+
+function fieldBounds(index: PrecomputedWikiIndex, term: string): Uint8Array {
+  const prior = index.fieldBounds.get(term);
+  if (prior) return prior;
+  const bounds = new Uint8Array(index.sceneCount);
+  for (const row of termRows(index, term)) {
+    const doc = index.scenes[row]!;
+    bounds[row] =
+      doc.id === term || doc.shortId === term || doc.title === term || doc.aliases.includes(term)
+        ? 120
+        : doc.identity.includes(term)
+          ? 95
+          : doc.structured.includes(term) || doc.codeSpans.some((span) => span.lower.includes(term))
+            ? 62
+            : 16;
+  }
+  if (index.fieldBounds.size >= 128)
+    index.fieldBounds.delete(index.fieldBounds.keys().next().value!);
+  index.fieldBounds.set(term, bounds);
+  return bounds;
+}
+
+function getSceneTermDf(index: PrecomputedWikiIndex, term: string): number {
+  return termRows(index, term).length;
+}
+
+function designatorRows(index: PrecomputedWikiIndex, canonical: string): Map<number, number> {
+  const cached = index.designatorPostings.get(canonical);
+  if (cached) return cached;
+  const possible = new RegExp([...canonical].join("[ \\t./_-]*"));
+  const rows = new Map<number, number>();
+  const probes = numericProbes(canonical).map((probe) => index.termPostings.get(probe));
+  const candidates =
+    probes.length && probes.every((posting) => posting !== undefined)
+      ? new Set(probes.flat())
+      : index.scenes.keys();
+  for (const row of candidates) {
+    const doc = index.scenes[row]!;
+    if (!possible.test(doc.text)) {
+      const masked = maskRemotes(doc.text);
+      if (masked === doc.text || !possible.test(masked)) continue;
+    }
+    const score = scoreDesignatorsAgainstDoc([canonical], doc.entry.doc).hit.bestScore;
+    if (score) rows.set(row, score);
+  }
+  if (index.designatorPostings.size >= 8192)
+    index.designatorPostings.delete(index.designatorPostings.keys().next().value!);
+  index.designatorPostings.set(canonical, rows);
+  return rows;
 }
 
 function getSceneDesignatorDf(index: PrecomputedWikiIndex, designator: string): number {
-  const cached = index.designatorDfCache.get(designator);
-  if (cached !== undefined) {
-    return cached;
-  }
-  let df = 0;
-  for (const entry of index.scenes) {
-    if (entry.doc.designators.all.has(designator)) {
-      df += 1;
-    }
-  }
-  index.designatorDfCache.set(designator, df);
-  return df;
+  return designatorRows(index, designator).size;
 }
 
 const IDF_SCALING_MIN_SCENES = 8;
@@ -1494,29 +1833,37 @@ interface GroupIdfProfile {
 function computeIdfProfileForGroup(
   index: PrecomputedWikiIndex,
   group: TokenizedQueryGroup,
+  scope?: Set<number>,
 ): GroupIdfProfile {
-  const totalScenes = index.sceneCount;
-  if (totalScenes < IDF_SCALING_MIN_SCENES) {
+  const totalScenes = scope?.size ?? index.sceneCount;
+  if (!scope && totalScenes < IDF_SCALING_MIN_SCENES) {
     return { multiplier: 1, docRatio: 0 };
   }
 
-  let effectiveDf = getSceneTermDf(index, group.primary);
+  const count = (rows: readonly number[]) =>
+    scope ? rows.filter((row) => scope.has(row)).length : rows.length;
+  let effectiveDf = count(termRows(index, group.primary));
   if (group.designators && group.designators.length > 0) {
     let minDesigDf = Number.POSITIVE_INFINITY;
     for (const d of group.designators) {
-      const dDf = getSceneDesignatorDf(index, d);
+      const posting = designatorRows(index, d);
+      const dDf = scope ? count([...posting.keys()]) : posting.size;
       if (dDf > 0 && dDf < minDesigDf) {
         minDesigDf = dDf;
       }
     }
     if (Number.isFinite(minDesigDf)) {
-      effectiveDf = effectiveDf > 0 ? Math.min(effectiveDf, minDesigDf) : minDesigDf;
+      effectiveDf = scope
+        ? Math.max(effectiveDf, minDesigDf)
+        : effectiveDf > 0
+          ? Math.min(effectiveDf, minDesigDf)
+          : minDesigDf;
     }
   } else if (effectiveDf === 0 && group.subTokens && group.subTokens.length >= 2) {
     // Upper-bound co-occurrence DF by the rarest required sub-token
     let minSubDf = Number.POSITIVE_INFINITY;
     for (const st of group.subTokens) {
-      const sDf = getSceneTermDf(index, st);
+      const sDf = count(termRows(index, st));
       if (sDf < minSubDf) {
         minSubDf = sDf;
       }
@@ -1528,6 +1875,8 @@ function computeIdfProfileForGroup(
 
   const clampedDf = Math.max(1, effectiveDf);
   const docRatio = clampedDf / totalScenes;
+  if (scope && (docRatio > 0.55 || docRatio <= 0.2))
+    return { docRatio, multiplier: docRatio > 0.55 ? 0.24 : 2.0 };
   const normIdf = Math.log((totalScenes + 1) / (clampedDf + 0.5)) / Math.log(totalScenes + 1);
 
   let mult: number;
@@ -1575,10 +1924,21 @@ const FIELD_DISPLAY_ORDER = [
 
 const EMPTY_FIELD_SET: Set<string> = new Set<string>();
 
-function scoreTermAgainstDoc(term: string, doc: IndexedDocument): TermHit {
+const EMPTY_HIT = {
+  bestScore: 0,
+  fields: EMPTY_FIELD_SET,
+  matchedHigherThanBody: false,
+  matchedCodeOrDetail: false,
+  matchedBodyText: false,
+};
+
+function scoreTermAgainstDoc(term: string, doc: IndexedDocument, label?: RegExp): TermHit {
   if (
-    !doc.allTextLower.includes(term) &&
-    !doc.reverseCandidatesLower.some((rc) => term.length > rc.length && term.includes(rc))
+    (label && !label.test(doc.allTextLower)) ||
+    (doc.shortIdCollapsed !== term &&
+      doc.titleCollapsed !== term &&
+      !doc.allTextLower.includes(term) &&
+      !doc.reverseCandidatesLower.some((rc) => term.length > rc.length && term.includes(rc)))
   ) {
     return {
       bestScore: 0,
@@ -1613,7 +1973,7 @@ function scoreTermAgainstDoc(term: string, doc: IndexedDocument): TermHit {
   // Tier 1: id / shortId, title, aliases
   const idLower = doc.idLower;
   const shortIdLower = doc.shortIdLower;
-  if (idLower === term || shortIdLower === term) {
+  if (idLower === term || shortIdLower === term || doc.shortIdCollapsed === term) {
     record(120, "id", "high");
   } else if (idLower.startsWith(term) || shortIdLower?.startsWith(term)) {
     record(86, "id", "high");
@@ -1624,7 +1984,7 @@ function scoreTermAgainstDoc(term: string, doc: IndexedDocument): TermHit {
   }
 
   const titleLower = doc.titleLower;
-  if (titleLower === term) {
+  if (titleLower === term || doc.titleCollapsed === term) {
     record(115, "title", "high");
   } else if (titleLower.startsWith(term)) {
     record(84, "title", "high");
@@ -1811,6 +2171,7 @@ function scoreDesignatorsAgainstDoc(
   let matchedBodyText = false;
   let matchedSnippetTerm: string | undefined;
 
+  let tiers: PrecomputedDesignatorTiers;
   function record(score: number, field: string, tier: "high" | "code" | "body", d: string): void {
     best = Math.max(best, score);
     fields.add(field);
@@ -1818,21 +2179,21 @@ function scoreDesignatorsAgainstDoc(
       matchedHigherThanBody = true;
     } else if (tier === "code") {
       matchedCodeOrDetail = true;
-      matchedSnippetTerm ??= doc.designators.rawByDesignator.get(d);
+      matchedSnippetTerm ??= tiers.rawByDesignator.get(d);
     } else {
       matchedBodyText = true;
-      matchedSnippetTerm ??= doc.designators.rawByDesignator.get(d);
+      matchedSnippetTerm ??= tiers.rawByDesignator.get(d);
     }
   }
 
   for (let idx = 0; idx < designators.length; idx++) {
     const d = designators[idx]!;
-    if (!doc.designators.all.has(d)) {
+    tiers = doc.designatorsFor?.(d) ?? doc.designators;
+    if (!tiers.all.has(d)) {
       continue;
     }
     // Slight discount only when matching a stripped sub-designator (e.g. `r44972` from `CRS-R44972`)
     const weight = idx === 0 ? 1 : 0.92;
-    const tiers = doc.designators;
 
     if (tiers.id.has(d)) {
       const idExact = doc.idCollapsed === d || doc.shortIdCollapsed === d;
@@ -2020,6 +2381,7 @@ interface EvaluationResult {
 
 interface SelectiveBigramPhrase {
   phrase: string;
+  rows: Set<number>;
   bodyBoost: number;
   highBoost: number;
 }
@@ -2030,21 +2392,36 @@ interface PreparedQueryPlan {
   phraseIdfMultiplier: number;
   useCorpusIdf: boolean;
   selectiveBigrams: SelectiveBigramPhrase[];
+  labels: Map<string, RegExp>;
+  designatorMatches: (Map<number, number> | undefined)[];
 }
 
-function buildPreparedQueryPlan(query: string, index: PrecomputedWikiIndex): PreparedQueryPlan {
+function buildPreparedQueryPlan(
+  query: string,
+  index: PrecomputedWikiIndex,
+  scope?: Set<number>,
+): PreparedQueryPlan {
   const tokenized = tokenizeDiscoveryQuery(query);
-  const useCorpusIdf = index.sceneCount >= IDF_SCALING_MIN_SCENES;
-  const groupIdf = tokenized.groups.map((g) => computeIdfProfileForGroup(index, g));
+  collectQueryPostings(index, tokenized.groups);
+  const corpusSize = scope?.size ?? index.sceneCount;
+  const useCorpusIdf = !!scope || corpusSize >= IDF_SCALING_MIN_SCENES;
+  const df = (term: string) =>
+    scope
+      ? termRows(index, term).filter((row) => scope.has(row)).length
+      : getSceneTermDf(index, term);
+  const groupIdf = tokenized.groups.map((g) => computeIdfProfileForGroup(index, g, scope));
 
   let phraseIdfMultiplier = 1;
   const selectiveBigrams: SelectiveBigramPhrase[] = [];
 
   if (useCorpusIdf && tokenized.normalizedPhrase) {
-    const phraseDf = Math.max(1, getSceneTermDf(index, tokenized.normalizedPhrase));
-    const phraseRatio = phraseDf / index.sceneCount;
+    const phraseDf = Math.max(1, df(tokenized.normalizedPhrase));
+    const phraseRatio = phraseDf / corpusSize;
     if (phraseRatio > 0.4) {
-      phraseIdfMultiplier = Math.max(0.35, 0.62 - ((phraseRatio - 0.4) / 0.6) * 0.27);
+      phraseIdfMultiplier =
+        scope && phraseRatio > 0.55
+          ? 0.24
+          : Math.max(0.35, 0.62 - ((phraseRatio - 0.4) / 0.6) * 0.27);
     } else if (tokenized.groups.length === 1 && groupIdf[0]) {
       phraseIdfMultiplier = groupIdf[0].multiplier;
     } else {
@@ -2058,6 +2435,7 @@ function buildPreparedQueryPlan(query: string, index: PrecomputedWikiIndex): Pre
     for (let i = 0; i < tokenized.groups.length - 1; i++) {
       const g1 = tokenized.groups[i]!;
       const g2 = tokenized.groups[i + 1]!;
+      if (scope && groupIdf[i]!.docRatio > 0.55 && groupIdf[i + 1]!.docRatio > 0.55) continue;
       if (g1.designators?.length || g2.designators?.length) {
         continue;
       }
@@ -2071,12 +2449,13 @@ function buildPreparedQueryPlan(query: string, index: PrecomputedWikiIndex): Pre
         continue;
       }
       seenPhrases.add(phrase);
-      const biDf = getSceneTermDf(index, phrase);
-      if (biDf > 0 && biDf / index.sceneCount <= 0.25) {
-        const biScarcity = 1 - biDf / (index.sceneCount * 0.3);
+      const biDf = df(phrase);
+      if (biDf > 0 && biDf / corpusSize <= 0.25) {
+        const biScarcity = 1 - biDf / (corpusSize * 0.3);
         const bodyBoost = Math.max(32, Math.round(78 * biScarcity));
         selectiveBigrams.push({
           phrase,
+          rows: new Set(termRows(index, phrase)),
           bodyBoost,
           highBoost: bodyBoost + 26,
         });
@@ -2085,6 +2464,21 @@ function buildPreparedQueryPlan(query: string, index: PrecomputedWikiIndex): Pre
   }
 
   return {
+    designatorMatches: tokenized.groups.map(({ designators }) => {
+      if (!designators?.length) return undefined;
+      const first = designatorRows(index, designators[0]!);
+      if (designators.length === 1) return first;
+      const union = new Map(first);
+      for (const key of designators.slice(1))
+        for (const [row, score] of designatorRows(index, key))
+          union.set(row, Math.max(union.get(row) ?? 0, score));
+      return union;
+    }),
+    labels: new Map(
+      [tokenized.normalizedPhrase, ...tokenized.groups.map((group) => group.primary)]
+        .filter((term) => WHOLE_LABEL.test(term))
+        .map((term) => [term, new RegExp(`\\b${term}\\b`)]),
+    ),
     tokenized,
     groupIdf,
     phraseIdfMultiplier,
@@ -2093,10 +2487,35 @@ function buildPreparedQueryPlan(query: string, index: PrecomputedWikiIndex): Pre
   };
 }
 
+function coordinationBonus(
+  matchedGroupCount: number,
+  specificMatchedGroupCount: number,
+  groupCount: number,
+  useCorpusIdf: boolean,
+): number {
+  if (!useCorpusIdf) {
+    return matchedGroupCount >= 2
+      ? (matchedGroupCount - 1) * 25 + (matchedGroupCount === groupCount ? 15 : 0)
+      : 0;
+  } else {
+    const specificBonus = specificMatchedGroupCount >= 2 ? (specificMatchedGroupCount - 1) * 25 : 0;
+    const crossSupportBonus =
+      specificMatchedGroupCount >= 1 && matchedGroupCount > specificMatchedGroupCount
+        ? Math.min(18, (matchedGroupCount - specificMatchedGroupCount) * 6)
+        : 0;
+    const fullMatchBonus =
+      specificMatchedGroupCount >= 1 && matchedGroupCount === groupCount ? 12 : 0;
+    return specificBonus + crossSupportBonus + fullMatchBonus;
+  }
+}
+
 function evaluatePreparedQuery(
   plan: PreparedQueryPlan,
   doc: IndexedDocument,
   includePinpoint: boolean,
+  relevantGroups?: readonly number[],
+  phraseCandidate = true,
+  row?: number,
 ): EvaluationResult {
   const { tokenized, groupIdf, phraseIdfMultiplier, useCorpusIdf } = plan;
   if (!tokenized.normalizedPhrase) {
@@ -2111,7 +2530,10 @@ function evaluatePreparedQuery(
   const specificPinpointDesignators = new Set<string>();
   const fallbackPinpointDesignators = new Set<string>();
 
-  const rawPhraseHit = scoreTermAgainstDoc(tokenized.normalizedPhrase, doc);
+  function scoreTerm(term: string): TermHit {
+    return scoreTermAgainstDoc(term, doc, plan.labels.get(term));
+  }
+  const rawPhraseHit = phraseCandidate ? scoreTerm(tokenized.normalizedPhrase) : EMPTY_HIT;
   const weightedPhraseScore =
     rawPhraseHit.bestScore > 0
       ? Math.max(1, Math.round(rawPhraseHit.bestScore * phraseIdfMultiplier))
@@ -2129,7 +2551,7 @@ function evaluatePreparedQuery(
   let matchedGroupCount = 0;
   let specificMatchedGroupCount = 0;
 
-  for (let gIdx = 0; gIdx < tokenized.groups.length; gIdx++) {
+  for (const gIdx of relevantGroups ?? tokenized.groups.keys()) {
     const group = tokenized.groups[gIdx]!;
     const idfProfile = groupIdf[gIdx] ?? { multiplier: 1, docRatio: 0 };
     const isSpecificGroup = !useCorpusIdf || idfProfile.docRatio <= 0.35;
@@ -2137,8 +2559,8 @@ function evaluatePreparedQuery(
     let primaryHit: TermHit;
     let effectivePrimaryTerm = group.primary;
     if (group.isStrippedStem && group.rawToken) {
-      const rawHit = scoreTermAgainstDoc(group.rawToken, doc);
-      const stemHit = scoreTermAgainstDoc(group.primary, doc);
+      const rawHit = scoreTerm(group.rawToken);
+      const stemHit = scoreTerm(group.primary);
       const discountedStemScore =
         stemHit.bestScore > 0 ? Math.max(1, Math.round(stemHit.bestScore * 0.45)) : 0;
       if (rawHit.bestScore >= discountedStemScore && rawHit.bestScore > 0) {
@@ -2151,11 +2573,14 @@ function evaluatePreparedQuery(
         };
       }
     } else {
-      primaryHit = scoreTermAgainstDoc(group.primary, doc);
+      primaryHit = scoreTerm(group.primary);
     }
 
     // Match canonical designator variants ("FFG-62" <-> "FFG 62" <-> "FFG62", "CRS-R44972" <-> "R44972") at full tier strength
-    if (group.designators && group.designators.length > 0) {
+    if (
+      group.designators?.length &&
+      (row === undefined || plan.designatorMatches[gIdx]?.has(row))
+    ) {
       const desigEval = scoreDesignatorsAgainstDoc(group.designators, doc);
       if (desigEval.hit.bestScore > 0) {
         primaryHit = mergeTermHits(primaryHit, desigEval.hit);
@@ -2168,7 +2593,7 @@ function evaluatePreparedQuery(
     // Also normalize single-letter hyphenated acronyms ("M-SHORAD" <-> "M SHORAD")
     if (primaryHit.bestScore === 0 && /^[a-z]-[a-z]{4,}$/.test(group.primary)) {
       const spacedAcronym = group.primary.replace(/-/g, " ");
-      const spacedHit = scoreTermAgainstDoc(spacedAcronym, doc);
+      const spacedHit = scoreTerm(spacedAcronym);
       if (spacedHit.bestScore > 0) {
         primaryHit = spacedHit;
         effectivePrimaryTerm = spacedAcronym;
@@ -2180,7 +2605,7 @@ function evaluatePreparedQuery(
     const triFields = new Set<string>();
     const triBodyTerms: string[] = [];
     for (const tri of group.threeGrams) {
-      const h = scoreTermAgainstDoc(tri, doc);
+      const h = scoreTerm(tri);
       if (h.bestScore > 0) {
         for (const f of h.fields) {
           triFields.add(f);
@@ -2201,7 +2626,7 @@ function evaluatePreparedQuery(
 
     const biHits: Array<{ term: string; hit: TermHit }> = [];
     for (const bi of group.twoGrams) {
-      const h = scoreTermAgainstDoc(bi, doc);
+      const h = scoreTerm(bi);
       if (h.bestScore > 0) {
         biHits.push({ term: bi, hit: h });
       }
@@ -2240,7 +2665,7 @@ function evaluatePreparedQuery(
     const subTokHits: Array<{ term: string; hit: TermHit }> = [];
     if (primaryHit.bestScore === 0 && group.subTokens && group.subTokens.length >= 2) {
       for (const st of group.subTokens) {
-        const h = scoreTermAgainstDoc(st, doc);
+        const h = scoreTerm(st);
         if (h.bestScore > 0) {
           // Do not treat a parent domainId prefix match as an 86-pt sceneId prefix during subToken decomposition
           const onlyDomainPrefixId =
@@ -2340,26 +2765,16 @@ function evaluatePreparedQuery(
   const topGroupSum = groupScores.slice(0, 4).reduce((sum, s) => sum + s, 0);
 
   // On >= 8 scene wikis, only specific (non-ubiquitous) matched groups earn full +25 coordination bonus
-  let multiTokenBonus = 0;
-  if (!useCorpusIdf) {
-    multiTokenBonus =
-      matchedGroupCount >= 2
-        ? (matchedGroupCount - 1) * 25 + (matchedGroupCount === tokenized.groups.length ? 15 : 0)
-        : 0;
-  } else {
-    const specificBonus = specificMatchedGroupCount >= 2 ? (specificMatchedGroupCount - 1) * 25 : 0;
-    const crossSupportBonus =
-      specificMatchedGroupCount >= 1 && matchedGroupCount > specificMatchedGroupCount
-        ? Math.min(18, (matchedGroupCount - specificMatchedGroupCount) * 6)
-        : 0;
-    const fullMatchBonus =
-      specificMatchedGroupCount >= 1 && matchedGroupCount === tokenized.groups.length ? 12 : 0;
-    multiTokenBonus = specificBonus + crossSupportBonus + fullMatchBonus;
-  }
+  const multiTokenBonus = coordinationBonus(
+    matchedGroupCount,
+    specificMatchedGroupCount,
+    tokenized.groups.length,
+    useCorpusIdf,
+  );
 
   let selectivePhraseBonus = 0;
   for (const sb of plan.selectiveBigrams) {
-    if (!doc.allTextLower.includes(sb.phrase)) {
+    if (row === undefined ? !doc.allTextLower.includes(sb.phrase) : !sb.rows.has(row)) {
       continue;
     }
     const inHighField =
@@ -2644,13 +3059,13 @@ const COMPARISON_GLUE_WORDS = new Set([
 
 function expandMultiEntitySingleQuery(
   rawQuery: string,
+  plan: PreparedQueryPlan,
   index: PrecomputedWikiIndex,
-  candidateScenes: readonly PreparedSceneEntry[],
+  scope?: Set<number>,
 ): string[] {
-  if (index.sceneCount < IDF_SCALING_MIN_SCENES) {
+  if (!plan.useCorpusIdf) {
     return [rawQuery];
   }
-  const plan = buildPreparedQueryPlan(rawQuery, index);
   const { tokenized, groupIdf } = plan;
   if (tokenized.groups.length < 2) {
     return [rawQuery];
@@ -2721,12 +3136,16 @@ function expandMultiEntitySingleQuery(
   }
 
   // Only decompose into per-entity RRF sub-queries when NO single scene contains all entities together
-  const singleSceneCoversAll = candidateScenes.some(({ doc }) =>
-    entityClusters.every(
-      (ent) =>
-        doc.allTextLower.includes(ent.primaryLower) ||
-        ent.designators.some((d) => doc.designators.all.has(d)),
-    ),
+  const entityRows = entityClusters
+    .map((ent) => {
+      const rows = new Set(termRows(index, ent.primaryLower));
+      for (const key of ent.designators)
+        for (const row of designatorRows(index, key).keys()) rows.add(row);
+      return rows;
+    })
+    .sort((left, right) => left.size - right.size);
+  const singleSceneCoversAll = Array.from(entityRows[0]!).some(
+    (row) => (!scope || scope.has(row)) && entityRows.every((rows) => rows.has(row)),
   );
   if (singleSceneCoversAll) {
     return [rawQuery];
@@ -2798,28 +3217,128 @@ export function discoverScenes(
   }
 
   const index = getPrecomputedWikiIndex(wiki);
-  const candidateScenes = index.scenes.filter((entry) => {
-    if (options.domainId && entry.scene.domainId !== options.domainId) {
-      return false;
-    }
-    if (kindFilter !== "all" && entry.scene.kind !== kindFilter) {
-      return false;
-    }
-    return true;
-  });
-
+  const scope = options.domainId || kindFilter !== "all" ? new Set<number>() : undefined;
+  if (scope)
+    index.scenes.forEach(({ scene }, row) => {
+      if (
+        (!options.domainId || scene.domainId === options.domainId) &&
+        (kindFilter === "all" || scene.kind === kindFilter)
+      )
+        scope.add(row);
+    });
+  const localScope = options.domainId && scope && scope.size >= 6 ? scope : undefined;
+  const firstQuery = rawActiveQueries[0]!;
+  const firstPlan = buildPreparedQueryPlan(firstQuery, index, localScope);
   const activeQueries =
     rawActiveQueries.length === 1
-      ? expandMultiEntitySingleQuery(rawActiveQueries[0]!, index, candidateScenes)
+      ? expandMultiEntitySingleQuery(firstQuery, firstPlan, index, scope)
       : rawActiveQueries;
 
+  const rrfPerQueryCap = options.limit !== undefined ? Math.max(40, options.limit * 4) : 60;
   function runSingleSceneQuery(q: string): Array<{
     item: SceneDiscoveryItem;
     snippetTerms?: string[];
     pinpointTerms?: string[];
     pinpointDesignators?: ReadonlySet<string>;
   }> {
-    const plan = buildPreparedQueryPlan(q, index);
+    const plan = q === firstQuery ? firstPlan : buildPreparedQueryPlan(q, index, localScope);
+    const ordered: number[] = [];
+    const groupCounts = new Uint32Array(index.sceneCount);
+    const groupRows: Set<number>[] = [];
+    const reverse = new Set<number>();
+    const collect = (term: string, rows: Set<number>, trackReverse = true) => {
+      for (const row of termRows(index, term)) rows.add(row);
+      const exact = index.collapsedPostings.get(term);
+      if (exact)
+        for (const row of exact) {
+          rows.add(row);
+          if (trackReverse) reverse.add(row);
+        }
+      for (let start = 0; start + 1 < term.length; start++) {
+        const lengths = index.reverseLengths.get(term.slice(start, start + 2));
+        if (!lengths) continue;
+        for (const length of lengths)
+          if (length < term.length && start + length <= term.length) {
+            const posting = index.reversePostings.get(term.slice(start, start + length));
+            if (posting)
+              for (const row of posting) {
+                rows.add(row);
+                if (trackReverse) reverse.add(row);
+              }
+          }
+      }
+    };
+    const phraseRows = new Set<number>();
+    collect(plan.tokenized.normalizedPhrase, phraseRows);
+    const phraseForward = new Set([
+      ...termRows(index, plan.tokenized.normalizedPhrase),
+      ...(index.collapsedPostings.get(plan.tokenized.normalizedPhrase) ?? EMPTY_LIST),
+    ]);
+
+    const window = activeQueries.length === 1 ? options.limit : rrfPerQueryCap;
+    const prune = window !== undefined && window > 0 && window < (scope?.size ?? index.sceneCount);
+    const ceilings = new Float64Array(prune ? index.sceneCount : 0);
+    const bestGroups = new Float64Array(ceilings.length * 4);
+    const specific = new Uint32Array(ceilings.length);
+    for (const [groupIndex, group] of plan.tokenized.groups.entries()) {
+      reverse.clear();
+      const rows = new Set<number>();
+      groupRows.push(rows);
+      for (const term of [group.primary, group.rawToken, ...group.threeGrams, ...group.twoGrams])
+        if (term) collect(term, rows);
+      if (/^[a-z]-[a-z]{4,}$/.test(group.primary)) collect(group.primary.replace("-", " "), rows);
+      const canonicalHits = plan.designatorMatches[groupIndex];
+      if (canonicalHits) for (const row of canonicalHits.keys()) rows.add(row);
+      const cooccurring = new Set<number>();
+      if (group.subTokens && group.subTokens.length >= 2) {
+        const seen = new Set<number>();
+        for (const part of group.subTokens) {
+          const partRows = new Set<number>();
+          collect(part, partRows, false);
+          for (const row of partRows) {
+            if (seen.has(row)) {
+              rows.add(row);
+              cooccurring.add(row);
+            } else seen.add(row);
+          }
+        }
+      }
+      const gramFallback =
+        group.twoGrams.length ||
+        group.threeGrams.length ||
+        group.isStrippedStem ||
+        /^[a-z]-[a-z]{4,}$/.test(group.primary);
+      const bounds =
+        prune && rows.size && !gramFallback ? fieldBounds(index, group.primary) : undefined;
+      const collapsed = index.collapsedPostings.get(group.primary);
+      for (const row of rows)
+        if (!scope || scope.has(row)) {
+          if (prune) {
+            const canonicalScore = canonicalHits?.get(row) ?? 0;
+            const base = Math.max(
+              bounds?.[row] ?? 0,
+              canonicalScore,
+              reverse.has(row) ? (collapsed?.includes(row) ? 120 : 58) : 0,
+            );
+            const maximum = gramFallback
+              ? Number.POSITIVE_INFINITY
+              : !canonicalScore && cooccurring.has(row)
+                ? Math.max(88, base)
+                : base;
+            let value = Math.max(1, Math.round(maximum * plan.groupIdf[groupIndex]!.multiplier));
+            const offset = row * 4;
+            for (let slot = offset; slot < offset + 4 && value; slot++) {
+              const prior = bestGroups[slot]!;
+              if (value > prior) {
+                bestGroups[slot] = value;
+                value = prior;
+              }
+            }
+            if (!plan.useCorpusIdf || plan.groupIdf[groupIndex]!.docRatio <= 0.35) specific[row]!++;
+          }
+          if (groupCounts[row]!++ === 0) ordered.push(row);
+        }
+    }
     const hits: Array<{
       item: SceneDiscoveryItem;
       score: number;
@@ -2829,12 +3348,58 @@ export function discoverScenes(
       pinpointDesignators?: ReadonlySet<string>;
     }> = [];
 
-    for (const { scene, repoNames, sourceNames, chainNames, doc } of candidateScenes) {
-      const evalRes = evaluatePreparedQuery(plan, doc, true);
+    const wantsChart = /\b(?:performance|charts?|figures?)\b|原图|图表/i.test(q);
+    for (const row of phraseRows)
+      if (!groupCounts[row] && (!scope || scope.has(row))) ordered.push(row);
+    if (prune) {
+      for (const row of ordered) {
+        const matched = groupCounts[row]!,
+          count = specific[row]!;
+        const offset = row * 4;
+        ceilings[row] =
+          bestGroups[offset]! +
+          bestGroups[offset + 1]! +
+          bestGroups[offset + 2]! +
+          bestGroups[offset + 3]!;
+        ceilings[row]! += coordinationBonus(
+          matched,
+          count,
+          plan.tokenized.groups.length,
+          plan.useCorpusIdf,
+        );
+        if (phraseRows.has(row))
+          ceilings[row]! += Math.round(
+            (phraseForward.has(row) ? 120 : 58) * plan.phraseIdfMultiplier,
+          );
+        if (wantsChart) ceilings[row]! += 24;
+        for (const phrase of plan.selectiveBigrams)
+          if (phrase.rows.has(row)) ceilings[row]! += phrase.highBoost;
+      }
+      ordered.sort((left, right) => ceilings[right]! - ceilings[left]!);
+    }
+    const leaders: number[] = [];
+    for (const row of ordered) {
+      if (prune && leaders.length === window && ceilings[row]! < leaders[0]!) break;
+      const { scene, repoNames, sourceNames, chainNames, doc } = index.scenes[row]!.entry;
+      const groups: number[] = [];
+      for (let idx = 0; idx < groupRows.length; idx++)
+        if (groupRows[idx]!.has(row)) groups.push(idx);
+      const evalRes = evaluatePreparedQuery(plan, doc, true, groups, phraseRows.has(row), row);
       if (evalRes.score <= 0) {
         continue;
       }
+      if (wantsChart && index.scenes[row]!.hasChartEvidence) evalRes.score += 24;
 
+      if (
+        prune &&
+        evalRes.matchedFields.some((field) => field !== "body") &&
+        (leaders.length < window! || evalRes.score > leaders[0]!)
+      ) {
+        if (leaders.length === window) leaders.shift();
+        let at = leaders.length;
+        while (at && leaders[at - 1]! > evalRes.score) at--;
+        leaders.splice(at, 0, evalRes.score);
+      }
       const item: SceneDiscoveryItem = {
         id: scene.id,
         domainId: scene.domainId,
@@ -2878,7 +3443,7 @@ export function discoverScenes(
     pTerms: readonly string[],
     pDesigs: ReadonlySet<string>,
   ): SceneDiscoveryItem {
-    const doc = index.sceneById.get(base.id)?.doc;
+    const doc = index.sceneById.get(base.id)?.entry.doc;
     if (!doc) {
       return base;
     }
@@ -2919,18 +3484,20 @@ export function discoverScenes(
     }
   >();
 
-  const rrfPerQueryCap = options.limit !== undefined ? Math.max(40, options.limit * 4) : 60;
-
   for (const q of activeQueries) {
     const subResults = runSingleSceneQuery(q);
     const topScore = Math.max(1, subResults[0]?.item.score ?? 1);
+    const distinctWinner = subResults[1]?.item.score !== topScore;
     const windowLen = Math.min(subResults.length, rrfPerQueryCap);
 
     for (let idx = 0; idx < windowLen; idx++) {
       const { item, snippetTerms, pinpointTerms, pinpointDesignators } = subResults[idx]!;
       const rank = idx + 1;
       const rawScore = item.score ?? 0;
-      const rrfContribution = 1200 / (1 + rank) + 40 * (rawScore / topScore);
+      const rrfContribution =
+        1200 / (1 + rank) +
+        40 * (rawScore / topScore) +
+        (rank === 1 && rawScore >= 55 && distinctWinner ? 650 * activeQueries.length : 0);
       const existing = fusedById.get(item.id);
 
       if (!existing) {
@@ -2973,6 +3540,19 @@ export function discoverScenes(
     }))
     .sort((a, b) => b.fusedScore - a.fusedScore || a.entry.base.id.localeCompare(b.entry.base.id));
 
+  if (!options.domainId && wiki.domains.size > 1) {
+    const domainSeenCount = new Map<string, number>();
+    for (const hit of sortedFused) {
+      const domain = hit.entry.base.domainId;
+      const seen = domainSeenCount.get(domain) ?? 0;
+      hit.fusedScore = Math.round(hit.fusedScore / (1 + Math.min(seen, 4) * 0.12));
+      domainSeenCount.set(domain, seen + 1);
+    }
+    sortedFused.sort(
+      (left, right) =>
+        right.fusedScore - left.fusedScore || left.entry.base.id.localeCompare(right.entry.base.id),
+    );
+  }
   return applyLimit(sortedFused, options.limit).map(({ entry, fusedScore }) => {
     const orderedFields = FIELD_DISPLAY_ORDER.filter((f) => entry.fields.has(f));
     const baseWithScore: SceneDiscoveryItem = {
@@ -3002,7 +3582,7 @@ export function inspectSceneCoverageData(
     return undefined;
   }
   return {
-    allTextLower: found.doc.allTextLower,
-    designators: found.doc.designators.all,
+    allTextLower: found.entry.doc.allTextLower,
+    designators: found.entry.doc.designators.all,
   };
 }
