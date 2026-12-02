@@ -5,6 +5,7 @@ import {
   parseRoutingDataset,
   parseRoutingPredictions,
   ROUTING_DIMENSIONS,
+  type RouteDecision,
   type RoutingDatasetItem,
   type RoutingDimension,
   type RoutingPredictionItem,
@@ -28,8 +29,20 @@ export interface GroupEvaluationSummary {
   label: string;
   taskCount: number;
   dimensions: Record<RoutingDimension, DimensionMetrics>;
+  allExpectedScenesHitCount: number;
+  allExpectedScenesHitRate: number;
   avgToolCalls?: number;
   avgLatencyMs?: number;
+}
+
+export type RoutingSliceMetrics = GroupEvaluationSummary;
+
+export interface EscalationCalibrationSummary {
+  evaluatedItems: number;
+  matchedDecisionCount: number;
+  accuracy: number;
+  falseFastPathCount: number;
+  unnecessaryEscalationCount: number;
 }
 
 export interface TrajectorySummary {
@@ -64,6 +77,8 @@ export interface RoutingTaskResult {
   uncoveredExpectedScenes: string[];
   hasPrediction: boolean;
   dimensions: Record<RoutingDimension, TaskDimensionResult>;
+  expectedDecision?: RouteDecision;
+  decision?: RouteDecision;
   visitedScenes?: string[];
   toolCalls?: number;
   latencyMs?: number;
@@ -103,6 +118,7 @@ export interface RoutingEvalReport {
     fully_covered: GroupEvaluationSummary;
     partially_uncovered: GroupEvaluationSummary;
   };
+  escalationCalibration?: EscalationCalibrationSummary;
   trajectorySummary?: TrajectorySummary;
   tasks: RoutingTaskResult[];
   diagnostics: {
@@ -241,6 +257,15 @@ function aggregateGroup(
     };
   }
 
+  const tasksWithExpectedScenes = tasks.filter((t) => t.dimensions.scene.expected.length > 0);
+  const allExpectedScenesHitCount = tasksWithExpectedScenes.filter(
+    (t) => t.dimensions.scene.missed.length === 0,
+  ).length;
+  const allExpectedScenesHitRate =
+    tasksWithExpectedScenes.length > 0
+      ? round4(allExpectedScenesHitCount / tasksWithExpectedScenes.length)
+      : 0;
+
   const toolCallsValues = tasks
     .map((t) => t.toolCalls)
     .filter((v): v is number => typeof v === "number");
@@ -262,8 +287,44 @@ function aggregateGroup(
     label,
     taskCount: tasks.length,
     dimensions,
+    allExpectedScenesHitCount,
+    allExpectedScenesHitRate,
     ...(avgToolCalls !== undefined ? { avgToolCalls } : {}),
     ...(avgLatencyMs !== undefined ? { avgLatencyMs } : {}),
+  };
+}
+
+function summarizeEscalationCalibration(
+  tasks: RoutingTaskResult[],
+): EscalationCalibrationSummary | undefined {
+  const calibratedTasks = tasks.filter((t) => t.expectedDecision !== undefined);
+  if (calibratedTasks.length === 0) {
+    return undefined;
+  }
+
+  let matchedDecisionCount = 0;
+  let falseFastPathCount = 0;
+  let unnecessaryEscalationCount = 0;
+
+  for (const task of calibratedTasks) {
+    if (task.decision === task.expectedDecision) {
+      matchedDecisionCount += 1;
+    } else if (task.expectedDecision === "escalate_to_agent" && task.decision === "fast_path") {
+      falseFastPathCount += 1;
+    } else if (task.expectedDecision === "fast_path" && task.decision === "escalate_to_agent") {
+      unnecessaryEscalationCount += 1;
+    }
+  }
+
+  const evaluatedItems = calibratedTasks.length;
+  const accuracy = evaluatedItems > 0 ? round4(matchedDecisionCount / evaluatedItems) : 0;
+
+  return {
+    evaluatedItems,
+    matchedDecisionCount,
+    accuracy,
+    falseFastPathCount,
+    unnecessaryEscalationCount,
   };
 }
 
@@ -411,6 +472,8 @@ export function evaluateRouting(options: EvaluateRoutingOptions): RoutingEvalRep
       uncoveredExpectedScenes,
       hasPrediction,
       dimensions,
+      ...(item.expectedDecision !== undefined ? { expectedDecision: item.expectedDecision } : {}),
+      ...(pred?.decision !== undefined ? { decision: pred.decision } : {}),
       ...(pred?.visitedScenes !== undefined
         ? { visitedScenes: normalizeSetValues(pred.visitedScenes) }
         : {}),
@@ -450,6 +513,7 @@ export function evaluateRouting(options: EvaluateRoutingOptions): RoutingEvalRep
     uncoveredTasks,
     baselineF1,
   );
+  const escalationCalibration = summarizeEscalationCalibration(tasks);
   const trajectorySummary = summarizeTrajectory(tasks);
 
   const uncoveredScenes: UncoveredSceneDiagnostic[] = Array.from(uncoveredSceneMap.entries())
@@ -489,6 +553,7 @@ export function evaluateRouting(options: EvaluateRoutingOptions): RoutingEvalRep
       fully_covered: fullyCoveredSummary,
       partially_uncovered: partiallyUncoveredSummary,
     },
+    ...(escalationCalibration !== undefined ? { escalationCalibration } : {}),
     ...(trajectorySummary !== undefined ? { trajectorySummary } : {}),
     tasks,
     diagnostics: {
@@ -613,6 +678,22 @@ export function formatRoutingReportMarkdown(report: RoutingEvalReport): string {
   }
   lines.push("");
 
+  const allEligibleScenes = report.coveredTaskCount + report.uncoveredTaskCount;
+  lines.push("### All-Scenes Complete Recall");
+  lines.push("");
+  lines.push("| Group | All-Scenes Hit | Rate |");
+  lines.push("| --- | ---: | ---: |");
+  lines.push(
+    `| All Tasks | ${report.groups.all.allExpectedScenesHitCount} / ${allEligibleScenes} | ${fmtPct(report.groups.all.allExpectedScenesHitRate)} |`,
+  );
+  lines.push(
+    `| GT Fully Covered | ${report.groups.fully_covered.allExpectedScenesHitCount} / ${report.coveredTaskCount} | ${fmtPct(report.groups.fully_covered.allExpectedScenesHitRate)} |`,
+  );
+  lines.push(
+    `| GT Partially Uncovered | ${report.groups.partially_uncovered.allExpectedScenesHitCount} / ${report.uncoveredTaskCount} | ${fmtPct(report.groups.partially_uncovered.allExpectedScenesHitRate)} |`,
+  );
+  lines.push("");
+
   lines.push("## 3. Knowledge Coverage & Routing Diagnostics");
   lines.push("");
 
@@ -656,9 +737,11 @@ export function formatRoutingReportMarkdown(report: RoutingEvalReport): string {
     lines.push("");
   }
 
+  let nextSection = 4;
+
   if (report.trajectorySummary) {
     const ts = report.trajectorySummary;
-    lines.push("## 4. Agent Execution Trajectory Summary");
+    lines.push(`## ${nextSection++}. Agent Execution Trajectory Summary`);
     lines.push("");
     lines.push("| Metric | Value |");
     lines.push("| --- | ---: |");
@@ -679,6 +762,25 @@ export function formatRoutingReportMarkdown(report: RoutingEvalReport): string {
     );
     lines.push(
       `| Pending Confirmations Adoption Violations (\`adoptedPendingItems: true\`) | ${ts.pendingAdoptionViolationCount} |`,
+    );
+    lines.push("");
+  }
+
+  if (report.escalationCalibration && report.escalationCalibration.evaluatedItems > 0) {
+    const ec = report.escalationCalibration;
+    lines.push(`## ${nextSection++}. Escalation Calibration`);
+    lines.push("");
+    lines.push("| Metric | Value |");
+    lines.push("| --- | ---: |");
+    lines.push(`| Evaluated Items | ${ec.evaluatedItems} |`);
+    lines.push(
+      `| Matched Decisions | ${ec.matchedDecisionCount} / ${ec.evaluatedItems} (${fmtPct(ec.accuracy)}) |`,
+    );
+    lines.push(
+      `| False Fast-Path Count (\`expected: escalate_to_agent\`, \`actual: fast_path\`) | ${ec.falseFastPathCount} |`,
+    );
+    lines.push(
+      `| Unnecessary Escalation Count (\`expected: fast_path\`, \`actual: escalate_to_agent\`) | ${ec.unnecessaryEscalationCount} |`,
     );
     lines.push("");
   }

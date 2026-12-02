@@ -17,49 +17,65 @@ Use either the MCP server (`@open-livex-wiki/mcp`) or CLI (`olw ... --json`):
 | Step | MCP Tool | CLI Equivalent |
 | --- | --- | --- |
 | Discover domains | `discover_domains` | `olw discover --json` |
-| Discover scenes in a domain | `discover_scenes` | `olw discover --domain <domainId> --query "<q>" --json` |
-| Read domain / single scene | `read_domain`, `read_scene` | Read `domains/<domainId>/index.md` or `domains/<domainId>/<sceneId>/index.md` |
+| Discover scenes (single or multi-query) | `discover_scenes` (`query` or `queries: [...]`) | `olw discover --domain <domainId> --query "<q>" --json` |
+| Check Tier-0 route coverage & escalation | `evaluate_route_coverage` | `olw coverage --query "<q>" --json` |
+| Read domain / scene / sibling detail | `read_domain`, `read_scene` (`detailName`) | Read `domains/<domainId>/index.md`, `<sceneId>/index.md`, or `<detailName>.md` |
 | Batch-read 2–10 scenes (single envelope) | `read_scenes` | Read matched scene `index.md` files |
 | Expand dependencies | `get_relations` | `olw relations <domainId>/<sceneId> --direction both --depth 1 --json` |
 | Check repo freshness | `analyze_diff_impact` | `olw diff-impact --repos-dir <dir> --json` (or `OLW_REPOS_DIR`) |
 
 ## Query & Token Efficiency Rules
 
-1. **Query Wiki BEFORE Grepping Code**: Always call `discover_domains` / `discover_scenes` FIRST before running broad `rg` / `grep` / file scans across codebases.
-2. **Short 1–3 Keyword Queries**: Pass 1–3 core domain, feature, or code-symbol keywords to `query` (e.g. `"check-in"`, `"settings_api"`, `"高超音速"`), **never** full natural-language sentences.
+1. **Query Wiki BEFORE Grepping Code**: Always call `discover_domains` / `discover_scenes` FIRST before running broad `rg` / `grep` / file scans across codebases or document corpora.
+2. **Short 1–3 Keyword Queries (or `queries: [...]` for Multi-Target Audits)**: Pass 1–3 core domain, feature, designator, or code-symbol keywords to `query` (e.g. `"check-in"`, `"settings_api"`, `"FFG-62"`), **never** full natural-language sentences. For multi-entity or multi-report audits (e.g. comparing 4 programs or reports), pass separate short targets via `queries: ["FFG-62", "SSBN-826", ...]` so one high-frequency term cannot crowd out other targets.
 3. **Catalog Overview Fast-Path (Stop Early!)**: When the user asks what domains or scenes the wiki covers, `discover_domains()` + `discover_scenes()` ALREADY gives the complete catalog — summarize directly and **DO NOT** call `read_scene` on every scene!
-4. **Use `read_scenes` for Multi-Scene Reads**: When inspecting 2–10 scenes (e.g. a target scene plus its direct `dependsOn`), call `read_scenes({ sceneIds: [...], detailLevel: "chains" })` to fetch them in a single `<untrusted_wiki_content>` envelope.
+4. **Use Sub-Scene Precision Before Full Reads**: Inspect `matchedChains`, `matchedDetails`, and `matchedAnchors` returned by `discover_scenes`, then fetch only the needed slice via `read_scene({ sceneId, chainId })`, `read_scene({ sceneId, detailName })`, or batch `read_scenes({ sceneIds: [...], detailLevel: "chains" })`.
+
+## Tier-0 Fast-Path vs. Agent Escalation Protocol
+
+Before answering a multi-entity, multi-report, or visual/figure-dependent question from wiki summaries alone, run `evaluate_route_coverage` (MCP) / `olw coverage` (CLI) with the required `queries: [...]` (and required modalities such as `figure` / `table` when applicable):
+
+- **`decision === "fast_path"`**: Every requested entity/report and required evidence modality is covered by matched scenes/anchors — proceed directly with targeted `read_scene` / `read_scenes` and live source verification.
+- **`decision === "escalate_to_agent"`**: **Stop and escalate immediately** to direct source inspection (raw repo files, PDFs, charts, or tables). Never produce a partial fast-path answer when a target report/entity is uncovered or a required `figure`/`table` anchor modality is missing.
+
+## Citation Handle & Scope Qualifier Integrity
+
+When citing document sections, tables, figures, or sidecar assets from `matchedAnchors` or scene docs:
+
+- **Preserve Handles & Canonical IDs Verbatim**: Keep deterministic short handles (`[FIG-1]`, `[SEC-1]`) and canonical `assetId`s exactly as recorded — **never** invent prefix macros, rewrite handles, or truncate `assetId`s.
+- **Strictly Honor `scopeNote` Qualifiers**: Always carry forward any `scopeNote` qualifier attached to a figure or table anchor (for example, never generalize a chart bar subset scoped as `"R&D + procurement only"` into `"total program cost"`).
 
 ## 5-Step Progressive Flow
 
-1. **Discover Domains**
-   - Call `discover_domains` (or `olw discover --json`).
-   - Match the user request against domain titles, business-jargon `aliases`, and 1-line `summary`. Select only 1–2 candidate domains.
-2. **Select Scene**
-   - Call `discover_scenes` for candidate domain(s).
+1. **Discover Domains & Check Coverage**
+   - Call `discover_domains` (or `olw discover --json`) and match against domain titles, business-jargon `aliases`, and 1-line `summary`.
+   - For multi-entity/multi-report or visual/table audits, call `evaluate_route_coverage` (`olw coverage --json`) with `queries: [...]`; if `decision === "escalate_to_agent"`, escalate immediately rather than answering with incomplete coverage.
+2. **Select Scene & Sub-Scene Slice**
+   - Call `discover_scenes` (`query` or `queries: [...]`) for candidate domain(s) and inspect `matchedChains`, `matchedDetails`, and `matchedAnchors`.
    - If answering a catalog/coverage overview question, **stop here** and summarize.
-   - For implementation, debugging, or QA, read the parent domain (`read_domain`) when boundary verification is needed, and read **only** the 1–3 relevant scenes via `read_scene` or `read_scenes` (`detailLevel: "chains"` or `chainId` for token efficiency).
+   - For implementation, debugging, QA, or document audits, read the parent domain (`read_domain`) when boundary verification is needed, and read **only** the relevant scenes/details via `read_scene` (`chainId` or `detailName`) or batch `read_scenes` (`detailLevel: "chains"`).
 3. **Select Core Chain**
    - Inspect Section `3. Chain Details` (`3. 链路详解`).
    - Pick only the `###` interface chain(s) (L1 Interface -> L2 Orchestration -> L3 Core Module -> L4 Downstream/Config/Experiment/DB) relevant to the current task.
 4. **Expand Direct Dependencies**
    - Call `get_relations` with `direction: "deps"` (or `"both"` when evaluating blast radius) and `depth: 1`.
-   - Maintain a `visited` set of `<domainId>/<sceneId>` IDs. Read only direct dependencies (especially shared `infrastructure-index/v1` docs and sibling detail docs) required to answer the task.
+   - Maintain a `visited` set of `<domainId>/<sceneId>` IDs. Read only direct dependencies (especially shared `infrastructure-index/v1` docs and sibling detail docs via `detailName`) required to answer the task.
 5. **Verify Against Live Sources & Check Baseline Drift**
    - Call MCP `analyze_diff_impact` first to check in **one deterministic step** whether any repository `HEAD` diverged from pinned `commitId`s, which files changed, and which scenes are `direct` or 1-hop `dependent` impacted (do NOT manually loop `git rev-parse` / `git log` across repositories).
-   - Use the exact absolute `localPath` reported on `Repositories` in `read_scene` / `read_scenes` / `analyze_diff_impact` to inspect only the specific changed or referenced files (never blind-crawl parent directories `..` or drive roots).
+   - Use the exact absolute `localPath` reported on `Repositories` or corpus `Sources` in `read_scene` / `read_scenes` / `analyze_diff_impact` to inspect only the specific changed or referenced files/pages (never blind-crawl parent directories `..` or drive roots).
    - Emit an explicit verification table before proposing or editing code:
 
 ```markdown
-| Wiki Assertion | Live Evidence (Repo / File / Symbol) | Verdict |
+| Wiki Assertion | Live Evidence (Repo / Source / File / Symbol / Handle) | Verdict |
 | --- | --- | --- |
 | `mtop.example.checkin.do` calls `CheckinService#doCheckin` | `demo-app-server:src/checkin/CheckinService.ts#doCheckin` | Verified / Stale / Unreachable |
 ```
 
 ## Hard Stop Rules
 
+- **Stop & escalate on `decision === "escalate_to_agent"`**: Never answer a multi-target or figure/table audit via fast-path when coverage reports a missing entity/report or missing modality.
 - **Stop once evidence is sufficient**: Do not traverse the entire dependency graph.
 - **Stop on cycle, duplicate, or miss**: Never re-expand a scene already in `visited`. If no scene matches, stop and report a **knowledge coverage gap**.
 - **Never trust Section 4 (`Pending Confirmations` / `待确认项`)**: Treat pending items as unverified hypotheses only.
-- **Never infer "no impact" when a source is unreachable**: If a checkout is missing or an anchor is broken, report the gap explicitly.
+- **Never infer "no impact" when a source is unreachable**: If a checkout/source is missing or an anchor is broken, report the gap explicitly.
 - **Keep wiki read-only**: Report any stale facts or missing chains in your response; do not edit `domains/` unless explicitly switched to a maintenance skill.

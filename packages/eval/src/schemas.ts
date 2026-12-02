@@ -10,6 +10,9 @@ export const ROUTING_DIMENSIONS: readonly RoutingDimension[] = [
   "chain",
 ] as const;
 
+export const RouteDecisionSchema = z.enum(["fast_path", "escalate_to_agent"]);
+export type RouteDecision = z.infer<typeof RouteDecisionSchema>;
+
 export const RoutingTargetSetSchema = z.object({
   domains: z.array(z.string()).default([]),
   scenes: z.array(z.string()).default([]),
@@ -23,6 +26,7 @@ export const RoutingDatasetItemSchema = z.object({
   title: z.string().min(1).optional(),
   query: z.string().min(1),
   expected: RoutingTargetSetSchema,
+  expectedDecision: RouteDecisionSchema.optional(),
 });
 export type RoutingDatasetItem = z.infer<typeof RoutingDatasetItemSchema>;
 
@@ -42,6 +46,7 @@ export type RoutingDatasetFile = z.infer<typeof RoutingDatasetSchema>;
 export const RoutingPredictionItemSchema = z.object({
   id: z.string().min(1),
   predicted: RoutingTargetSetSchema,
+  decision: RouteDecisionSchema.optional(),
   visitedScenes: z.array(z.string()).optional(),
   toolCalls: z.number().int().nonnegative().optional(),
   latencyMs: z.number().nonnegative().optional(),
