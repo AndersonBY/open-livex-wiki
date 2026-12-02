@@ -29,7 +29,7 @@ import {
 } from "@open-livex-wiki/core";
 import { z } from "zod";
 
-export const MCP_PACKAGE_VERSION = "0.1.0";
+export const MCP_PACKAGE_VERSION = "0.2.0";
 export const DEFAULT_READ_SCENE_MAX_CHARS = 32_000;
 
 export interface WikiMcpServerOptions {

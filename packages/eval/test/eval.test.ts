@@ -108,10 +108,25 @@ describe("@open-livex-wiki/eval routing evaluation harness", () => {
       report.groups.partially_uncovered.dimensions.chain.normalizedF1,
     );
 
+    // v0.2.0 All-Scenes Complete Recall & Escalation Calibration on demo-wiki benchmark
+    expect(report.groups.all.allExpectedScenesHitCount).toBe(5);
+    expect(report.groups.all.allExpectedScenesHitRate).toBe(0.625);
+    expect(report.groups.fully_covered.allExpectedScenesHitRate).toBe(1);
+    expect(report.groups.partially_uncovered.allExpectedScenesHitRate).toBe(0);
+    expect(report.escalationCalibration).toEqual({
+      evaluatedItems: 8,
+      matchedDecisionCount: 8,
+      accuracy: 1,
+      falseFastPathCount: 0,
+      unnecessaryEscalationCount: 0,
+    });
+
     const markdown = formatRoutingReportMarkdown(report);
     expect(markdown).toContain("# Routing Evaluation Report");
     expect(markdown).toContain("## 1. Overall 4-Dimension Precision / Recall / F1");
     expect(markdown).toContain("## 2. Coverage Split Comparison");
+    expect(markdown).toContain("### All-Scenes Complete Recall");
+    expect(markdown).toContain("## 5. Escalation Calibration");
     expect(markdown).toContain("`live-interaction/lucky-draw-wheel`");
     expect(markdown).toContain("`demo-growth/invite-friends-task`");
   });
@@ -437,7 +452,7 @@ describe("examples/demo-wiki end-to-end validation & deterministic git fixture",
     expect(baseValidation.errorCount).toBe(0);
     expect(baseValidation.warningCount).toBe(0);
     expect(baseValidation.domainCount).toBe(3);
-    expect(baseValidation.sceneCount).toBe(3);
+    expect(baseValidation.sceneCount).toBe(4);
     expect(baseValidation.infrastructureCount).toBe(2);
 
     const configSdk = wiki.scenes.get("business-infrastructure/demo-config-sdk");
@@ -481,9 +496,10 @@ describe("examples/demo-wiki end-to-end validation & deterministic git fixture",
       const impactByScene = new Map(impact.impactedScenes.map((s) => [s.sceneId, s.impactType]));
       expect(impactByScene.get("demo-growth/daily-check-in")).toBe("direct");
       expect(impactByScene.get("demo-growth/points-mall-exchange")).toBe("dependent");
+      expect(impactByScene.get("demo-growth/retention-cost-audit")).toBe("dependent");
       expect(impactByScene.get("live-interaction/red-packet-rain")).toBe("dependent");
       expect(impact.summary.directImpactedCount).toBe(1);
-      expect(impact.summary.dependentImpactedCount).toBe(2);
+      expect(impact.summary.dependentImpactedCount).toBe(3);
     } finally {
       await fs.rm(tmpReposDir, { recursive: true, force: true });
     }

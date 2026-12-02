@@ -134,7 +134,7 @@ async function main() {
       `Expected exactly 5 tarballs, got ${producedFiles.length}`,
     );
 
-    // 2. Verify `workspace:*` was rewritten to `"0.1.0"` inside every packed package.json
+    // 2. Verify `workspace:*` was rewritten to the exact package version inside every packed package.json
     //    and ensure repository-only `docs/media/*` assets are excluded from npm tarballs.
     for (const tgzName of expectedTarballs) {
       const tgzPath = path.join(tmpPackDir, tgzName);
