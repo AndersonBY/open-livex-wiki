@@ -9,7 +9,7 @@ Use this skill ONLY in an explicit maintenance session to initialize a wiki or a
 
 ## 1. Human Boundary Confirmation & CLI Scaffolding First
 
-Before investigating code, confirm `<domainId>`, `<sceneId>`, `maintainers`, authoritative local source repository checkouts, and whether the entry is a business scene (`scene-index/v1`) or shared capability (`infrastructure-index/v1`).
+Before investigating code or document corpora, confirm `<domainId>`, `<sceneId>`, `maintainers`, authoritative local source checkouts/corpora, and whether the entry is a business scene (`scene-index/v1`) or shared capability (`infrastructure-index/v1`).
 
 **Always scaffold via `olw` CLI commands instead of manually deleting starter demo files or guessing YAML fields:**
 
@@ -25,27 +25,33 @@ olw schema scene-index/v1
 olw domain new <domainId> --title "<Domain Title>" --aliases "alias1,alias2" --maintainers "@team" --wiki <wikiDir>
 olw domain new business-infrastructure --title "Business Infrastructure" --infra --maintainers "@infra-maintainers" --wiki <wikiDir>
 
-# 4. Create scenes (auto-pins 40-char HEAD commitId, gitUrl, branch, localPath, and auto-detects infrastructure-index/v1 in infra domains; always pass --paths when multiple scenes share a repo!):
+# 4. Create code-backed scenes (auto-pins 40-char HEAD commitId, gitUrl, branch, localPath, and auto-detects infrastructure-index/v1 in infra domains; always pass --paths when multiple scenes share a repo!):
 olw scene new <domainId>/<sceneId> --title "<Scene Title>" --repo <localRepoDir1> --paths "src/<module>/" --depends-on "business-infrastructure/<sdk>" --wiki <wikiDir>
+
+# 5. Scaffold document/dataset corpus scenes (auto-pins sha256 + localPath + TOC-aligned pageRange anchors instead of fragmented 1-page-per-scene folders):
+olw ingest-docs <corpusDir> --domain <domainId> --source <sourceId> --wiki <wikiDir>
 ```
 
 ## 2. Four-Step Production Workflow
 
-1. **Pin Source Versions**
-   - `olw scene new --repo <localRepoDir>` automatically pins the immutable 40-char `HEAD` SHA (`git rev-parse HEAD`) and registers `localPath` in `wiki.config.yaml`. Never mix findings across unpinned commits.
+1. **Pin Source Versions (Hybrid: Git Repos + Content-Addressed Corpora)**
+   - **Git code repositories (`repositories`)**: `olw scene new --repo <localRepoDir>` automatically pins the immutable 40-char `HEAD` SHA (`git rev-parse HEAD`) and registers `localPath` in `wiki.config.yaml`.
+   - **Document / dataset corpora (`sources`)**: Pin non-Git PDFs, reports, or datasets via `sources` (`{ source, path, sha256, pageCount? }`) in scene frontmatter and register `sources[].localPath` in `wiki.config.yaml` (or scaffold automatically with `olw ingest-docs`). Never mix findings across unpinned commits or file hashes.
 2. **Two-Round Search Across Jargon Gaps**
-   - **Round 1 (Business Terms)**: Search PRDs, UI copy, routes, and domain jargon (`aliases`) to find initial candidate entry points.
-   - **Round 2 (Code Symbols)**: Pivot from confirmed interfaces, class names, config keys, event topics, and table names to find cross-repo callers, clients, and helper modules missed in Round 1.
+   - **Round 1 (Business Terms)**: Search PRDs, UI copy, routes, report titles, and domain jargon (`aliases`) to find initial candidate entry points.
+   - **Round 2 (Code Symbols & Designators)**: Pivot from confirmed interfaces, class names, config keys, event topics, table names, and document/program designators to find cross-repo callers, clients, and sidecar figures/tables missed in Round 1.
 3. **Top-Down & Bottom-Up Tracing**
-   - **Top-Down**: Trace `L1 Entry (HTTP/RPC/MQ/Job) -> L2 Orchestration -> L3 Core Business Module -> L4 Downstream Services / Config / Experiments / DB Tables`.
+   - **Top-Down**: Trace `L1 Entry (HTTP/RPC/MQ/Job) -> L2 Orchestration -> L3 Core Business Module -> L4 Downstream Services / Config / Experiments / DB Tables` (or document TOC -> section -> sidecar figures/tables).
    - **Bottom-Up**: Check callers, strategy registries, extension points, and fallback/compensation branches so secondary paths are not missed.
 4. **Compile OKF Markdown & Enforce Critical Authoring Rules** (Do **NOT** inspect `olw` CLI or `node_modules` dist files — the complete validator & anchor rules are specified right below):
-   - **Infrastructure Schema Rule**: Every entry inside `business-infrastructure` (or any domain listed in `wiki.config.yaml` `infrastructureDomains`) **MUST** use `schema: infrastructure-index/v1` (never `scene-index/v1`). `infrastructure-index/v1` supports `repositories` (including `paths`), `anchors`, `dependsOn`, and `confidence`, with free-form `##` Markdown sections (no 4-section requirement).
+   - **Infrastructure Schema Rule**: Every entry inside `business-infrastructure` (or any domain listed in `wiki.config.yaml` `infrastructureDomains`) **MUST** use `schema: infrastructure-index/v1` (never `scene-index/v1`). `infrastructure-index/v1` supports `repositories` (including `paths`), `sources`, `anchors`, `dependsOn`, and `confidence`, with free-form `##` Markdown sections (no 4-section requirement).
    - **Explicit `###` Chain Subheadings & Pending Clean Marker**: Under `## 3. Chain Details` (`## 3. 链路详解`), **every** call flow MUST start with a level-3 `### Chain N: <Name> (<API / Handler>)` subheading (parenthesized `<API / Handler>` is extracted as `entryPoint`). Under `## 4. Pending Confirmations` (`## 4. 待确认项`), write `None` or `无` (with no bullet items) when there are zero unresolved items.
-   - **Deterministic Code `anchors` & Repo Lookup Rules**: Attach `anchors:` (`{ repo, file, symbol?, kind? }`) on scenes backed by source repos. `symbol` accepts either a plain identifier (`doCheckin`, `CheckinService`, `CheckinConfig`, `RECORD_TABLE`) OR `Owner#member` / `Owner.member` (`CheckinController#doDailyCheckin`); `kind` is `"interface" | "class" | "function" | "config" | "table"`. `--check-anchors` resolves local checkouts via `wiki.config.yaml` `repositories[].localPath` -> `<reposDir>/<org>/<name>` -> `<reposDir>/<name>`.
-   - **Bilingual `aliases` Hygiene**: When user prompts, PRDs, or comments use Chinese (or multilingual jargon) alongside English code identifiers, include BOTH Chinese business terms (e.g. `"每日签到"`, `"签到领积分"`) AND English terms (`"check-in"`, `"daily-attendance"`) in `aliases`.
+   - **Deterministic Code & Multimodal Sidecar `anchors`**:
+     - **Code anchors** (`repo` + `file`, optional `symbol`, `kind: "interface" | "class" | "function" | "config" | "table"`): `symbol` accepts a plain identifier (`doCheckin`, `CheckinService`) OR `Owner#member` / `Owner.member`. `--check-anchors` resolves checkouts via `wiki.config.yaml` `repositories[].localPath` -> `<reposDir>/<org>/<name>` -> `<reposDir>/<name>`.
+     - **Document / multimodal sidecar anchors** (`source` + `file`, `kind: "document" | "section" | "figure" | "dataset"`): attach `pageRange: [start, end]` aligned to **native TOC/bookmark boundaries** (never create fragmented 1-page-per-scene folders), plus `sectionTitle`, canonical `assetId`, deterministic short `handle` (`FIG-1`, `SEC-1`), and `scopeNote` whenever a figure/table measures a scoped subset (e.g. `"R&D + procurement only, excludes O&S"`).
+   - **Bilingual & Designator `aliases` Hygiene**: Include BOTH Chinese/multilingual business terms and English identifiers, AND record punctuation variants for alphanumeric designators (e.g. `"FFG-62"` and `"FFG 62"`, `"SSBN-826"` and `"SSBN 826"`) so routing never misses hyphen/space mismatches.
    - **Confidence Breakdown Math**: `confidence` MUST strictly equal `min(architecture, chain, config, experiment)`.
-   - **Windows PowerShell UTF-8 & Heredoc Pitfall Warning**: Never use single-quoted PowerShell `` '`n' `` substitutions or legacy ANSI redirection (`>`) that corrupt YAML block sequences or CJK UTF-8 text. Scaffold with `olw domain new` / `olw scene new`, and when scripting edits on Windows use `[System.IO.File]::WriteAllText($path, $text, [System.Text.UTF8Encoding]::new($false))` or Node `fs.writeFileSync(path, text, "utf8")`.
+   - **Windows PowerShell UTF-8 & Heredoc Pitfall Warning**: Never use single-quoted PowerShell `` '`n' `` substitutions or legacy ANSI redirection (`>`) that corrupt YAML block sequences or CJK UTF-8 text. Scaffold with `olw domain new` / `olw scene new` / `olw ingest-docs`, and when scripting edits on Windows use `[System.IO.File]::WriteAllText($path, $text, [System.Text.UTF8Encoding]::new($false))` or Node `fs.writeFileSync(path, text, "utf8")`.
 
 ## 3. Canonical Copy-Paste Examples
 
@@ -149,7 +155,39 @@ Call `SharedConfig.initBiz(bizCode)` on startup and `SharedConfig.getData(key, f
 1. Always pass a deterministic fallback value so config-center outages do not break primary flows.
 ```
 
-## 4. Mandatory Validation Before Opening PR
+## 4. Document / Corpus Scene Snippet (Hybrid Pinning + Multimodal Sidecar Anchors)
+
+When indexing PDFs, reports, or datasets (scaffolded via `olw ingest-docs`), align each scene to native TOC/bookmark boundaries (avoid 1-page-per-scene folders), pin content-addressed `sources` with `sha256`, and attach rich `anchors` with `pageRange`, `sectionTitle`, `assetId`, `handle`, and `scopeNote`:
+
+```yaml
+aliases:
+  - FFG-62
+  - FFG 62
+  - constellation-class-frigate
+repositories: []
+sources:
+  - source: gao-reports
+    path: reports/GAO-25-107569.pdf
+    sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    pageCount: 184
+anchors:
+  - source: gao-reports
+    file: reports/GAO-25-107569.pdf
+    kind: section
+    pageRange: [42, 47]
+    sectionTitle: "Constellation-Class Frigate (FFG 62) Assessment"
+    handle: SEC-1
+  - source: gao-reports
+    file: reports/GAO-25-107569.pdf
+    kind: figure
+    pageRange: [45, 45]
+    sectionTitle: "Program Cost and Schedule"
+    assetId: "gao-25-107569:fig-ffg62-cost"
+    handle: FIG-1
+    scopeNote: "Bars show R&D + procurement only (excludes operations & sustainment)."
+```
+
+## 5. Mandatory Validation Before Opening PR
 
 ```bash
 olw validate --wiki <wikiDir> --strict --check-anchors
