@@ -1,0 +1,371 @@
+import type { IndexedDocument, PrecomputedDesignatorTiers } from "./document-types.js";
+
+export interface TermHit {
+  bestScore: number;
+  fields: Set<string>;
+  matchedHigherThanBody: boolean;
+  matchedCodeOrDetail: boolean;
+  matchedBodyText: boolean;
+}
+
+export const FIELD_DISPLAY_ORDER = [
+  "id",
+  "title",
+  "alias",
+  "chain",
+  "anchor",
+  "repo",
+  "source",
+  "summary",
+  "heading",
+  "detail",
+  "scene",
+  "code",
+  "body",
+];
+
+const EMPTY_FIELD_SET: Set<string> = new Set<string>();
+
+export const EMPTY_HIT = {
+  bestScore: 0,
+  fields: EMPTY_FIELD_SET,
+  matchedHigherThanBody: false,
+  matchedCodeOrDetail: false,
+  matchedBodyText: false,
+};
+
+export function scoreTermAgainstDoc(term: string, doc: IndexedDocument, label?: RegExp): TermHit {
+  if (
+    (label && !label.test(doc.allTextLower)) ||
+    (doc.shortIdCollapsed !== term &&
+      doc.titleCollapsed !== term &&
+      !doc.allTextLower.includes(term) &&
+      !doc.reverseCandidatesLower.some((rc) => term.length > rc.length && term.includes(rc)))
+  ) {
+    return {
+      bestScore: 0,
+      fields: EMPTY_FIELD_SET,
+      matchedHigherThanBody: false,
+      matchedCodeOrDetail: false,
+      matchedBodyText: false,
+    };
+  }
+
+  let best = 0;
+  const fields = new Set<string>();
+  let matchedHigherThanBody = false;
+  let matchedCodeOrDetail = false;
+  let matchedBodyText = false;
+
+  function record(score: number, field: string, tier: "high" | "code" | "body"): void {
+    if (score <= 0) {
+      return;
+    }
+    best = Math.max(best, score);
+    fields.add(field);
+    if (tier === "high") {
+      matchedHigherThanBody = true;
+    } else if (tier === "code") {
+      matchedCodeOrDetail = true;
+    } else {
+      matchedBodyText = true;
+    }
+  }
+
+  // Tier 1: id / shortId, title, aliases
+  const idLower = doc.idLower;
+  const shortIdLower = doc.shortIdLower;
+  if (idLower === term || shortIdLower === term || doc.shortIdCollapsed === term) {
+    record(120, "id", "high");
+  } else if (idLower.startsWith(term) || shortIdLower?.startsWith(term)) {
+    record(86, "id", "high");
+  } else if (idLower.includes(term)) {
+    record(66, "id", "high");
+  } else if (shortIdLower && shortIdLower.length >= 3 && term.includes(shortIdLower)) {
+    record(58, "id", "high");
+  }
+
+  const titleLower = doc.titleLower;
+  if (titleLower === term || doc.titleCollapsed === term) {
+    record(115, "title", "high");
+  } else if (titleLower.startsWith(term)) {
+    record(84, "title", "high");
+  } else if (titleLower.includes(term)) {
+    record(64, "title", "high");
+  } else if (titleLower.length >= 2 && term.length >= 2 && term.includes(titleLower)) {
+    record(58, "title", "high");
+  }
+
+  for (const aliasLower of doc.aliasesLower) {
+    if (aliasLower === term) {
+      record(110, "alias", "high");
+    } else if (aliasLower.startsWith(term)) {
+      record(80, "alias", "high");
+    } else if (aliasLower.includes(term)) {
+      record(60, "alias", "high");
+    } else if (aliasLower.length >= 2 && term.length >= 2 && term.includes(aliasLower)) {
+      record(56, "alias", "high");
+    }
+  }
+
+  // Tier 2: chainNames, anchors, repositories, sources
+  for (const cLower of doc.chainTermsLower) {
+    if (cLower === term) {
+      record(95, "chain", "high");
+    } else if (cLower.startsWith(term)) {
+      record(72, "chain", "high");
+    } else if (cLower.includes(term)) {
+      record(52, "chain", "high");
+    } else if (cLower.length >= 3 && term.length >= 3 && term.includes(cLower)) {
+      record(46, "chain", "high");
+    }
+  }
+
+  for (const anchorTerm of doc.anchorTerms) {
+    const aLower = anchorTerm.lower;
+    const baseName = anchorTerm.base;
+    if (aLower === term || baseName === term) {
+      record(92, "anchor", "high");
+    } else if (baseName.startsWith(term) || aLower.startsWith(term)) {
+      record(68, "anchor", "high");
+    } else if (aLower.includes(term)) {
+      record(50, "anchor", "high");
+    } else if (baseName.length >= 3 && term.includes(baseName)) {
+      record(44, "anchor", "high");
+    }
+  }
+
+  for (const repoTerm of doc.repoTerms) {
+    const rLower = repoTerm.lower;
+    const repoBase = repoTerm.base;
+    if (rLower === term || repoBase === term) {
+      record(82, "repo", "high");
+    } else if (rLower.includes(term)) {
+      record(44, "repo", "high");
+    } else if (repoBase.length >= 3 && term.includes(repoBase)) {
+      record(38, "repo", "high");
+    }
+  }
+
+  for (const srcTerm of doc.sourceTerms) {
+    const sLower = srcTerm.lower;
+    const srcBase = srcTerm.base;
+    if (sLower === term || srcBase === term) {
+      record(82, "source", "high");
+    } else if (sLower.includes(term)) {
+      record(44, "source", "high");
+    } else if (srcBase.length >= 3 && term.includes(srcBase)) {
+      record(38, "source", "high");
+    }
+  }
+
+  // Domain child high-tier terms (include reverse substring check)
+  for (const chLower of doc.childHighTermsLower) {
+    if (chLower === term) {
+      record(72, "scene", "high");
+    } else if (chLower.startsWith(term)) {
+      record(52, "scene", "high");
+    } else if (chLower.includes(term)) {
+      record(40, "scene", "high");
+    } else if (chLower.length >= 2 && term.length >= 2 && term.includes(chLower)) {
+      record(38, "scene", "high");
+    }
+  }
+
+  for (const chAnchor of doc.childAnchorTerms) {
+    if (chAnchor.lower === term || chAnchor.base === term) {
+      record(64, "anchor", "high");
+    } else if (chAnchor.lower.includes(term)) {
+      record(38, "anchor", "high");
+    }
+  }
+
+  for (const chRepo of doc.childRepoTerms) {
+    if (chRepo.lower === term || chRepo.base === term) {
+      record(58, "repo", "high");
+    } else if (chRepo.lower.includes(term)) {
+      record(34, "repo", "high");
+    }
+  }
+
+  for (const chSrc of doc.childSourceTerms) {
+    if (chSrc.lower === term || chSrc.base === term) {
+      record(58, "source", "high");
+    } else if (chSrc.lower.includes(term)) {
+      record(34, "source", "high");
+    }
+  }
+
+  // Tier 3 & Tier 4: gated by single O(1) pre-concatenated lowercase check
+  if (doc.tier34GateLower.includes(term)) {
+    const summaryLower = doc.summaryLower;
+    if (summaryLower === term) {
+      record(60, "summary", "high");
+    } else if (summaryLower.includes(term)) {
+      record(36, "summary", "high");
+    }
+
+    for (const hLower of doc.headingsLower) {
+      if (hLower === term) {
+        record(56, "heading", "high");
+      } else if (hLower.includes(term)) {
+        record(34, "heading", "high");
+      }
+    }
+
+    for (const dLower of doc.detailTitlesLower) {
+      if (dLower === term) {
+        record(62, "detail", "high");
+      } else if (dLower.includes(term)) {
+        record(38, "detail", "high");
+      }
+    }
+
+    if (term.length >= 2) {
+      for (const span of doc.codeSpans) {
+        if (span.lower === term || span.parts.includes(term)) {
+          record(28, "code", "code");
+        } else if (span.lower.includes(term)) {
+          record(22, "code", "code");
+        }
+      }
+
+      for (const bodyLower of doc.bodySourcesLower) {
+        if (bodyLower.includes(term)) {
+          record(16, "body", "body");
+          break;
+        }
+      }
+
+      for (const dBodyLower of doc.detailBodySourcesLower) {
+        if (dBodyLower.includes(term)) {
+          record(14, "detail", "code");
+          break;
+        }
+      }
+
+      for (const cBodyLower of doc.childBodySourcesLower) {
+        if (cBodyLower.includes(term)) {
+          record(12, "body", "body");
+          break;
+        }
+      }
+    }
+  }
+
+  return {
+    bestScore: best,
+    fields,
+    matchedHigherThanBody,
+    matchedCodeOrDetail,
+    matchedBodyText,
+  };
+}
+
+export function scoreDesignatorsAgainstDoc(
+  designators: readonly string[],
+  doc: IndexedDocument,
+): { hit: TermHit; matchedSnippetTerm?: string } {
+  let best = 0;
+  const fields = new Set<string>();
+  let matchedHigherThanBody = false;
+  let matchedCodeOrDetail = false;
+  let matchedBodyText = false;
+  let matchedSnippetTerm: string | undefined;
+
+  let tiers: PrecomputedDesignatorTiers;
+  function record(score: number, field: string, tier: "high" | "code" | "body", d: string): void {
+    best = Math.max(best, score);
+    fields.add(field);
+    if (tier === "high") {
+      matchedHigherThanBody = true;
+    } else if (tier === "code") {
+      matchedCodeOrDetail = true;
+      matchedSnippetTerm ??= tiers.rawByDesignator.get(d);
+    } else {
+      matchedBodyText = true;
+      matchedSnippetTerm ??= tiers.rawByDesignator.get(d);
+    }
+  }
+
+  for (let idx = 0; idx < designators.length; idx++) {
+    const d = designators[idx]!;
+    tiers = doc.designatorsFor?.(d) ?? doc.designators;
+    if (!tiers.all.has(d)) {
+      continue;
+    }
+    // Slight discount only when matching a stripped sub-designator (e.g. `r44972` from `CRS-R44972`)
+    const weight = idx === 0 ? 1 : 0.92;
+
+    if (tiers.id.has(d)) {
+      const idExact = doc.idCollapsed === d || doc.shortIdCollapsed === d;
+      record(Math.round((idExact ? 115 : 66) * weight), "id", "high", d);
+    }
+    if (tiers.title.has(d)) {
+      const titleExact = doc.titleCollapsed === d;
+      record(Math.round((titleExact ? 112 : 78) * weight), "title", "high", d);
+    }
+    if (tiers.alias.has(d)) {
+      record(Math.round(108 * weight), "alias", "high", d);
+    }
+    if (tiers.chain.has(d)) {
+      record(Math.round(94 * weight), "chain", "high", d);
+    }
+    if (tiers.anchor.has(d)) {
+      record(Math.round(92 * weight), "anchor", "high", d);
+    }
+    if (tiers.repo.has(d)) {
+      record(Math.round(80 * weight), "repo", "high", d);
+    }
+    if (tiers.source.has(d)) {
+      record(Math.round(80 * weight), "source", "high", d);
+    }
+    if (tiers.scene.has(d)) {
+      record(Math.round(70 * weight), "scene", "high", d);
+    }
+    if (tiers.detail.has(d)) {
+      record(Math.round(60 * weight), "detail", "high", d);
+    }
+    if (tiers.summary.has(d)) {
+      record(Math.round(56 * weight), "summary", "high", d);
+    }
+    if (tiers.heading.has(d)) {
+      record(Math.round(52 * weight), "heading", "high", d);
+    }
+    if (tiers.code.has(d)) {
+      record(Math.round(48 * weight), "code", "code", d);
+    }
+    if (tiers.body.has(d)) {
+      // Formal model/report designators in body tables/prose carry much stronger identity signal than casual words
+      record(Math.round(46 * weight), "body", "body", d);
+    }
+  }
+
+  return {
+    hit: {
+      bestScore: best,
+      fields,
+      matchedHigherThanBody,
+      matchedCodeOrDetail,
+      matchedBodyText,
+    },
+    ...(matchedSnippetTerm ? { matchedSnippetTerm } : {}),
+  };
+}
+
+export function mergeTermHits(a: TermHit, b: TermHit): TermHit {
+  if (b.bestScore === 0) {
+    return a;
+  }
+  if (a.bestScore === 0) {
+    return b;
+  }
+  const mergedFields = new Set<string>([...a.fields, ...b.fields]);
+  return {
+    bestScore: Math.max(a.bestScore, b.bestScore),
+    fields: mergedFields,
+    matchedHigherThanBody: a.matchedHigherThanBody || b.matchedHigherThanBody,
+    matchedCodeOrDetail: a.matchedCodeOrDetail || b.matchedCodeOrDetail,
+    matchedBodyText: a.matchedBodyText || b.matchedBodyText,
+  };
+}

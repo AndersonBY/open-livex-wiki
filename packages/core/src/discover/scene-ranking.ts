@@ -1,0 +1,236 @@
+import type { SceneDiscoveryItem } from "../types.js";
+import type { PrecomputedWikiIndex } from "./index-builder.js";
+import { fieldBounds, termRows } from "./postings.js";
+import { EMPTY_LIST } from "./scene-document.js";
+import { coordinationBonus, evaluatePreparedQuery, type PreparedQueryPlan } from "./scoring.js";
+
+export function filterWeakBodyOnlyHits<T extends { score?: number; matchedFields?: string[] }>(
+  items: T[],
+): T[] {
+  if (items.length <= 1) {
+    return items;
+  }
+  let topStructuredScore = 0;
+  for (const item of items) {
+    const hasStructuredField = item.matchedFields?.some((f) => f !== "body") ?? false;
+    if (hasStructuredField && (item.score ?? 0) > topStructuredScore) {
+      topStructuredScore = item.score ?? 0;
+    }
+  }
+  if (topStructuredScore < 65) {
+    return items;
+  }
+  const minBodyOnlyScore = Math.max(25, Math.round(topStructuredScore * 0.25));
+  return items.filter((item) => {
+    const isBodyOnly =
+      item.matchedFields !== undefined &&
+      item.matchedFields.length === 1 &&
+      item.matchedFields[0] === "body";
+    return !isBodyOnly || (item.score ?? 0) >= minBodyOnlyScore;
+  });
+}
+
+export function rankSceneCandidates(
+  q: string,
+  plan: PreparedQueryPlan,
+  index: PrecomputedWikiIndex,
+  scope: ReadonlySet<number> | undefined,
+  window: number | undefined,
+): Array<{
+  item: SceneDiscoveryItem;
+  snippetTerms?: string[];
+  pinpointTerms?: string[];
+  pinpointDesignators?: ReadonlySet<string>;
+}> {
+  const ordered: number[] = [];
+  const groupCounts = new Uint32Array(index.sceneCount);
+  const groupRows: Set<number>[] = [];
+  const reverse = new Set<number>();
+  const collect = (term: string, rows: Set<number>, trackReverse = true) => {
+    for (const row of termRows(index, term)) rows.add(row);
+    const exact = index.collapsedPostings.get(term);
+    if (exact)
+      for (const row of exact) {
+        rows.add(row);
+        if (trackReverse) reverse.add(row);
+      }
+    for (let start = 0; start + 1 < term.length; start++) {
+      const lengths = index.reverseLengths.get(term.slice(start, start + 2));
+      if (!lengths) continue;
+      for (const length of lengths)
+        if (length < term.length && start + length <= term.length) {
+          const posting = index.reversePostings.get(term.slice(start, start + length));
+          if (posting)
+            for (const row of posting) {
+              rows.add(row);
+              if (trackReverse) reverse.add(row);
+            }
+        }
+    }
+  };
+  const phraseRows = new Set<number>();
+  collect(plan.tokenized.normalizedPhrase, phraseRows);
+  const phraseForward = new Set([
+    ...termRows(index, plan.tokenized.normalizedPhrase),
+    ...(index.collapsedPostings.get(plan.tokenized.normalizedPhrase) ?? EMPTY_LIST),
+  ]);
+
+  const prune = window !== undefined && window > 0 && window < (scope?.size ?? index.sceneCount);
+  const ceilings = new Float64Array(prune ? index.sceneCount : 0);
+  const bestGroups = new Float64Array(ceilings.length * 4);
+  const specific = new Uint32Array(ceilings.length);
+  for (const [groupIndex, group] of plan.tokenized.groups.entries()) {
+    reverse.clear();
+    const rows = new Set<number>();
+    groupRows.push(rows);
+    for (const term of [group.primary, group.rawToken, ...group.threeGrams, ...group.twoGrams])
+      if (term) collect(term, rows);
+    if (/^[a-z]-[a-z]{4,}$/.test(group.primary)) collect(group.primary.replace("-", " "), rows);
+    const canonicalHits = plan.designatorMatches[groupIndex];
+    if (canonicalHits) for (const row of canonicalHits.keys()) rows.add(row);
+    const cooccurring = new Set<number>();
+    if (group.subTokens && group.subTokens.length >= 2) {
+      const seen = new Set<number>();
+      for (const part of group.subTokens) {
+        const partRows = new Set<number>();
+        collect(part, partRows, false);
+        for (const row of partRows) {
+          if (seen.has(row)) {
+            rows.add(row);
+            cooccurring.add(row);
+          } else seen.add(row);
+        }
+      }
+    }
+    const gramFallback =
+      group.twoGrams.length ||
+      group.threeGrams.length ||
+      group.isStrippedStem ||
+      /^[a-z]-[a-z]{4,}$/.test(group.primary);
+    const bounds =
+      prune && rows.size && !gramFallback ? fieldBounds(index, group.primary) : undefined;
+    const collapsed = index.collapsedPostings.get(group.primary);
+    for (const row of rows)
+      if (!scope || scope.has(row)) {
+        if (prune) {
+          const canonicalScore = canonicalHits?.get(row) ?? 0;
+          const base = Math.max(
+            bounds?.[row] ?? 0,
+            canonicalScore,
+            reverse.has(row) ? (collapsed?.includes(row) ? 120 : 58) : 0,
+          );
+          const maximum = gramFallback
+            ? Number.POSITIVE_INFINITY
+            : !canonicalScore && cooccurring.has(row)
+              ? Math.max(88, base)
+              : base;
+          let value = Math.max(1, Math.round(maximum * plan.groupIdf[groupIndex]!.multiplier));
+          const offset = row * 4;
+          for (let slot = offset; slot < offset + 4 && value; slot++) {
+            const prior = bestGroups[slot]!;
+            if (value > prior) {
+              bestGroups[slot] = value;
+              value = prior;
+            }
+          }
+          if (!plan.useCorpusIdf || plan.groupIdf[groupIndex]!.docRatio <= 0.35) specific[row]!++;
+        }
+        if (groupCounts[row]!++ === 0) ordered.push(row);
+      }
+  }
+  const hits: Array<{
+    item: SceneDiscoveryItem;
+    score: number;
+    matchedFields?: string[];
+    snippetTerms?: string[];
+    pinpointTerms?: string[];
+    pinpointDesignators?: ReadonlySet<string>;
+  }> = [];
+
+  const wantsChart = /\b(?:performance|charts?|figures?)\b|原图|图表/i.test(q);
+  for (const row of phraseRows)
+    if (!groupCounts[row] && (!scope || scope.has(row))) ordered.push(row);
+  if (prune) {
+    for (const row of ordered) {
+      const matched = groupCounts[row]!,
+        count = specific[row]!;
+      const offset = row * 4;
+      ceilings[row] =
+        bestGroups[offset]! +
+        bestGroups[offset + 1]! +
+        bestGroups[offset + 2]! +
+        bestGroups[offset + 3]!;
+      ceilings[row]! += coordinationBonus(
+        matched,
+        count,
+        plan.tokenized.groups.length,
+        plan.useCorpusIdf,
+      );
+      if (phraseRows.has(row))
+        ceilings[row]! += Math.round(
+          (phraseForward.has(row) ? 120 : 58) * plan.phraseIdfMultiplier,
+        );
+      if (wantsChart) ceilings[row]! += 24;
+      for (const phrase of plan.selectiveBigrams)
+        if (phrase.rows.has(row)) ceilings[row]! += phrase.highBoost;
+    }
+    ordered.sort((left, right) => ceilings[right]! - ceilings[left]!);
+  }
+  const leaders: number[] = [];
+  for (const row of ordered) {
+    if (prune && leaders.length === window && ceilings[row]! < leaders[0]!) break;
+    const { scene, repoNames, sourceNames, chainNames, doc } = index.scenes[row]!.entry;
+    const groups: number[] = [];
+    for (let idx = 0; idx < groupRows.length; idx++) if (groupRows[idx]!.has(row)) groups.push(idx);
+    const evalRes = evaluatePreparedQuery(plan, doc, true, groups, phraseRows.has(row), row);
+    if (evalRes.score <= 0) {
+      continue;
+    }
+    if (wantsChart && index.scenes[row]!.hasChartEvidence) evalRes.score += 24;
+
+    if (
+      prune &&
+      evalRes.matchedFields.some((field) => field !== "body") &&
+      (leaders.length < window! || evalRes.score > leaders[0]!)
+    ) {
+      if (leaders.length === window) leaders.shift();
+      let at = leaders.length;
+      while (at && leaders[at - 1]! > evalRes.score) at--;
+      leaders.splice(at, 0, evalRes.score);
+    }
+    const item: SceneDiscoveryItem = {
+      id: scene.id,
+      domainId: scene.domainId,
+      sceneId: scene.sceneId,
+      kind: scene.kind,
+      title: scene.frontmatter.title,
+      aliases: scene.frontmatter.aliases,
+      summary: scene.frontmatter.summary,
+      maintainers: scene.frontmatter.maintainers,
+      ...(scene.frontmatter.confidence !== undefined
+        ? { confidence: scene.frontmatter.confidence }
+        : {}),
+      dependsOn: scene.frontmatter.dependsOn,
+      repositories: repoNames,
+      ...(sourceNames.length > 0 ? { sources: sourceNames } : {}),
+      chainNames,
+      hasPendingConfirmations: scene.hasPendingConfirmations,
+      detailCount: scene.details.length,
+      relativePath: scene.relativePath,
+      score: evalRes.score,
+      ...(evalRes.matchedFields.length > 0 ? { matchedFields: evalRes.matchedFields } : {}),
+    };
+    hits.push({
+      item,
+      score: evalRes.score,
+      matchedFields: item.matchedFields,
+      snippetTerms: evalRes.bodySnippetTerms,
+      pinpointTerms: evalRes.pinpointTerms,
+      pinpointDesignators: evalRes.pinpointDesignators,
+    });
+  }
+
+  const filtered = filterWeakBodyOnlyHits(hits);
+  filtered.sort((a, b) => b.score - a.score || a.item.id.localeCompare(b.item.id));
+  return filtered;
+}

@@ -5,7 +5,7 @@ import {
   KEBAB_CASE_REGEX,
   SCENE_REF_REGEX,
   SHA256_HEX_REGEX,
-} from "./utils.js";
+} from "./utils/paths.js";
 
 export const WikiRepoConfigSchema = z.object({
   repo: z.string().min(1),
