@@ -105,6 +105,7 @@ export const AnchorSchema = z
       .tuple([z.number().int().positive(), z.number().int().positive()])
       .refine(([s, e]) => s <= e, "pageRange start must be <= end")
       .optional(),
+    caption: z.string().min(1).optional(),
     sectionTitle: z.string().min(1).optional(),
     assetId: z.string().min(1).optional(),
     handle: z

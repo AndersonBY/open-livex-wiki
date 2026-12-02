@@ -150,6 +150,7 @@ export interface MatchedAnchorSummary {
   symbol?: string;
   kind?: AnchorKind;
   pageRange?: [number, number];
+  caption?: string;
   sectionTitle?: string;
   assetId?: string;
   handle?: string;
@@ -211,6 +212,7 @@ export interface EvidenceHandleItem {
   source?: string;
   file: string;
   pageRange?: [number, number];
+  caption?: string;
   sectionTitle?: string;
   assetId?: string;
   scopeNote?: string;

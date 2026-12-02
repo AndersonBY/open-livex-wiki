@@ -19,7 +19,7 @@
       "!**/dist",
       "!**/dist-lib",
       "!**/node_modules",
-      "!**/coverage",
+      "!packages/*/coverage",
       "!**/*.tsbuildinfo",
       "!**/*.md"
     ]

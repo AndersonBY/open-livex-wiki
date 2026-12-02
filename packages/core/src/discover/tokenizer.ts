@@ -78,7 +78,7 @@ export interface TokenizedQueryGroup {
   twoGrams: string[];
   /** Decomposed identifier sub-tokens for snake_case / kebab-case / camelCase / filename queries (e.g. "settings_api.py" -> ["settings", "api"]) */
   subTokens?: string[];
-  /** Canonical alphanumeric designator variants (e.g. "FFG-62" -> ["ffg62"], "CRS-R44972" -> ["crsr44972", "r44972"]) */
+  /** Canonical alphanumeric designator variants (e.g. "AX-12" -> ["ax12"], "ORG-R12345" -> ["orgr12345", "r12345"]) */
   designators?: string[];
 }
 
@@ -211,7 +211,7 @@ function extractIdentifierSubTokens(rawAsciiToken: string, lowerPrimary: string)
 /**
  * Smart CJK + Mixed-Script + Designator-Aware tokenizer for progressive discovery queries.
  * - Splits on whitespace and punctuation while preserving `.`, `-`, `_`, `#` inside identifiers/filenames.
- * - Canonicalizes alphanumeric designators (`"FFG-62"` / `"FFG 62"` -> `"ffg62"`, `"CRS-R44972"` -> `["crsr44972", "r44972"]`).
+ * - Canonicalizes alphanumeric designators (`"AX-12"` / `"AX 12"` -> `"ax12"`, `"ORG-R12345"` -> `["orgr12345", "r12345"]`).
  * - Splits CJK <-> ASCII/number transitions (`"iOS内购"` -> `["ios", "内购"]`, `"LLM网关"` -> `["llm", "网关"]`).
  * - Strips Chinese filler/stop particles when remaining CJK length >= 2.
  * - Emits overlapping CJK 2-grams and 3-grams for CJK compound tokens of length >= 3.
@@ -273,7 +273,7 @@ export function tokenizeDiscoveryQuery(query: string): TokenizedDiscoveryQuery {
     const segment = rawSegments[idx]!;
     const nextSeg = rawSegments[idx + 1];
 
-    // Coalesce adjacent space-separated designators (e.g. "FFG 62", "SSBN 826", "CRS R44972", "ATP 7-100.1")
+    // Coalesce adjacent space-separated designators (e.g. "AX 12" and "ORG R12345").
     if (
       nextSeg &&
       !CJK_CHAR_REGEX.test(segment) &&

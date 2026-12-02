@@ -1,43 +1,36 @@
+import { discoverScenes, inspectSceneCoverageData } from "./discover.js";
 import {
-  discoverScenes,
-  extractDesignatorMentions,
-  extractDesignatorTokens,
-  formatAnchorSummaryLabel,
-  inspectSceneCoverageData,
-  sourceYearMentions,
-} from "./discover.js";
+  aligns,
+  anchorMatches,
+  matchesTarget,
+  sourceIdentity,
+  extractResolvedTargets,
+  type SectionScope,
+  type ResolvedCoverageTarget,
+} from "./coverage/targets.js";
+import { buildEvidenceHandles } from "./coverage/handles.js";
+import { prepareVisualQuery, missingVisualNames, visualAnchor } from "./coverage/visuals.js";
 import type {
   Anchor,
-  EvidenceHandleItem,
   LoadedWiki,
   RouteCoverageOptions,
   RouteCoverageResult,
   RouteModality,
-  SceneDiscoveryItem,
   SceneDoc,
 } from "./types.js";
 
-const FIGURE_MODALITY_EN_REGEX = /\b(?:figures?|charts?|bar\s+charts?|program\s+performance)\b/i;
-const FIGURE_MODALITY_CJK_REGEX = /(?:原图|图题|配图|条形图|柱状图|折线图)/;
+const FIGURE_MODALITY_EN_REGEX = /\b(?:figures?|fig\.?|charts?|graphs?)\b/i;
+const FIGURE_MODALITY_CJK_REGEX = /(?:原图|图题|图表|配图|条形图|柱状图|折线图)/;
 
 const TABLE_MODALITY_EN_REGEX = /\btables?\b/i;
 const TABLE_MODALITY_CJK_REGEX = /数据表/;
 
-const IMAGE_FILE_EXT_REGEX = /\.(?:png|jpg|jpeg|webp|svg|gif)$/i;
 const MARKDOWN_IMAGE_REGEX = /!\[[^\]]*\]\([^)\s]+(?:\s+"[^"]*")?\)/;
 
 const PENDING_HEADING_REGEX =
   /^ {0,3}#{1,6}\s+(?:4\s*[.、:：)\]]\s*)?(?:待确认项|Pending Confirmations)(?:$|\s|[:：(/（-])/i;
 const ANY_HEADING_REGEX = /^ {0,3}#{1,6}\s+\S/;
 const GFM_TABLE_SEP_REGEX = /^\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?$/;
-
-interface ResolvedCoverageTarget {
-  label: string;
-  literalDesignator?: RegExp;
-  sourceYear?: { prefix: RegExp; year: RegExp; short: string };
-  designatorVariants: string[];
-  normalizedTerms: string[];
-}
 
 function stripFencedCodeBlocks(markdown: string): string {
   const lines = markdown.split(/\r?\n/);
@@ -96,14 +89,6 @@ function hasProseMarkdownTable(markdown: string): boolean {
 function hasMarkdownImage(markdown: string): boolean {
   const withoutCode = stripFencedCodeBlocks(markdown);
   return MARKDOWN_IMAGE_REGEX.test(withoutCode);
-}
-
-function visualAnchor(anchor: Anchor, modality: "figure" | "table"): boolean {
-  return modality === "table"
-    ? anchor.kind === "table" || anchor.kind === "dataset"
-    : anchor.kind === "figure" ||
-        IMAGE_FILE_EXT_REGEX.test(anchor.file) ||
-        /^FIG(?:[-_]|$)/i.test(anchor.handle ?? "");
 }
 
 function sceneSatisfiesModality(scene: SceneDoc, modality: RouteModality): boolean {
@@ -188,281 +173,6 @@ function detectRequiredModalities(
   return ordered;
 }
 
-function extractResolvedTargets(
-  wiki: LoadedWiki,
-  texts: readonly string[],
-  explicitTargets?: readonly string[],
-): ResolvedCoverageTarget[] {
-  const targets: ResolvedCoverageTarget[] = [];
-  const seenVariantKeys = new Set<string>();
-
-  function registerTarget(
-    label: string,
-    designatorVariants: string[],
-    normalizedTerms: string[],
-  ): void {
-    const trimmedLabel = label.trim();
-    if (!trimmedLabel) {
-      return;
-    }
-    const primaryKey = designatorVariants[0] ?? trimmedLabel.toLowerCase().replace(/[\s_-]+/g, " ");
-
-    // Deduplicate if any canonical designator variant or key already belongs to an existing target
-    if (seenVariantKeys.has(primaryKey) || designatorVariants.some((v) => seenVariantKeys.has(v))) {
-      return;
-    }
-
-    seenVariantKeys.add(primaryKey);
-    for (const v of designatorVariants) {
-      seenVariantKeys.add(v);
-    }
-
-    const year = /^([a-z]+)\s+(19[7-9]\d|20[0-4]\d)$/.exec(trimmedLabel.toLowerCase());
-    targets.push({
-      ...(year
-        ? {
-            sourceYear: {
-              prefix: new RegExp(`(?:^|[^a-z0-9])${year[1]}(?![a-z])`),
-              year: new RegExp(`(?:^|[^a-z0-9])(?:fy)?${year[2]}(?![0-9])`),
-              short: `${year[1]}-${year[2]!.slice(-2)}-`,
-            },
-          }
-        : {}),
-      label: trimmedLabel,
-      ...(designatorVariants.length
-        ? {
-            literalDesignator: new RegExp(
-              `(?<![a-z0-9])(?:${normalizedTerms.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})(?![a-z0-9])`,
-              "i",
-            ),
-          }
-        : {}),
-      designatorVariants,
-      normalizedTerms,
-    });
-  }
-
-  // 1. Explicit caller targets preserve caller-chosen display label
-  for (const rawTarget of explicitTargets ?? []) {
-    const trimmed = rawTarget.trim();
-    if (!trimmed) {
-      continue;
-    }
-    const desigs = extractDesignatorTokens(trimmed);
-    const lower = trimmed.toLowerCase();
-    const spaced = lower.replace(/[-_/]+/g, " ").trim();
-    const terms = Array.from(new Set([lower, ...(spaced !== lower ? [spaced] : [])])).filter(
-      (t) => t.length > 0,
-    );
-    registerTarget(trimmed, desigs, terms);
-  }
-
-  // 2. Auto-extracted designators from query + queries
-  for (const text of texts) {
-    if (!text) {
-      continue;
-    }
-    for (const mention of extractDesignatorMentions(text)) {
-      const lower = mention.raw.toLowerCase();
-      registerTarget(mention.raw, mention.variants, [lower]);
-    }
-  }
-
-  const modelPrefixes = new Set(
-    targets
-      .filter((t) => t.designatorVariants.length && /^[a-z]+[- ]\d+[a-z]?$/i.test(t.label))
-      .map((t) => /^[a-z]+/i.exec(t.label)?.[0]?.toLowerCase()),
-  );
-  for (const text of texts) {
-    for (const match of sourceYearMentions(text)) {
-      const prefix = match[1]!;
-      if (modelPrefixes.has(prefix.toLowerCase())) continue;
-      if (prefix === prefix.toLowerCase()) {
-        const namedSeries = new RegExp(`(?:^|[^a-z0-9])${prefix}(?:[-_ ]|$)`, "i");
-        if (
-          !Array.from(wiki.scenes.values()).some((scene) => namedSeries.test(sourceIdentity(scene)))
-        )
-          continue;
-      }
-      registerTarget(match[0], [], [match[0].toLowerCase()]);
-    }
-  }
-  return targets;
-}
-
-function matchesTarget(
-  text: string,
-  target: ResolvedCoverageTarget,
-  designators?: ReadonlySet<string>,
-): boolean {
-  const lower = designators ? text : text.toLowerCase();
-  const year = target.sourceYear;
-  if (year) return year.prefix.test(lower) && (year.year.test(lower) || lower.includes(year.short));
-  if (!target.literalDesignator)
-    return target.normalizedTerms.some((term) => term.length >= 2 && lower.includes(term));
-  if (target.literalDesignator.test(text)) return true;
-  const keys = designators ?? new Set(extractDesignatorTokens(text));
-  return target.designatorVariants.some((key) => keys.has(key));
-}
-
-function sourceIdentity(scene: SceneDoc): string {
-  const meta = scene.frontmatter;
-  return [
-    scene.id,
-    scene.sceneId,
-    meta.title,
-    ...meta.repositories.flatMap((repo) => [repo.repo, repo.gitUrl]),
-    ...(meta.sources ?? []).flatMap((source) => [source.source, source.path]),
-    ...new Set(
-      meta.anchors
-        ?.filter((anchor) => anchor.kind === "document" || /\.(pdf|docx?)$/i.test(anchor.file))
-        .map((anchor) => anchor.file),
-    ),
-  ].join("\n");
-}
-
-function anchorMatches(anchor: Anchor, target: ResolvedCoverageTarget): boolean {
-  return matchesTarget([anchor.sectionTitle, anchor.scopeNote, anchor.symbol].join("\n"), target);
-}
-
-interface SectionScope {
-  target: ResolvedCoverageTarget;
-  sections: Anchor[];
-}
-
-function aligns(anchor: Anchor, scope: SectionScope): boolean {
-  return (
-    scope.sections.some(
-      (section) =>
-        section.pageRange &&
-        anchor.pageRange &&
-        section.source === anchor.source &&
-        section.repo === anchor.repo &&
-        (section.file === anchor.file || !/\.(pdf|docx?)$/i.test(anchor.file)) &&
-        anchor.pageRange[0] <= section.pageRange[1] + 1 &&
-        anchor.pageRange[1] >= section.pageRange[0],
-    ) || anchorMatches(anchor, scope.target)
-  );
-}
-
-function buildEvidenceHandles(
-  wiki: LoadedWiki,
-  matchedScenes: readonly SceneDiscoveryItem[],
-  scopes: Map<string, SectionScope[]>,
-  required: RouteModality[],
-): EvidenceHandleItem[] {
-  const items: EvidenceHandleItem[][] = [[], [], [], []];
-  const visuals = (["figure", "table"] as const).filter((mod) => required.includes(mod));
-  const usedHandles = new Set<string>();
-  const seenSceneAnchorKeys = new Set<string>();
-
-  let figSeq = 1;
-  let secSeq = 1;
-  let ancSeq = 1;
-
-  function allocateHandle(anchor: Anchor): string {
-    if (anchor.handle && !usedHandles.has(anchor.handle)) {
-      usedHandles.add(anchor.handle);
-      return anchor.handle;
-    }
-
-    if (anchor.kind === "figure" || IMAGE_FILE_EXT_REGEX.test(anchor.file)) {
-      while (usedHandles.has(`FIG-${figSeq}`)) {
-        figSeq += 1;
-      }
-      const h = `FIG-${figSeq}`;
-      figSeq += 1;
-      usedHandles.add(h);
-      return h;
-    }
-
-    if (
-      anchor.kind === "section" ||
-      anchor.kind === "document" ||
-      anchor.pageRange !== undefined ||
-      anchor.sectionTitle
-    ) {
-      while (usedHandles.has(`SEC-${secSeq}`)) {
-        secSeq += 1;
-      }
-      const h = `SEC-${secSeq}`;
-      secSeq += 1;
-      usedHandles.add(h);
-      return h;
-    }
-
-    while (usedHandles.has(`ANC-${ancSeq}`)) {
-      ancSeq += 1;
-    }
-    const h = `ANC-${ancSeq}`;
-    ancSeq += 1;
-    usedHandles.add(h);
-    return h;
-  }
-
-  for (const item of matchedScenes) {
-    const scene = wiki.scenes.get(item.id);
-    if (!scene) {
-      continue;
-    }
-    const allAnchors = scene.frontmatter.anchors ?? [];
-    if (allAnchors.length === 0) {
-      continue;
-    }
-
-    // Prioritize query-pinpointed anchors first, followed by remaining anchors on the matched scene
-    const matchedLabels = new Set(item.matchedAnchors?.map((anchor) => anchor.label));
-    const represented = new Set<SectionScope>();
-
-    for (const anchor of allAnchors) {
-      const dedupeKey = [
-        scene.id,
-        anchor.repo ?? "",
-        anchor.source ?? "",
-        anchor.file,
-        anchor.kind ?? "",
-        anchor.symbol ?? "",
-        anchor.assetId ?? "",
-        anchor.sectionTitle ?? "",
-        anchor.pageRange ? `${anchor.pageRange[0]}-${anchor.pageRange[1]}` : "",
-      ].join("|");
-      if (seenSceneAnchorKeys.has(dedupeKey)) {
-        continue;
-      }
-      seenSceneAnchorKeys.add(dedupeKey);
-
-      const handle = allocateHandle(anchor);
-      const scope = scopes.get(scene.id)?.find((scope) => aligns(anchor, scope));
-      let priority = matchedLabels.has(formatAnchorSummaryLabel(anchor)) || scope ? 2 : 3;
-      if (
-        scope &&
-        (visuals.length
-          ? visuals.some((mod) => visualAnchor(anchor, mod))
-          : visualAnchor(anchor, "figure") || visualAnchor(anchor, "table"))
-      ) {
-        priority = represented.has(scope) ? 1 : 0;
-        represented.add(scope);
-      }
-      items[priority]!.push({
-        handle,
-        sceneId: scene.id,
-        ...(anchor.kind ? { kind: anchor.kind } : {}),
-        ...(anchor.repo ? { repo: anchor.repo } : {}),
-        ...(anchor.source ? { source: anchor.source } : {}),
-        file: anchor.file,
-        ...(anchor.pageRange
-          ? { pageRange: [anchor.pageRange[0], anchor.pageRange[1]] as [number, number] }
-          : {}),
-        ...(anchor.sectionTitle ? { sectionTitle: anchor.sectionTitle } : {}),
-        ...(anchor.assetId ? { assetId: anchor.assetId } : {}),
-        ...(anchor.scopeNote ? { scopeNote: anchor.scopeNote } : {}),
-      });
-    }
-  }
-
-  return items.flat();
-}
-
 /**
  * Deterministic Tier-0 Route Coverage & Escalation Gate (`fast_path` vs `escalate_to_agent`).
  * Evaluates entity/report designator completeness, required evidence modalities (`figure`, `table`, `section`, `code`),
@@ -476,7 +186,11 @@ export function evaluateRouteCoverage(
   const queryTexts = [options.query, ...(options.queries ?? [])];
 
   const resolvedTargets = extractResolvedTargets(wiki, queryTexts, options.targets);
+  const visualQuery = prepareVisualQuery(queryTexts);
   const requiredModalities = detectRequiredModalities(queryTexts, options.requireModality);
+
+  for (const spec of visualQuery.names)
+    if (!requiredModalities.includes(spec.kind)) requiredModalities.push(spec.kind);
 
   const defaultTopK = Math.max(8, resolvedTargets.length * 2);
   const effectiveTopK = options.topK !== undefined && options.topK > 0 ? options.topK : defaultTopK;
@@ -584,20 +298,37 @@ export function evaluateRouteCoverage(
     let satisfied = modalityCandidateScenes.some((s) => sceneSatisfiesModality(s, mod));
     if (mod === "figure" || mod === "table") {
       const gaps: string[] = [];
+      const visualsFor = (scene: SceneDoc) =>
+        (scene.frontmatter.anchors ?? []).filter((anchor) => visualAnchor(anchor, mod));
+      const addNamedGaps = (label: string, visuals: Anchor[], aligned = visuals) => {
+        for (const name of missingVisualNames(visualQuery.names, mod, visuals, aligned))
+          gaps.push(`${label} (missing "${name}")`);
+      };
       for (const scene of sourceScenes)
         if (!sceneSatisfiesModality(scene, mod)) gaps.push(scene.id);
       if (!sourceScenes.size)
-        for (const [target, scenes] of covering) {
+        for (const [target, scenes] of covering)
           if (!scenes.some((scene) => sceneSatisfiesModality(scene, mod))) gaps.push(target.label);
-        }
+
       for (const [sceneId, sceneScopes] of scopes) {
-        const visuals =
-          wiki.scenes
-            .get(sceneId)!
-            .frontmatter.anchors?.filter((anchor) => visualAnchor(anchor, mod)) ?? [];
-        for (const scope of sceneScopes)
-          if (!visuals.some((anchor) => aligns(anchor, scope)))
-            gaps.push(`${sceneId}: ${scope.target.label}`);
+        const visuals = visualsFor(wiki.scenes.get(sceneId)!);
+        for (const scope of sceneScopes) {
+          const label = `${sceneId}: ${scope.target.label}`;
+          const aligned = visuals.filter((anchor) => aligns(anchor, scope));
+          if (!aligned.length) gaps.push(label);
+          else addNamedGaps(label, visuals, aligned);
+        }
+      }
+      if (visualQuery.names.length) {
+        if (covering.size) {
+          for (const scene of sourceScenes.size ? sourceScenes : modalityCandidateScenes)
+            if (!scopes.has(scene.id)) addNamedGaps(scene.id, visualsFor(scene));
+        } else {
+          addNamedGaps(
+            modalityCandidateScenes.map((scene) => scene.id).join(", "),
+            modalityCandidateScenes.flatMap(visualsFor),
+          );
+        }
       }
       if (gaps.length) {
         satisfied = false;
@@ -674,7 +405,13 @@ export function evaluateRouteCoverage(
     );
   }
 
-  const evidenceHandles = buildEvidenceHandles(wiki, matchedScenes, scopes, requiredModalities);
+  const evidenceHandles = buildEvidenceHandles(
+    wiki,
+    matchedScenes,
+    scopes,
+    requiredModalities,
+    visualQuery,
+  );
 
   return {
     decision,

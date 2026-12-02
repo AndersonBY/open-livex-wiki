@@ -1,7 +1,7 @@
 import { maskRemotes } from "./designators.js";
 import type { PrecomputedWikiIndex } from "./index-builder.js";
 import { EMPTY_LIST } from "./scene-document.js";
-import { scoreDesignatorsAgainstDoc } from "./term-scoring.js";
+import { BODY_SCORE, scoreDesignatorsAgainstDoc } from "./term-scoring.js";
 import { CJK_CHAR_REGEX, type TokenizedQueryGroup } from "./tokenizer.js";
 
 function cacheTermRows(index: PrecomputedWikiIndex, term: string, rows: number[]): void {
@@ -131,7 +131,7 @@ export function fieldBounds(index: PrecomputedWikiIndex, term: string): Uint8Arr
           ? 95
           : doc.structured.includes(term) || doc.codeSpans.some((span) => span.lower.includes(term))
             ? 62
-            : 16;
+            : BODY_SCORE;
   }
   if (index.fieldBounds.size >= 128)
     index.fieldBounds.delete(index.fieldBounds.keys().next().value!);

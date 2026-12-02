@@ -38,7 +38,7 @@ import {
 import {
   IngestError,
   type IngestManifestDocument,
-  type IngestManifestFigure,
+  sectionAssets,
   parseIngestManifest,
 } from "./ingest-docs/manifest.js";
 
@@ -451,7 +451,6 @@ export async function ingestDocs(
         ...(doc.pageCount ? { pageRange: [1, doc.pageCount] as [number, number] } : {}),
       },
     ];
-    const figureHandles = new Map<IngestManifestFigure, string | undefined>();
     for (const section of sections) {
       anchors.push({
         source,
@@ -460,12 +459,12 @@ export async function ingestDocs(
         sectionTitle: oneLine(section.title, 200),
         ...(section.pageRange ? { pageRange: section.pageRange } : {}),
       });
-      for (const fig of section.figures ?? []) {
-        figureHandles.set(fig, fig.handle);
+      for (const { kind, asset: fig } of sectionAssets(section)) {
         anchors.push({
           source,
           file: doc.file,
-          kind: "figure",
+          kind,
+          ...(fig.caption ? { caption: fig.caption } : {}),
           assetId: fig.assetId,
           sectionTitle: oneLine(fig.sectionTitle ?? section.title, 200),
           ...(fig.handle ? { handle: fig.handle } : {}),
@@ -504,7 +503,6 @@ export async function ingestDocs(
       source,
       ...(sha256 ? { sha256 } : {}),
       modeLabel,
-      sectionHandles: figureHandles,
     });
     await writeFileAtomic(
       targetPath,

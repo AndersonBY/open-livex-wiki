@@ -36,6 +36,7 @@ export function formatAnchorCitation(a: {
   symbol?: string;
   kind?: string;
   pageRange?: [number, number];
+  caption?: string;
   sectionTitle?: string;
   assetId?: string;
   scopeNote?: string;
@@ -48,6 +49,7 @@ export function formatAnchorCitation(a: {
   if (pages) {
     parts.push(pages);
   }
+  if (a.caption) parts.push(`caption="${a.caption}"`);
   if (a.sectionTitle) {
     parts.push(`section="${a.sectionTitle}"`);
   }

@@ -1,0 +1,171 @@
+import {
+  extractDesignatorMentions,
+  extractDesignatorTokens,
+  sourceYearMentions,
+} from "../discover/designators.js";
+import type { Anchor, LoadedWiki, SceneDoc } from "../types.js";
+
+export interface ResolvedCoverageTarget {
+  label: string;
+  literalDesignator?: RegExp;
+  sourceYear?: { prefix: RegExp; year: RegExp; short: string };
+  designatorVariants: string[];
+  normalizedTerms: string[];
+}
+
+export function extractResolvedTargets(
+  wiki: LoadedWiki,
+  texts: readonly string[],
+  explicitTargets?: readonly string[],
+): ResolvedCoverageTarget[] {
+  const targets: ResolvedCoverageTarget[] = [];
+  const seenVariantKeys = new Set<string>();
+
+  function registerTarget(
+    label: string,
+    designatorVariants: string[],
+    normalizedTerms: string[],
+  ): void {
+    const trimmedLabel = label.trim();
+    if (!trimmedLabel) {
+      return;
+    }
+    const primaryKey = designatorVariants[0] ?? trimmedLabel.toLowerCase().replace(/[\s_-]+/g, " ");
+
+    // Deduplicate if any canonical designator variant or key already belongs to an existing target
+    if (seenVariantKeys.has(primaryKey) || designatorVariants.some((v) => seenVariantKeys.has(v))) {
+      return;
+    }
+
+    seenVariantKeys.add(primaryKey);
+    for (const v of designatorVariants) {
+      seenVariantKeys.add(v);
+    }
+
+    const year = /^([a-z]+)\s+(19[7-9]\d|20[0-4]\d)$/.exec(trimmedLabel.toLowerCase());
+    targets.push({
+      ...(year
+        ? {
+            sourceYear: {
+              prefix: new RegExp(`(?:^|[^a-z0-9])${year[1]}(?![a-z])`),
+              year: new RegExp(`(?:^|[^a-z0-9])(?:fy)?${year[2]}(?![0-9])`),
+              short: `${year[1]}-${year[2]!.slice(-2)}-`,
+            },
+          }
+        : {}),
+      label: trimmedLabel,
+      ...(designatorVariants.length
+        ? {
+            literalDesignator: new RegExp(
+              `(?<![a-z0-9])(?:${normalizedTerms.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})(?![a-z0-9])`,
+              "i",
+            ),
+          }
+        : {}),
+      designatorVariants,
+      normalizedTerms,
+    });
+  }
+
+  // 1. Explicit caller targets preserve caller-chosen display label
+  for (const rawTarget of explicitTargets ?? []) {
+    const trimmed = rawTarget.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const desigs = extractDesignatorTokens(trimmed);
+    const lower = trimmed.toLowerCase();
+    const spaced = lower.replace(/[-_/]+/g, " ").trim();
+    const terms = Array.from(new Set([lower, ...(spaced !== lower ? [spaced] : [])])).filter(
+      (t) => t.length > 0,
+    );
+    registerTarget(trimmed, desigs, terms);
+  }
+
+  // 2. Auto-extracted designators from query + queries
+  for (const text of texts) {
+    if (!text) {
+      continue;
+    }
+    for (const mention of extractDesignatorMentions(text)) {
+      const lower = mention.raw.toLowerCase();
+      registerTarget(mention.raw, mention.variants, [lower]);
+    }
+  }
+
+  const modelPrefixes = new Set(
+    targets
+      .filter((t) => t.designatorVariants.length && /^[a-z]+[- ]\d+[a-z]?$/i.test(t.label))
+      .map((t) => /^[a-z]+/i.exec(t.label)?.[0]?.toLowerCase()),
+  );
+  for (const text of texts) {
+    for (const match of sourceYearMentions(text)) {
+      const prefix = match[1]!;
+      if (modelPrefixes.has(prefix.toLowerCase())) continue;
+      if (prefix === prefix.toLowerCase()) {
+        const namedSeries = new RegExp(`(?:^|[^a-z0-9])${prefix}(?:[-_ ]|$)`, "i");
+        if (
+          !Array.from(wiki.scenes.values()).some((scene) => namedSeries.test(sourceIdentity(scene)))
+        )
+          continue;
+      }
+      registerTarget(match[0], [], [match[0].toLowerCase()]);
+    }
+  }
+  return targets;
+}
+
+export function matchesTarget(
+  text: string,
+  target: ResolvedCoverageTarget,
+  designators?: ReadonlySet<string>,
+): boolean {
+  const lower = designators ? text : text.toLowerCase();
+  const year = target.sourceYear;
+  if (year) return year.prefix.test(lower) && (year.year.test(lower) || lower.includes(year.short));
+  if (!target.literalDesignator)
+    return target.normalizedTerms.some((term) => term.length >= 2 && lower.includes(term));
+  if (target.literalDesignator.test(text)) return true;
+  const keys = designators ?? new Set(extractDesignatorTokens(text));
+  return target.designatorVariants.some((key) => keys.has(key));
+}
+
+export function sourceIdentity(scene: SceneDoc): string {
+  const meta = scene.frontmatter;
+  return [
+    scene.id,
+    scene.sceneId,
+    meta.title,
+    ...meta.repositories.flatMap((repo) => [repo.repo, repo.gitUrl]),
+    ...(meta.sources ?? []).flatMap((source) => [source.source, source.path]),
+    ...new Set(
+      meta.anchors
+        ?.filter((anchor) => anchor.kind === "document" || /\.(pdf|docx?)$/i.test(anchor.file))
+        .map((anchor) => anchor.file),
+    ),
+  ].join("\n");
+}
+
+export function anchorMatches(anchor: Anchor, target: ResolvedCoverageTarget): boolean {
+  return matchesTarget([anchor.sectionTitle, anchor.scopeNote, anchor.symbol].join("\n"), target);
+}
+
+export interface SectionScope {
+  target: ResolvedCoverageTarget;
+  sections: Anchor[];
+}
+
+export function aligns(anchor: Anchor, scope: SectionScope): boolean {
+  return (
+    scope.sections.some(
+      (section) =>
+        section.pageRange &&
+        anchor.pageRange &&
+        section.source === anchor.source &&
+        section.repo === anchor.repo &&
+        (section.file === anchor.file || !/\.(pdf|docx?)$/i.test(anchor.file)) &&
+        anchor.pageRange[0] <= section.pageRange[1] + 1 &&
+        anchor.pageRange[1] >= section.pageRange[0],
+    ) || anchorMatches(anchor, scope.target)
+  );
+}

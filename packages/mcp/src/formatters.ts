@@ -97,7 +97,7 @@ const IMAGE_FILE_EXT_REGEX = /\.(?:png|jpg|jpeg|webp|svg|gif)$/i;
 
 type AnchorQualifierFields = Pick<
   Anchor,
-  "kind" | "pageRange" | "sectionTitle" | "assetId" | "scopeNote"
+  "caption" | "kind" | "pageRange" | "sectionTitle" | "assetId" | "scopeNote"
 >;
 
 function formatPageRange(pageRange?: [number, number]): string | undefined {
@@ -116,6 +116,7 @@ function formatAnchorQualifiers(a: AnchorQualifierFields, includeKind = true): s
   if (pages) {
     parts.push(pages);
   }
+  if (a.caption) parts.push(`caption="${a.caption}"`);
   if (a.sectionTitle) {
     parts.push(`section="${a.sectionTitle}"`);
   }
@@ -241,7 +242,7 @@ export function formatRouteCoverageReport(result: RouteCoverageResult): string {
   lines.push("---");
   if (result.decision === "fast_path") {
     lines.push(
-      "Action (fast_path): Answer from the matched scenes; call read_scene(sceneId, { chainId | detailName }) only for exact wording. Cite [handle] labels, assetId, pageRange, and scopeNote verbatim; retain verbatim source figures and units alongside any unit conversion (e.g. $126,495 million (1,264.95 亿美元)) and never broaden a claim beyond its scopeNote.",
+      "Action (fast_path): Answer from the matched scenes; call read_scene(sceneId, { chainId | detailName }) only for exact wording. Cite [handle] labels, assetId, pageRange, and scopeNote verbatim; retain verbatim source figures and units alongside any unit conversion (e.g. $250 million (2.5 亿美元)) and never broaden a claim beyond its scopeNote.",
     );
   } else {
     lines.push(

@@ -4,6 +4,8 @@ import { fieldBounds, termRows } from "./postings.js";
 import { EMPTY_LIST } from "./scene-document.js";
 import { coordinationBonus, evaluatePreparedQuery, type PreparedQueryPlan } from "./scoring.js";
 
+import { BODY_SCORE, MAX_BODY_TF_BONUS } from "./term-scoring.js";
+
 export function filterWeakBodyOnlyHits<T extends { score?: number; matchedFields?: string[] }>(
   items: T[],
 ): T[] {
@@ -114,8 +116,11 @@ export function rankSceneCandidates(
       if (!scope || scope.has(row)) {
         if (prune) {
           const canonicalScore = canonicalHits?.get(row) ?? 0;
+          const fieldBound = bounds?.[row] ?? 0;
           const base = Math.max(
-            bounds?.[row] ?? 0,
+            fieldBound === BODY_SCORE && plan.groupIdf[groupIndex]!.docRatio <= 0.35
+              ? BODY_SCORE + MAX_BODY_TF_BONUS
+              : fieldBound,
             canonicalScore,
             reverse.has(row) ? (collapsed?.includes(row) ? 120 : 58) : 0,
           );

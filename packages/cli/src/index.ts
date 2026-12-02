@@ -307,7 +307,7 @@ export function createProgram(ctx?: CliContext): Command {
     .option("--query <q>", "Filter by keyword, alias, repo, or chain name")
     .option(
       "--queries <queries...>",
-      "Multi-entity sub-queries fused via Reciprocal Rank Fusion (e.g. --queries FFG-62 SSBN-826)",
+      "Multi-entity sub-queries fused via Reciprocal Rank Fusion (e.g. --queries AX-12 BX-24)",
     )
     .option("--limit <number>", "Maximum number of results (1-100)")
     .option("--kind <kind>", "Filter scene kind: scene, infrastructure, or all")

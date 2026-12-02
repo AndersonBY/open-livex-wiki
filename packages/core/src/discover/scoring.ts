@@ -31,9 +31,6 @@ function computeIdfProfileForGroup(
   scope?: Set<number>,
 ): GroupIdfProfile {
   const totalScenes = scope?.size ?? index.sceneCount;
-  if (!scope && totalScenes < IDF_SCALING_MIN_SCENES) {
-    return { multiplier: 1, docRatio: 0 };
-  }
 
   const count = (rows: readonly number[]) =>
     scope ? rows.filter((row) => scope.has(row)).length : rows.length;
@@ -70,6 +67,7 @@ function computeIdfProfileForGroup(
 
   const clampedDf = Math.max(1, effectiveDf);
   const docRatio = clampedDf / totalScenes;
+  if (!scope && totalScenes < IDF_SCALING_MIN_SCENES) return { docRatio, multiplier: 1 };
   if (scope && (docRatio > 0.55 || docRatio <= 0.2))
     return { docRatio, multiplier: docRatio > 0.55 ? 0.24 : 2.0 };
   const normIdf = Math.log((totalScenes + 1) / (clampedDf + 0.5)) / Math.log(totalScenes + 1);
@@ -152,7 +150,7 @@ export function buildPreparedQueryPlan(
       phraseIdfMultiplier = Math.max(0.6, Math.min(2.2, avgMult));
     }
 
-    // Extract selective adjacent non-designator 2-word concept phrases (e.g. "program performance", "bar charts")
+    // Extract selective adjacent non-designator 2-word concept phrases (e.g. "annual revenue", "bar charts")
     const seenPhrases = new Set<string>();
     for (let i = 0; i < tokenized.groups.length - 1; i++) {
       const g1 = tokenized.groups[i]!;
@@ -252,8 +250,8 @@ export function evaluatePreparedQuery(
   const specificPinpointDesignators = new Set<string>();
   const fallbackPinpointDesignators = new Set<string>();
 
-  function scoreTerm(term: string): TermHit {
-    return scoreTermAgainstDoc(term, doc, plan.labels.get(term));
+  function scoreTerm(term: string, countBodyTf = false): TermHit {
+    return scoreTermAgainstDoc(term, doc, plan.labels.get(term), countBodyTf);
   }
   const rawPhraseHit = phraseCandidate ? scoreTerm(tokenized.normalizedPhrase) : EMPTY_HIT;
   const weightedPhraseScore =
@@ -281,8 +279,8 @@ export function evaluatePreparedQuery(
     let primaryHit: TermHit;
     let effectivePrimaryTerm = group.primary;
     if (group.isStrippedStem && group.rawToken) {
-      const rawHit = scoreTerm(group.rawToken);
-      const stemHit = scoreTerm(group.primary);
+      const rawHit = scoreTerm(group.rawToken, idfProfile.docRatio <= 0.35);
+      const stemHit = scoreTerm(group.primary, idfProfile.docRatio <= 0.35);
       const discountedStemScore =
         stemHit.bestScore > 0 ? Math.max(1, Math.round(stemHit.bestScore * 0.45)) : 0;
       if (rawHit.bestScore >= discountedStemScore && rawHit.bestScore > 0) {
@@ -295,10 +293,10 @@ export function evaluatePreparedQuery(
         };
       }
     } else {
-      primaryHit = scoreTerm(group.primary);
+      primaryHit = scoreTerm(group.primary, idfProfile.docRatio <= 0.35);
     }
 
-    // Match canonical designator variants ("FFG-62" <-> "FFG 62" <-> "FFG62", "CRS-R44972" <-> "R44972") at full tier strength
+    // Match canonical designator variants ("AX-12" <-> "AX 12" <-> "AX12", "ORG-R12345" <-> "R12345") at full tier strength
     if (
       group.designators?.length &&
       (row === undefined || plan.designatorMatches[gIdx]?.has(row))
@@ -312,7 +310,7 @@ export function evaluatePreparedQuery(
       }
     }
 
-    // Also normalize single-letter hyphenated acronyms ("M-SHORAD" <-> "M SHORAD")
+    // Accept a space in place of the hyphen after a single-letter prefix.
     if (primaryHit.bestScore === 0 && /^[a-z]-[a-z]{4,}$/.test(group.primary)) {
       const spacedAcronym = group.primary.replace(/-/g, " ");
       const spacedHit = scoreTerm(spacedAcronym);

@@ -782,12 +782,12 @@ describe("@open-livex-wiki/mcp", () => {
       expect(instructions).toContain("Query Wiki BEFORE Grepping Code");
       expect(instructions).toContain("Short Keyword Queries");
       expect(instructions).toContain("Claim Decomposition");
-      expect(instructions).toContain("FFG-62 Program Performance");
-      expect(instructions).toContain("FFG-62 design commonality");
-      expect(instructions).toContain("SSBN-826 Program Performance");
+      expect(instructions).toContain("AX-12 throughput");
+      expect(instructions).toContain("AX-12 power draw");
+      expect(instructions).toContain("BX-24 throughput");
       expect(instructions).toContain("Catalog Overview Fast-Path");
       expect(instructions).toContain("Verbatim Numeric/Unit Guardrail");
-      expect(instructions).toContain("$126,495 million (1,264.95 亿美元)");
+      expect(instructions).toContain("$250 million (2.5 亿美元)");
       expect(instructions).toContain("scopeNote");
       expect(instructions).toContain("Wiki Root:");
 
@@ -1094,6 +1094,7 @@ describe("@open-livex-wiki/mcp", () => {
         "    file: naval/GAO-25-FFG62.pdf",
         "    kind: figure",
         "    handle: FIG-FFG-1",
+        '    caption: "Schedule Variance"',
         "    assetId: img_ffg62_schedule_bar",
         '    sectionTitle: "2.1 Lead Ship Design Stability"',
         "    pageRange: [8, 8]",
@@ -1200,6 +1201,7 @@ describe("@open-livex-wiki/mcp", () => {
       expect(multiDiscText).toContain("matchedAnchors");
       expect(multiDiscText).toContain("[FIG-FFG-1]");
       expect(multiDiscText).toContain("assetId=img_ffg62_schedule_bar");
+      expect(multiDiscText).toContain('caption="Schedule Variance"');
       expect(multiDiscText).toContain("p.8");
       expect(multiDiscText).toContain(
         'scopeNote="Lead ship FFG-62 only; excludes follow-on hulls FFG-63..FFG-67"',
@@ -1221,11 +1223,12 @@ describe("@open-livex-wiki/mcp", () => {
       expect(fullSceneText).toContain("pp.6-9");
       expect(fullSceneText).toContain("[FIG-FFG-1] naval-reports:naval/GAO-25-FFG62.pdf");
       expect(fullSceneText).toContain("assetId=img_ffg62_schedule_bar");
+      expect(fullSceneText).toContain('caption="Schedule Variance"');
       expect(fullSceneText).toContain(
         'scopeNote="Lead ship FFG-62 only; excludes follow-on hulls FFG-63..FFG-67"',
       );
       expect(fullSceneText).toContain("retain verbatim source figures and units");
-      expect(fullSceneText).toContain("$126,495 million (1,264.95 亿美元)");
+      expect(fullSceneText).toContain("$250 million (2.5 亿美元)");
 
       // 3. read_scene detailName (with and without `.md`, missing error listing available details, truncation)
       const detailCleanRes = await client.callTool({
@@ -1290,9 +1293,10 @@ describe("@open-livex-wiki/mcp", () => {
       expect(fastCovText).toContain("Covered Targets (1): FFG 62");
       expect(fastCovText).toContain("[FIG-FFG-1]");
       expect(fastCovText).toContain("assetId=img_ffg62_schedule_bar");
+      expect(fastCovText).toContain('caption="Schedule Variance"');
       expect(fastCovText).toContain("excludes follow-on hulls");
       expect(fastCovText).toContain("Action (fast_path):");
-      expect(fastCovText).toContain("$126,495 million (1,264.95 亿美元)");
+      expect(fastCovText).toContain("$250 million (2.5 亿美元)");
 
       const escalateMissingTarget = await client.callTool({
         name: "evaluate_route_coverage",
