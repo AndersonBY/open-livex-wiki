@@ -15,6 +15,7 @@ import {
   parseRoutingDataset,
   parseRoutingPredictions,
   ROUTING_DIMENSIONS,
+  RouteDecisionSchema,
 } from "../src/index.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -803,5 +804,234 @@ describe("CODEOWNERS & GitHub Actions workflow governance checks", () => {
         predictions: [validPred, validPred],
       }),
     ).toThrow(/Duplicate prediction ID "dup-1"/);
+  });
+});
+
+describe("@open-livex-wiki/eval v0.2.0 completeness & escalation calibration", () => {
+  it("parses optional expectedDecision and decision via RouteDecisionSchema", () => {
+    expect(RouteDecisionSchema.parse("fast_path")).toBe("fast_path");
+    expect(RouteDecisionSchema.parse("escalate_to_agent")).toBe("escalate_to_agent");
+    expect(() => RouteDecisionSchema.parse("unknown_path")).toThrow();
+
+    const parsedDataset = parseRoutingDataset([
+      {
+        id: "DEC-1",
+        query: "Audit check-in and points mall",
+        expected: {
+          domains: ["demo-growth"],
+          scenes: ["demo-growth/daily-check-in", "demo-growth/points-mall-exchange"],
+          repos: [],
+          chains: [],
+        },
+        expectedDecision: "fast_path",
+      },
+    ]);
+    expect(parsedDataset.items[0]?.expectedDecision).toBe("fast_path");
+
+    const parsedPredictions = parseRoutingPredictions([
+      {
+        id: "DEC-1",
+        predicted: {
+          domains: ["demo-growth"],
+          scenes: ["demo-growth/daily-check-in", "demo-growth/points-mall-exchange"],
+          repos: [],
+          chains: [],
+        },
+        decision: "escalate_to_agent",
+      },
+    ]);
+    expect(parsedPredictions.items[0]?.decision).toBe("escalate_to_agent");
+  });
+
+  it("computes allExpectedScenesHitCount/Rate and escalationCalibration in JSON and Markdown", async () => {
+    const wiki = await loadWiki(DEMO_WIKI_DIR, { strict: true });
+
+    // Without expectedDecision, escalationCalibration must remain undefined and omitted from Markdown
+    const baselineReport = evaluateRouting({
+      wiki,
+      dataset: [
+        {
+          id: "BASE-1",
+          query: "Check daily check-in",
+          expected: {
+            domains: ["demo-growth"],
+            scenes: ["demo-growth/daily-check-in"],
+            repos: [],
+            chains: [],
+          },
+        },
+      ],
+      predictions: [
+        {
+          id: "BASE-1",
+          predicted: {
+            domains: ["demo-growth"],
+            scenes: ["demo-growth/daily-check-in"],
+            repos: [],
+            chains: [],
+          },
+        },
+      ],
+    });
+    expect(baselineReport.escalationCalibration).toBeUndefined();
+    expect(baselineReport.groups.all.allExpectedScenesHitCount).toBe(1);
+    expect(baselineReport.groups.all.allExpectedScenesHitRate).toBe(1);
+    const baselineMd = formatRoutingReportMarkdown(baselineReport);
+    expect(baselineMd).toContain("### All-Scenes Complete Recall");
+    expect(baselineMd).not.toContain("Escalation Calibration");
+
+    // Multi-scene audit completeness + escalation calibration across all coverage groups
+    const report = evaluateRouting({
+      wiki,
+      dataset: [
+        {
+          // Covered: 2 expected scenes, predicts both (+1 extra) => complete hit; fast_path matched
+          id: "AUDIT-1",
+          query: "Compare daily check-in and points mall exchange",
+          expected: {
+            domains: ["demo-growth"],
+            scenes: ["demo-growth/daily-check-in", "demo-growth/points-mall-exchange"],
+            repos: [],
+            chains: [],
+          },
+          expectedDecision: "fast_path",
+        },
+        {
+          // Covered: 2 expected scenes, predicts only 1 of 2 => incomplete audit; unnecessary escalation
+          id: "AUDIT-2",
+          query: "Audit check-in and red packet rain",
+          expected: {
+            domains: ["demo-growth", "live-interaction"],
+            scenes: ["demo-growth/daily-check-in", "live-interaction/red-packet-rain"],
+            repos: [],
+            chains: [],
+          },
+          expectedDecision: "fast_path",
+        },
+        {
+          // Partially uncovered: 2 expected scenes, predicts only covered 1 => incomplete; FALSE fast_path!
+          id: "AUDIT-3",
+          query: "Audit check-in and missing lucky wheel",
+          expected: {
+            domains: ["demo-growth", "live-interaction"],
+            scenes: ["demo-growth/daily-check-in", "live-interaction/lucky-draw-wheel"],
+            repos: [],
+            chains: [],
+          },
+          expectedDecision: "escalate_to_agent",
+        },
+        {
+          // Partially uncovered: 2 expected scenes, agent escalated and retrieved both => complete hit; matched escalate_to_agent
+          id: "AUDIT-4",
+          query: "Audit points mall and missing invite task",
+          expected: {
+            domains: ["demo-growth"],
+            scenes: ["demo-growth/points-mall-exchange", "demo-growth/invite-friends-task"],
+            repos: [],
+            chains: [],
+          },
+          expectedDecision: "escalate_to_agent",
+        },
+        {
+          // Unscoped: empty expected scenes (excluded from all-scenes denominator), expectedDecision present but prediction omits decision
+          id: "AUDIT-5",
+          query: "General visual figure audit with missing decision",
+          expected: { domains: [], scenes: [], repos: [], chains: [] },
+          expectedDecision: "escalate_to_agent",
+        },
+      ],
+      predictions: [
+        {
+          id: "AUDIT-1",
+          predicted: {
+            domains: ["demo-growth"],
+            scenes: [
+              "demo-growth/daily-check-in",
+              "demo-growth/points-mall-exchange",
+              "business-infrastructure/demo-config-sdk",
+            ],
+            repos: [],
+            chains: [],
+          },
+          decision: "fast_path",
+          toolCalls: 2,
+        },
+        {
+          id: "AUDIT-2",
+          predicted: {
+            domains: ["demo-growth"],
+            scenes: ["demo-growth/daily-check-in"],
+            repos: [],
+            chains: [],
+          },
+          decision: "escalate_to_agent",
+          toolCalls: 4,
+        },
+        {
+          id: "AUDIT-3",
+          predicted: {
+            domains: ["demo-growth"],
+            scenes: ["demo-growth/daily-check-in"],
+            repos: [],
+            chains: [],
+          },
+          decision: "fast_path",
+          toolCalls: 2,
+        },
+        {
+          id: "AUDIT-4",
+          predicted: {
+            domains: ["demo-growth"],
+            scenes: ["demo-growth/points-mall-exchange", "demo-growth/invite-friends-task"],
+            repos: [],
+            chains: [],
+          },
+          decision: "escalate_to_agent",
+          toolCalls: 6,
+        },
+        {
+          id: "AUDIT-5",
+          predicted: { domains: [], scenes: [], repos: [], chains: [] },
+        },
+      ],
+    });
+
+    // All-Scenes Complete Recall:
+    // - fully_covered: AUDIT-1 hit, AUDIT-2 missed 1 of 2 => 1 / 2 = 0.5
+    expect(report.groups.fully_covered.allExpectedScenesHitCount).toBe(1);
+    expect(report.groups.fully_covered.allExpectedScenesHitRate).toBe(0.5);
+    // - partially_uncovered: AUDIT-3 missed 1 of 2, AUDIT-4 hit both => 1 / 2 = 0.5
+    expect(report.groups.partially_uncovered.allExpectedScenesHitCount).toBe(1);
+    expect(report.groups.partially_uncovered.allExpectedScenesHitRate).toBe(0.5);
+    // - all: 2 hits out of 4 tasks with expected.scenes.length > 0 (AUDIT-5 unscoped excluded) => 0.5
+    expect(report.groups.all.allExpectedScenesHitCount).toBe(2);
+    expect(report.groups.all.allExpectedScenesHitRate).toBe(0.5);
+
+    // Escalation Calibration:
+    // 5 evaluated items: AUDIT-1 (match), AUDIT-2 (unnecessary escalation), AUDIT-3 (false fast_path),
+    // AUDIT-4 (match), AUDIT-5 (missing decision -> unmatched)
+    expect(report.escalationCalibration).toEqual({
+      evaluatedItems: 5,
+      matchedDecisionCount: 2,
+      accuracy: 0.4,
+      falseFastPathCount: 1,
+      unnecessaryEscalationCount: 1,
+    });
+
+    const markdown = formatRoutingReportMarkdown(report);
+    expect(markdown).toContain("### All-Scenes Complete Recall");
+    expect(markdown).toContain("| All Tasks | 2 / 4 | 50.0% |");
+    expect(markdown).toContain("| GT Fully Covered | 1 / 2 | 50.0% |");
+    expect(markdown).toContain("| GT Partially Uncovered | 1 / 2 | 50.0% |");
+    expect(markdown).toContain("## 4. Agent Execution Trajectory Summary");
+    expect(markdown).toContain("## 5. Escalation Calibration");
+    expect(markdown).toContain("| Evaluated Items | 5 |");
+    expect(markdown).toContain("| Matched Decisions | 2 / 5 (40.0%) |");
+    expect(markdown).toContain(
+      "| False Fast-Path Count (`expected: escalate_to_agent`, `actual: fast_path`) | 1 |",
+    );
+    expect(markdown).toContain(
+      "| Unnecessary Escalation Count (`expected: fast_path`, `actual: escalate_to_agent`) | 1 |",
+    );
   });
 });
