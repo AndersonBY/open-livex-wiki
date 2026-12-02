@@ -1,3 +1,4 @@
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
@@ -38,7 +39,7 @@ export default defineConfig({
     ],
     exclude: ["**/node_modules/**", "**/dist/**", "**/dist-lib/**"],
     environment: "node",
-    maxWorkers: 6,
+    maxWorkers: Math.min(6, Math.max(1, os.availableParallelism())),
     testTimeout: 60000,
   },
 });
