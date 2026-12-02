@@ -440,12 +440,12 @@ export function formatDailySyncIssueReport(result: DiffImpactResult): DailySyncI
   if (Array.isArray(result.brokenAnchors) && result.brokenAnchors.length > 0) {
     lines.push("#### Broken Code Anchors");
     for (const b of result.brokenAnchors) {
-      const repo = b.anchor.repo;
+      const owner = b.anchor.repo ?? b.anchor.source ?? "anchor";
       const file = b.anchor.file;
       const symbol = b.anchor.symbol;
       const msgSuffix = b.message ? ` — ${b.message}` : "";
       lines.push(
-        `- \`${b.sceneId}\` -> \`${repo}:${file}${symbol ? `#${symbol}` : ""}\` (\`${b.reason}\`)${msgSuffix}`,
+        `- \`${b.sceneId}\` -> \`${owner}:${file}${symbol ? `#${symbol}` : ""}\` (\`${b.reason}\`)${msgSuffix}`,
       );
     }
     lines.push("");

@@ -1,11 +1,19 @@
-import { discoverDomains, discoverScenes, loadWiki } from "@open-livex-wiki/core";
+import {
+  discoverDomains,
+  discoverScenes,
+  loadWiki,
+  type MatchedAnchorSummary,
+  type SceneDiscoveryItem,
+} from "@open-livex-wiki/core";
 import pc from "picocolors";
-import { type CliContext, writeErrorLine, writeJson, writeLine } from "../io.js";
+import { type CliContext, type CliIo, writeErrorLine, writeJson, writeLine } from "../io.js";
 import { resolveCliWikiAndRepos } from "../repo-utils.js";
 
 export interface DiscoverCommandOptions {
   domain?: string;
   query?: string;
+  queries?: string[];
+  limit?: string | number;
   kind?: string;
   wiki?: string;
   json?: boolean;
@@ -13,19 +21,133 @@ export interface DiscoverCommandOptions {
 
 const VALID_KINDS = new Set(["scene", "infrastructure", "all"]);
 
+export function formatPageRangeLabel(pageRange?: [number, number]): string | undefined {
+  if (!pageRange) {
+    return undefined;
+  }
+  return pageRange[0] === pageRange[1] ? `p.${pageRange[0]}` : `pp.${pageRange[0]}-${pageRange[1]}`;
+}
+
+export function formatAnchorCitation(a: {
+  handle?: string;
+  repo?: string;
+  source?: string;
+  file: string;
+  symbol?: string;
+  kind?: string;
+  pageRange?: [number, number];
+  sectionTitle?: string;
+  assetId?: string;
+  scopeNote?: string;
+}): string {
+  const parts: string[] = [];
+  if (a.kind) {
+    parts.push(`kind=${a.kind}`);
+  }
+  const pages = formatPageRangeLabel(a.pageRange);
+  if (pages) {
+    parts.push(pages);
+  }
+  if (a.sectionTitle) {
+    parts.push(`section="${a.sectionTitle}"`);
+  }
+  if (a.assetId) {
+    parts.push(`assetId=${a.assetId}`);
+  }
+  if (a.scopeNote) {
+    parts.push(`scopeNote="${a.scopeNote}"`);
+  }
+  const handle = a.handle ? `[${a.handle}] ` : "";
+  const owner = a.source ?? a.repo ?? "anchor";
+  const symbol = a.symbol ? `#${a.symbol}` : "";
+  return `${handle}${owner}:${a.file}${symbol}${parts.length > 0 ? ` | ${parts.join(" | ")}` : ""}`;
+}
+
+function writeSceneLines(io: CliIo, s: SceneDiscoveryItem): void {
+  const kindBadge = s.kind === "infrastructure" ? pc.magenta("[infra]") : pc.cyan("[scene]");
+  const confText =
+    s.confidence !== undefined ? pc.dim(`conf=${s.confidence.toFixed(2)}`) : pc.dim("conf=n/a");
+  const pendingBadge = s.hasPendingConfirmations ? ` ${pc.yellow("[pending]")}` : "";
+  const aliasesText = s.aliases.length > 0 ? pc.dim(` (${s.aliases.join(", ")})`) : "";
+  const matchedText =
+    s.matchedFields && s.matchedFields.length > 0
+      ? ` ${pc.dim(`[matched: ${s.matchedFields.join(",")}]`)}`
+      : "";
+  writeLine(
+    io,
+    `  ${kindBadge} ${pc.bold(s.id)} — ${s.title}${aliasesText} ${confText}${pendingBadge}${matchedText}`,
+  );
+  writeLine(io, `    ${s.summary}`);
+  if (s.matchSnippet) {
+    writeLine(io, `    ${pc.dim(`snippet: "${s.matchSnippet}"`)}`);
+  }
+  if (s.sources && s.sources.length > 0) {
+    writeLine(io, `    ${pc.dim(`sources: ${s.sources.join(", ")}`)}`);
+  }
+  if (s.matchedChains && s.matchedChains.length > 0) {
+    writeLine(io, `    ${pc.green("matchedChains:")} ${s.matchedChains.join("; ")}`);
+  }
+  if (s.matchedDetails && s.matchedDetails.length > 0) {
+    writeLine(io, `    ${pc.green("matchedDetails:")} ${s.matchedDetails.join(", ")}`);
+  }
+  if (s.matchedAnchors && s.matchedAnchors.length > 0) {
+    writeLine(io, `    ${pc.green(`matchedAnchors (${s.matchedAnchors.length}):`)}`);
+    for (const a of s.matchedAnchors as MatchedAnchorSummary[]) {
+      writeLine(io, `      - ${formatAnchorCitation(a)}`);
+    }
+  }
+}
+
+function fail(ctx: CliContext, json: boolean | undefined, msg: string): void {
+  if (json) {
+    writeJson(ctx.io, { ok: false, error: msg });
+  } else {
+    writeErrorLine(ctx.io, pc.red(`Error: ${msg}`));
+  }
+  ctx.exitCode = 1;
+}
+
+export function parsePositiveIntOption(
+  raw: string | number | undefined,
+  label: string,
+  max: number,
+): number | undefined | Error {
+  if (raw === undefined) {
+    return undefined;
+  }
+  const n = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > max) {
+    return new Error(`Invalid ${label} "${raw}". Expected an integer between 1 and ${max}.`);
+  }
+  return n;
+}
+
+export function normalizeQueryList(raw?: string[]): string[] | undefined {
+  const cleaned = (raw ?? []).map((q) => q.trim()).filter(Boolean);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
 export async function runDiscoverCommand(
   options: DiscoverCommandOptions,
   ctx: CliContext,
 ): Promise<void> {
   const { wikiDir } = await resolveCliWikiAndRepos({ wiki: options.wiki });
   if (options.kind && !VALID_KINDS.has(options.kind)) {
-    const msg = `Invalid --kind "${options.kind}". Expected one of: scene, infrastructure, all.`;
-    if (options.json) {
-      writeJson(ctx.io, { ok: false, error: msg });
-    } else {
-      writeErrorLine(ctx.io, pc.red(`Error: ${msg}`));
-    }
-    ctx.exitCode = 1;
+    fail(
+      ctx,
+      options.json,
+      `Invalid --kind "${options.kind}". Expected one of: scene, infrastructure, all.`,
+    );
+    return;
+  }
+  const limit = parsePositiveIntOption(options.limit, "--limit", 100);
+  if (limit instanceof Error) {
+    fail(ctx, options.json, limit.message);
+    return;
+  }
+  const queries = normalizeQueryList(options.queries);
+  if (queries && queries.length > 12) {
+    fail(ctx, options.json, `Too many --queries (${queries.length}). Maximum is 12.`);
     return;
   }
 
@@ -37,6 +159,8 @@ export async function runDiscoverCommand(
     const scenes = discoverScenes(wiki, {
       domainId: options.domain,
       query: options.query,
+      ...(queries ? { queries } : {}),
+      ...(limit !== undefined ? { limit } : {}),
       kind,
     });
 
@@ -46,6 +170,8 @@ export async function runDiscoverCommand(
         wikiName: wiki.config.name,
         domainId: options.domain ?? null,
         query: options.query ?? null,
+        queries: queries ?? null,
+        limit: limit ?? null,
         kind,
         count: scenes.length,
         scenes,
@@ -65,36 +191,32 @@ export async function runDiscoverCommand(
     }
     writeLine(ctx.io, "");
     for (const s of scenes) {
-      const kindBadge = s.kind === "infrastructure" ? pc.magenta("[infra]") : pc.cyan("[scene]");
-      const confText =
-        s.confidence !== undefined ? pc.dim(`conf=${s.confidence.toFixed(2)}`) : pc.dim("conf=n/a");
-      const pendingBadge = s.hasPendingConfirmations ? ` ${pc.yellow("[pending]")}` : "";
-      const aliasesText = s.aliases.length > 0 ? pc.dim(` (${s.aliases.join(", ")})`) : "";
-      const matchedText =
-        s.matchedFields && s.matchedFields.length > 0
-          ? ` ${pc.dim(`[matched: ${s.matchedFields.join(",")}]`)}`
-          : "";
-      writeLine(
-        ctx.io,
-        `  ${kindBadge} ${pc.bold(s.id)} — ${s.title}${aliasesText} ${confText}${pendingBadge}${matchedText}`,
-      );
-      writeLine(ctx.io, `    ${s.summary}`);
-      if (s.matchSnippet) {
-        writeLine(ctx.io, `    ${pc.dim(`snippet: "${s.matchSnippet}"`)}`);
-      }
+      writeSceneLines(ctx.io, s);
     }
     return;
   }
 
-  const domains = discoverDomains(wiki, { query: options.query });
-  const hasQuery = Boolean(options.query?.trim());
-  const matchedScenes = hasQuery ? discoverScenes(wiki, { query: options.query }) : undefined;
+  const domains = discoverDomains(wiki, {
+    query: options.query,
+    ...(queries ? { queries } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+  });
+  const hasQuery = Boolean(options.query?.trim()) || Boolean(queries);
+  const matchedScenes = hasQuery
+    ? discoverScenes(wiki, {
+        query: options.query,
+        ...(queries ? { queries } : {}),
+        ...(limit !== undefined ? { limit } : {}),
+      })
+    : undefined;
 
   if (options.json) {
     writeJson(ctx.io, {
       mode: "domains",
       wikiName: wiki.config.name,
       query: options.query ?? null,
+      queries: queries ?? null,
+      limit: limit ?? null,
       count: domains.length,
       domains,
       ...(matchedScenes ? { sceneCount: matchedScenes.length, scenes: matchedScenes } : {}),
@@ -141,25 +263,7 @@ export async function runDiscoverCommand(
     } else {
       writeLine(ctx.io, "");
       for (const s of matchedScenes) {
-        const kindBadge = s.kind === "infrastructure" ? pc.magenta("[infra]") : pc.cyan("[scene]");
-        const confText =
-          s.confidence !== undefined
-            ? pc.dim(`conf=${s.confidence.toFixed(2)}`)
-            : pc.dim("conf=n/a");
-        const pendingBadge = s.hasPendingConfirmations ? ` ${pc.yellow("[pending]")}` : "";
-        const aliasesText = s.aliases.length > 0 ? pc.dim(` (${s.aliases.join(", ")})`) : "";
-        const matchedText =
-          s.matchedFields && s.matchedFields.length > 0
-            ? ` ${pc.dim(`[matched: ${s.matchedFields.join(",")}]`)}`
-            : "";
-        writeLine(
-          ctx.io,
-          `  ${kindBadge} ${pc.bold(s.id)} — ${s.title}${aliasesText} ${confText}${pendingBadge}${matchedText}`,
-        );
-        writeLine(ctx.io, `    ${s.summary}`);
-        if (s.matchSnippet) {
-          writeLine(ctx.io, `    ${pc.dim(`snippet: "${s.matchSnippet}"`)}`);
-        }
+        writeSceneLines(ctx.io, s);
       }
     }
   }
