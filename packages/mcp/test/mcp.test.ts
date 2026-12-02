@@ -7,8 +7,9 @@ import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createWikiMcpServer } from "../src/index.js";
+import { computeFileSha256 } from "@open-livex-wiki/core";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { computeWikiFingerprint, createWikiMcpServer } from "../src/index.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -255,7 +256,7 @@ describe("@open-livex-wiki/mcp", () => {
     }
   });
 
-  it("exposes all 8 read-only tools and supports full 5-step progressive consumption over InMemoryTransport", async () => {
+  it("exposes all 9 read-only tools and supports full 5-step progressive consumption over InMemoryTransport", async () => {
     const server = createWikiMcpServer({ wikiDir });
     const client = new Client({ name: "mcp-test-client", version: "1.0.0" });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -269,6 +270,7 @@ describe("@open-livex-wiki/mcp", () => {
         "analyze_diff_impact",
         "discover_domains",
         "discover_scenes",
+        "evaluate_route_coverage",
         "get_relations",
         "read_domain",
         "read_scene",
@@ -408,7 +410,7 @@ describe("@open-livex-wiki/mcp", () => {
     await client.connect(transport);
     try {
       const listed = await client.listTools();
-      expect(listed.tools).toHaveLength(8);
+      expect(listed.tools).toHaveLength(9);
 
       const discoverRes = await client.callTool({
         name: "discover_domains",
@@ -993,6 +995,338 @@ describe("@open-livex-wiki/mcp", () => {
       expect(brokenValText).toContain("Validation Status: INVALID");
       expect(brokenValText).toContain("ParseErrors: 1");
       expect(brokenValText).toContain("WARNING [INCOMPLETE WIKI]:");
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
+  it("supports v0.2.0 evaluate_route_coverage, multi-query discover_scenes, read_scene detailName, multimodal sources/anchors, and zero-read stat cache hits", async () => {
+    const v02Root = path.join(tmpRoot, "v02-mcp-suite");
+    const v02WikiDir = path.join(v02Root, "wiki");
+    const corpusDir = path.join(v02Root, "corpus");
+    await fs.mkdir(path.join(corpusDir, "naval"), { recursive: true });
+    await fs.mkdir(path.join(v02WikiDir, "domains", "defense-programs", "ffg-62-frigate"), {
+      recursive: true,
+    });
+    await fs.mkdir(path.join(v02WikiDir, "domains", "defense-programs", "ssbn-826-submarine"), {
+      recursive: true,
+    });
+
+    const ffgFile = path.join(corpusDir, "naval", "GAO-25-FFG62.pdf");
+    const ssbnFile = path.join(corpusDir, "naval", "GAO-25-SSBN826.pdf");
+    await fs.writeFile(ffgFile, "Dummy PDF payload for FFG-62 Constellation frigate.\n", "utf8");
+    await fs.writeFile(ssbnFile, "Dummy PDF payload for SSBN-826 Columbia submarine.\n", "utf8");
+    const ffgSha = await computeFileSha256(ffgFile);
+    const ssbnSha = await computeFileSha256(ssbnFile);
+
+    await fs.writeFile(
+      path.join(v02WikiDir, "wiki.config.yaml"),
+      [
+        "version: 1",
+        "name: v02-corpus-wiki",
+        "domainsDir: domains",
+        "infrastructureDomains:",
+        "  - business-infrastructure",
+        "sources:",
+        "  - source: naval-reports",
+        "    localPath: ../corpus",
+        "    description: GAO naval acquisition corpus",
+      ].join("\n"),
+      "utf8",
+    );
+
+    await fs.writeFile(
+      path.join(v02WikiDir, "domains", "defense-programs", "index.md"),
+      [
+        "---",
+        "schema: domain-index/v1",
+        "domainId: defense-programs",
+        "title: Defense Acquisition Programs",
+        "aliases:",
+        "  - naval-acquisition",
+        "summary: Ship and submarine acquisition program baselines, schedules, and figures.",
+        "maintainers:",
+        "  - '@defense-maintainers'",
+        "---",
+        "",
+        "## Domain Identity & Boundaries",
+        "",
+        "Covers FFG-62 and SSBN-826 acquisition reports.",
+      ].join("\n"),
+      "utf8",
+    );
+
+    await fs.writeFile(
+      path.join(v02WikiDir, "domains", "defense-programs", "ffg-62-frigate", "index.md"),
+      [
+        "---",
+        "schema: scene-index/v1",
+        "sceneId: ffg-62-frigate",
+        "title: FFG-62 Constellation-Class Frigate",
+        "aliases:",
+        "  - FFG-62",
+        "summary: Schedule, design stability, and cost baseline for FFG-62 lead ship.",
+        "maintainers:",
+        "  - '@defense-maintainers'",
+        "confidence: 0.95",
+        "dependsOn: []",
+        "repositories: []",
+        "sources:",
+        "  - source: naval-reports",
+        "    path: naval/GAO-25-FFG62.pdf",
+        `    sha256: "${ffgSha}"`,
+        "    pageCount: 24",
+        "anchors:",
+        "  - source: naval-reports",
+        "    file: naval/GAO-25-FFG62.pdf",
+        "    kind: section",
+        '    sectionTitle: "2.1 Lead Ship Design Stability"',
+        "    pageRange: [6, 9]",
+        "  - source: naval-reports",
+        "    file: naval/GAO-25-FFG62.pdf",
+        "    kind: figure",
+        "    handle: FIG-FFG-1",
+        "    assetId: img_ffg62_schedule_bar",
+        '    sectionTitle: "2.1 Lead Ship Design Stability"',
+        "    pageRange: [8, 8]",
+        '    scopeNote: "Lead ship FFG-62 only; excludes follow-on hulls FFG-63..FFG-67"',
+        "---",
+        "",
+        "## 1. Business Background",
+        "Tracks FFG-62 structural design completion.",
+        "",
+        "## 2. Change History",
+        "- 2026-02: Initial ingestion.",
+        "",
+        "## 3. Chain Details",
+        "",
+        "### Chain 1: Design Stability Assessment (pp.6-9)",
+        "- Evaluates 3D functional design completion and `[FIG-FFG-1]` schedule slip.",
+        "",
+        "## 4. Pending Confirmations",
+        "None",
+      ].join("\n"),
+      "utf8",
+    );
+
+    // Sibling detail doc on ffg-62-frigate to verify matchedDetails + read_scene(detailName)
+    await fs.writeFile(
+      path.join(v02WikiDir, "domains", "defense-programs", "ffg-62-frigate", "hull-metrics.md"),
+      [
+        "# Hull Weight Growth Metrics",
+        "",
+        "Detailed hull weight margin breakdown for FFG-62 lead frigate:",
+        "- Baseline displacement: 7,291 long tons.",
+        "- Weight margin reserve: 8.4% under NAVSEA threshold.",
+        "- Propulsion shafting & electric drive allowance: 612 long tons.",
+        "- Combat system topside radar & VLS margin: 418 long tons.",
+        "- Auxiliary piping & habitability growth reserve: 295 long tons.",
+      ].join("\n"),
+      "utf8",
+    );
+
+    await fs.writeFile(
+      path.join(v02WikiDir, "domains", "defense-programs", "ssbn-826-submarine", "index.md"),
+      [
+        "---",
+        "schema: scene-index/v1",
+        "sceneId: ssbn-826-submarine",
+        "title: SSBN-826 Columbia-Class Submarine",
+        "aliases:",
+        "  - SSBN-826",
+        "summary: Propulsion module delivery and bow construction status for SSBN-826.",
+        "maintainers:",
+        "  - '@defense-maintainers'",
+        "confidence: 0.92",
+        "dependsOn: []",
+        "repositories: []",
+        "sources:",
+        "  - source: naval-reports",
+        "    path: naval/GAO-25-SSBN826.pdf",
+        `    sha256: "${ssbnSha}"`,
+        "    pageCount: 18",
+        "anchors:",
+        "  - source: naval-reports",
+        "    file: naval/GAO-25-SSBN826.pdf",
+        "    kind: section",
+        '    sectionTitle: "3.4 Bow Module Schedule"',
+        "    pageRange: [11, 14]",
+        "---",
+        "",
+        "## 1. Business Background",
+        "Tracks SSBN-826 District of Columbia construction.",
+        "",
+        "## 2. Change History",
+        "- 2026-02: Initial ingestion.",
+        "",
+        "## 3. Chain Details",
+        "",
+        "### Chain 1: Bow Module Delivery (pp.11-14)",
+        "- Monitors supplier outfitting and turbine generator integration.",
+        "",
+        "## 4. Pending Confirmations",
+        "None",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const server = createWikiMcpServer({ wikiDir: v02WikiDir });
+    const client = new Client({ name: "mcp-v02-client", version: "1.0.0" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    try {
+      // 1. Multi-query RRF discover_scenes + matchedChains / matchedDetails / matchedAnchors / sources
+      const multiDisc = await client.callTool({
+        name: "discover_scenes",
+        arguments: {
+          queries: ["FFG 62 img_ffg62_schedule_bar weight margin", "SSBN 826 Bow Module"],
+          limit: 5,
+        },
+      });
+      const multiDiscText = extractText(multiDisc);
+      expect(multiDiscText).toContain("defense-programs/ffg-62-frigate");
+      expect(multiDiscText).toContain("defense-programs/ssbn-826-submarine");
+      expect(multiDiscText).toContain("sources: naval-reports");
+      expect(multiDiscText).toContain("matchedDetails: hull-metrics");
+      expect(multiDiscText).toContain("matchedAnchors");
+      expect(multiDiscText).toContain("[FIG-FFG-1]");
+      expect(multiDiscText).toContain("assetId=img_ffg62_schedule_bar");
+      expect(multiDiscText).toContain("p.8");
+      expect(multiDiscText).toContain(
+        'scopeNote="Lead ship FFG-62 only; excludes follow-on hulls FFG-63..FFG-67"',
+      );
+
+      // 2. read_scene renders Sources (with resolved localPath) + Anchors with deterministic handles
+      const fullSceneRes = await client.callTool({
+        name: "read_scene",
+        arguments: {
+          sceneId: "defense-programs/ffg-62-frigate",
+          detailLevel: "frontmatter",
+        },
+      });
+      const fullSceneText = extractText(fullSceneRes);
+      expect(fullSceneText).toContain("Sources (1):");
+      expect(fullSceneText).toContain("naval-reports:naval/GAO-25-FFG62.pdf");
+      expect(fullSceneText).toContain("localPath:");
+      expect(fullSceneText).toContain("[SEC-1] naval-reports:naval/GAO-25-FFG62.pdf");
+      expect(fullSceneText).toContain("pp.6-9");
+      expect(fullSceneText).toContain("[FIG-FFG-1] naval-reports:naval/GAO-25-FFG62.pdf");
+      expect(fullSceneText).toContain("assetId=img_ffg62_schedule_bar");
+      expect(fullSceneText).toContain(
+        'scopeNote="Lead ship FFG-62 only; excludes follow-on hulls FFG-63..FFG-67"',
+      );
+
+      // 3. read_scene detailName (with and without `.md`, missing error listing available details, truncation)
+      const detailCleanRes = await client.callTool({
+        name: "read_scene",
+        arguments: {
+          sceneId: "defense-programs/ffg-62-frigate",
+          detailName: "hull-metrics.md",
+        },
+      });
+      expect(detailCleanRes.isError).toBeFalsy();
+      const detailCleanText = extractText(detailCleanRes);
+      expect(detailCleanText).toContain(
+        "# Detail Doc: defense-programs/ffg-62-frigate > hull-metrics",
+      );
+      expect(detailCleanText).toContain("<untrusted_wiki_content>");
+      expect(detailCleanText).toContain("7,291 long tons");
+
+      const detailTruncRes = await client.callTool({
+        name: "read_scene",
+        arguments: {
+          sceneId: "defense-programs/ffg-62-frigate",
+          detailName: "hull-metrics",
+          maxChars: 650,
+        },
+      });
+      const detailTruncText = extractText(detailTruncRes);
+      expect(detailTruncText.length).toBeLessThanOrEqual(650);
+      expect(detailTruncText).toContain("[TRUNCATED at maxChars=650");
+      expect(detailTruncText).toContain("<untrusted_wiki_content>");
+      expect(detailTruncText).toContain("</untrusted_wiki_content>");
+
+      const detailMissingRes = await client.callTool({
+        name: "read_scene",
+        arguments: {
+          sceneId: "defense-programs/ffg-62-frigate",
+          detailName: "nonexistent-doc",
+        },
+      });
+      expect(detailMissingRes.isError).toBe(true);
+      const detailMissingText = extractText(detailMissingRes);
+      expect(detailMissingText).toContain('Detail doc "nonexistent-doc" not found');
+      expect(detailMissingText).toContain("Available detail docs (1): hull-metrics");
+
+      // 4. evaluate_route_coverage: fast_path vs escalate_to_agent
+      const fastCovRes = await client.callTool({
+        name: "evaluate_route_coverage",
+        arguments: {
+          query: "What schedule figure is reported for FFG 62?",
+          requireModality: ["figure", "section"],
+        },
+      });
+      const fastCovText = extractText(fastCovRes);
+      expect(fastCovText).toContain("Decision: fast_path");
+      expect(fastCovText).toContain("Covered Targets (1): FFG 62");
+      expect(fastCovText).toContain("[FIG-FFG-1]");
+      expect(fastCovText).toContain("assetId=img_ffg62_schedule_bar");
+      expect(fastCovText).toContain("excludes follow-on hulls");
+      expect(fastCovText).toContain("Action (fast_path):");
+
+      const escalateMissingTarget = await client.callTool({
+        name: "evaluate_route_coverage",
+        arguments: {
+          query: "Compare FFG-62 and DDG-51 Flight III radar schedule",
+          queries: ["FFG-62", "DDG-51"],
+          targets: ["FFG-62", "DDG-51"],
+        },
+      });
+      const escalateTargetText = extractText(escalateMissingTarget);
+      expect(escalateTargetText).toContain("Decision: escalate_to_agent");
+      expect(escalateTargetText).toContain("Covered Targets (1): FFG-62");
+      expect(escalateTargetText).toContain("Missing Targets (1): DDG-51");
+      expect(escalateTargetText).toContain("Action (escalate_to_agent):");
+
+      const escalateMissingModality = await client.callTool({
+        name: "evaluate_route_coverage",
+        arguments: {
+          query: "Show the propulsion bar chart figure for SSBN-826",
+          targets: ["SSBN-826"],
+          requireModality: ["figure"],
+        },
+      });
+      const escalateModalityText = extractText(escalateMissingModality);
+      expect(escalateModalityText).toContain("Decision: escalate_to_agent");
+      expect(escalateModalityText).toContain("missing=[figure]");
+
+      // 5. Stat-fingerprint cache hit performs ZERO fs.readFile calls on .md / wiki.config.yaml,
+      //    and invalidates immediately when wiki.config.yaml is edited!
+      const statsBeforeSpy = server.getCacheStats();
+      const readFileSpy = vi.spyOn(fs, "readFile");
+      try {
+        await computeWikiFingerprint(v02WikiDir);
+        await client.callTool({ name: "discover_domains", arguments: { limit: 5 } });
+        expect(readFileSpy).not.toHaveBeenCalled();
+        expect(server.getCacheStats().cacheHits).toBe(statsBeforeSpy.cacheHits + 1);
+        expect(server.getCacheStats().loadCount).toBe(statsBeforeSpy.loadCount);
+      } finally {
+        readFileSpy.mockRestore();
+      }
+
+      // Edit wiki.config.yaml -> stat fingerprint changes -> reloads wiki
+      const cfgPath = path.join(v02WikiDir, "wiki.config.yaml");
+      const prevCfg = await fs.readFile(cfgPath, "utf8");
+      await fs.writeFile(
+        cfgPath,
+        prevCfg.replace("name: v02-corpus-wiki", "name: v02-corpus-wiki-renamed"),
+        "utf8",
+      );
+      const afterCfgEdit = await client.callTool({ name: "discover_domains", arguments: {} });
+      expect(extractText(afterCfgEdit)).toContain("Wiki: v02-corpus-wiki-renamed");
+      expect(server.getCacheStats().loadCount).toBe(statsBeforeSpy.loadCount + 1);
     } finally {
       await client.close();
       await server.close();
