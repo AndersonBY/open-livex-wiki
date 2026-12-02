@@ -24,6 +24,11 @@ const SOURCE_VERSION_UPDATES = [
     replacement: (version) => `export const CLI_VERSION = "${version}";`,
   },
   {
+    relPath: "packages/eval/src/index.ts",
+    pattern: /export const EVAL_PACKAGE_VERSION = "[^"]+";/,
+    replacement: (version) => `export const EVAL_PACKAGE_VERSION = "${version}";`,
+  },
+  {
     relPath: "packages/mcp/src/server.ts",
     pattern: /export const MCP_PACKAGE_VERSION = "[^"]+";/,
     replacement: (version) => `export const MCP_PACKAGE_VERSION = "${version}";`,

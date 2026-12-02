@@ -57,7 +57,7 @@ function assertPosixPath(value, label) {
 }
 
 function logStep(stepNum, message) {
-  console.log(`[demo:verify] [${stepNum}/8] ${message}`);
+  console.log(`[demo:verify] [${stepNum}/9] ${message}`);
 }
 
 async function main() {
@@ -86,11 +86,11 @@ async function main() {
       "checkedFiles must be >= domainCount + sceneCount + infrastructureCount",
     );
     assert.equal(valRes.domainCount, 3, "demo-wiki must have 3 domains");
-    assert.equal(valRes.sceneCount, 3, "demo-wiki must have 3 scenes");
+    assert.equal(valRes.sceneCount, 4, "demo-wiki must have 4 scenes");
     assert.equal(valRes.infrastructureCount, 2, "demo-wiki must have 2 infrastructure entries");
     logStep(1, `olw validate --strict passed (${valRes.checkedFiles} files, 0 errors, 0 warnings)`);
 
-    // 2. Progressive discovery (all domains + query "签到") + catalog consistency invariants
+    // 2. Progressive discovery (all domains + query "签到" + v0.2.0 designator/figure discovery) + catalog consistency invariants
     const discAll = runOlwJson(["discover", "--wiki", demoWikiDir, "--json"]);
     assert.equal(discAll.mode, "domains");
     assert.equal(discAll.count, discAll.domains.length, "discover count must match domains.length");
@@ -114,9 +114,33 @@ async function main() {
       assertPosixPath(scene.id, `scene(${scene.id}).id`);
       assertPosixPath(scene.relativePath, `scene(${scene.id}).relativePath`);
     }
+
+    const discFigureQuery = runOlwJson([
+      "discover",
+      "--wiki",
+      demoWikiDir,
+      "--query",
+      "QRA 2025 retention figure",
+      "--json",
+    ]);
+    const retentionHit = (discFigureQuery.scenes ?? []).find(
+      (s) => s.id === "demo-growth/retention-cost-audit",
+    );
+    assert.ok(
+      retentionHit,
+      "Expected query 'QRA 2025 retention figure' to match demo-growth/retention-cost-audit",
+    );
+    assert.ok(
+      (retentionHit.sources ?? []).includes("retention-reports"),
+      "Expected matched scene to include corpus source 'retention-reports'",
+    );
+    assert.ok(
+      (retentionHit.matchedAnchors ?? []).some((a) => a.handle === "FIG-1"),
+      "Expected matchedAnchors to include handle FIG-1",
+    );
     logStep(
       2,
-      `olw discover verified (domains=${discAll.count}, query "签到" -> demo-growth & demo-growth/daily-check-in)`,
+      `olw discover verified (domains=${discAll.count}, query "签到" & "QRA 2025 retention figure" -> matchedAnchors FIG-1)`,
     );
 
     // 3. Dependency relations + acyclicity & non-self-dependency invariants
@@ -192,7 +216,7 @@ async function main() {
     assert.equal(diffRes.summary.brokenAnchorCount, diffRes.brokenAnchors.length);
     assert.equal(diffRes.brokenAnchors.length, 0);
     assert.equal(diffRes.summary.directImpactedCount, 1);
-    assert.equal(diffRes.summary.dependentImpactedCount, 2);
+    assert.equal(diffRes.summary.dependentImpactedCount, 3);
 
     const appServerRepo = diffRes.repoStatuses.find((r) => r.repo === "demo-team/demo-app-server");
     assert.ok(appServerRepo, "Expected demo-team/demo-app-server in repoStatuses");
@@ -217,14 +241,18 @@ async function main() {
     const depMall = diffRes.impactedScenes.find(
       (s) => s.sceneId === "demo-growth/points-mall-exchange",
     );
+    const depAudit = diffRes.impactedScenes.find(
+      (s) => s.sceneId === "demo-growth/retention-cost-audit",
+    );
     const depRain = diffRes.impactedScenes.find(
       (s) => s.sceneId === "live-interaction/red-packet-rain",
     );
     assert.equal(depMall?.impactType, "dependent");
+    assert.equal(depAudit?.impactType, "dependent");
     assert.equal(depRain?.impactType, "dependent");
     logStep(
       4,
-      `olw validate --check-anchors & olw diff-impact verified (1 direct + 2 dependent scenes from real Git SHA diff)`,
+      `olw validate --check-anchors & olw diff-impact verified (1 direct + 3 dependent scenes from real Git SHA diff + sha256 corpus source)`,
     );
 
     // 5. Build static Graph UI bundle + graph.json (verified freshness + `--no-markdown` invariants)
@@ -278,8 +306,8 @@ async function main() {
       graphData.stats.dependencyEdgeCount,
       graphData.edges.filter((e) => e.type === "depends_on").length,
     );
-    assert.equal(graphData.stats.totalNodes, 8);
-    assert.equal(graphData.stats.dependencyEdgeCount, 7);
+    assert.equal(graphData.stats.totalNodes, 9);
+    assert.equal(graphData.stats.dependencyEdgeCount, 8);
 
     const nodeIdSet = new Set(graphData.nodes.map((n) => n.id));
     assert.equal(nodeIdSet.size, graphData.nodes.length, "All graph node IDs must be unique");
@@ -383,6 +411,10 @@ async function main() {
     assert.equal(evalRes.taskCount, 8);
     assert.equal(evalRes.coveredTaskCount, 5);
     assert.equal(evalRes.uncoveredTaskCount, 3);
+    assert.equal(evalRes.groups.fully_covered.allExpectedScenesHitRate, 1);
+    assert.equal(evalRes.escalationCalibration?.evaluatedItems, 8);
+    assert.equal(evalRes.escalationCalibration?.accuracy, 1);
+    assert.equal(evalRes.escalationCalibration?.falseFastPathCount, 0);
     for (const dim of ["domain", "scene", "repo", "chain"]) {
       const allDim = evalRes.groups.all.dimensions[dim];
       const covDim = evalRes.groups.fully_covered.dimensions[dim];
@@ -838,7 +870,146 @@ async function main() {
       "olw init --bare --repo -> domain/scene new -> validate --strict (0 warnings) -> schema -> link verified",
     );
 
-    console.log("\n[demo:verify] ALL 8 E2E VERIFICATION SUITES & INVARIANTS PASSED CLEANLY.");
+    // 9. v0.2.0 Route Coverage Gate (`olw coverage`) & Document Corpus Ingestion (`olw ingest-docs`)
+    const covFastRes = runOlwJson([
+      "coverage",
+      "QRA 2025 retention figure",
+      "--wiki",
+      demoWikiDir,
+      "--json",
+    ]);
+    assert.equal(covFastRes.ok, true);
+    assert.equal(
+      covFastRes.decision,
+      "fast_path",
+      `Expected fast_path on covered QRA 2025 figure query, got ${covFastRes.decision}: ${JSON.stringify(covFastRes.reasons)}`,
+    );
+    assert.ok(
+      covFastRes.matchedScenes.some((s) => s.id === "demo-growth/retention-cost-audit"),
+      "Expected demo-growth/retention-cost-audit in coverage matchedScenes",
+    );
+    assert.ok(
+      covFastRes.evidenceHandles.some(
+        (h) =>
+          h.handle === "FIG-1" &&
+          h.assetId === "img_qra_2025_fig1" &&
+          typeof h.scopeNote === "string" &&
+          h.scopeNote.length > 0,
+      ),
+      "Expected FIG-1 evidence handle with assetId img_qra_2025_fig1 and scopeNote",
+    );
+
+    const covEscalateRes = runOlwJson([
+      "coverage",
+      "QRA-2099 missing report chart",
+      "--wiki",
+      demoWikiDir,
+      "--json",
+    ]);
+    assert.equal(covEscalateRes.ok, true);
+    assert.equal(
+      covEscalateRes.decision,
+      "escalate_to_agent",
+      `Expected escalate_to_agent on uncovered QRA-2099 query, got ${covEscalateRes.decision}`,
+    );
+    assert.ok(
+      covEscalateRes.missingTargets.length > 0,
+      "Expected missingTargets to be non-empty for uncovered QRA-2099 query",
+    );
+
+    const ingestCorpusDir = path.join(tmpBareWikiDir, "corpus");
+    fs.mkdirSync(path.join(ingestCorpusDir, "reports"), { recursive: true });
+    fs.writeFileSync(
+      path.join(ingestCorpusDir, "reports", "QRA-2026_Checkin-Funnel.md"),
+      [
+        "# QRA-2026 Check-in Funnel Review",
+        "",
+        "## Section 1: Cohort Retention",
+        "Reviews D7 retention across check-in tiers.",
+      ].join("\n"),
+      "utf8",
+    );
+    const ingestManifestPath = path.join(tmpRoot, "ingest-manifest.json");
+    fs.writeFileSync(
+      ingestManifestPath,
+      JSON.stringify(
+        {
+          source: "funnel-reports",
+          localPath: path.posix.join(
+            ...path.relative(path.dirname(ingestManifestPath), ingestCorpusDir).split(path.sep),
+          ),
+          documents: [
+            {
+              file: "reports/QRA-2026_Checkin-Funnel.md",
+              sceneId: "checkin-funnel-2026",
+              title: "QRA-2026: Check-in Funnel Review",
+              summary: "Summarizes QRA-2026 check-in funnel retention and chart evidence.",
+              aliases: ["Funnel Review 2026"],
+              pageCount: 6,
+              sections: [
+                {
+                  title: "Cohort Retention",
+                  pageRange: [1, 4],
+                  summary: "Analyzes D7 cohort retention by streak length.",
+                  figures: [
+                    {
+                      handle: "FIG-1",
+                      assetId: "img_qra_2026_funnel",
+                      sectionTitle: "Cohort Retention",
+                      pageRange: [2, 2],
+                      scopeNote: "Covers verified users only; excludes guest sessions.",
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        null,
+        2,
+      ),
+      "utf8",
+    );
+
+    const ingestRes = runOlwJson([
+      "ingest-docs",
+      ingestManifestPath,
+      "--wiki",
+      tmpBareWikiDir,
+      "--domain",
+      "audit-reports",
+      "--maintainers",
+      "@growth-team",
+      "--json",
+    ]);
+    assert.equal(ingestRes.ok, true);
+    assert.equal(ingestRes.mode, "manifest");
+    assert.equal(ingestRes.source, "funnel-reports");
+    assert.equal(ingestRes.sourceRegistered, true);
+    assert.equal(ingestRes.domainCreated, true);
+    assert.equal(ingestRes.scenes.length, 1);
+    assert.match(ingestRes.scenes[0].sha256 ?? "", /^[0-9a-f]{64}$/);
+    assert.ok(ingestRes.scenes[0].aliases.includes("QRA-2026"));
+
+    const postIngestValRes = runOlwJson([
+      "validate",
+      "--wiki",
+      tmpBareWikiDir,
+      "--strict",
+      "--check-anchors",
+      "--repos-dir",
+      tmpReposDir,
+      "--json",
+    ]);
+    assert.equal(postIngestValRes.valid, true, "Post-ingest strict anchor validation must pass");
+    assert.equal(postIngestValRes.errorCount, 0);
+    assert.equal(postIngestValRes.warningCount, 0);
+    logStep(
+      9,
+      "olw coverage (fast_path FIG-1 + escalate_to_agent) & olw ingest-docs -> validate --strict --check-anchors verified",
+    );
+
+    console.log("\n[demo:verify] ALL 9 E2E VERIFICATION SUITES & INVARIANTS PASSED CLEANLY.");
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
