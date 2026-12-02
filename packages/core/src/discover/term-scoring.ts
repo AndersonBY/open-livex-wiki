@@ -34,7 +34,15 @@ export const EMPTY_HIT = {
   matchedBodyText: false,
 };
 
-export function scoreTermAgainstDoc(term: string, doc: IndexedDocument, label?: RegExp): TermHit {
+export const BODY_SCORE = 16;
+export const MAX_BODY_TF_BONUS = 12;
+
+export function scoreTermAgainstDoc(
+  term: string,
+  doc: IndexedDocument,
+  label?: RegExp,
+  countBodyTf = false,
+): TermHit {
   if (
     (label && !label.test(doc.allTextLower)) ||
     (doc.shortIdCollapsed !== term &&
@@ -231,10 +239,19 @@ export function scoreTermAgainstDoc(term: string, doc: IndexedDocument, label?: 
       }
 
       for (const bodyLower of doc.bodySourcesLower) {
-        if (bodyLower.includes(term)) {
-          record(16, "body", "body");
-          break;
+        let at = bodyLower.indexOf(term);
+        if (at < 0) continue;
+        let tf = 1;
+        if (countBodyTf && best < BODY_SCORE + MAX_BODY_TF_BONUS) {
+          while (tf < 16) {
+            at = bodyLower.indexOf(term, at + term.length);
+            if (at < 0) break;
+            tf++;
+          }
         }
+        const bonus = tf > 1 ? Math.min(MAX_BODY_TF_BONUS, Math.round(Math.log2(tf) * 5)) : 0;
+        record(BODY_SCORE + bonus, "body", "body");
+        break;
       }
 
       for (const dBodyLower of doc.detailBodySourcesLower) {
@@ -294,7 +311,7 @@ export function scoreDesignatorsAgainstDoc(
     if (!tiers.all.has(d)) {
       continue;
     }
-    // Slight discount only when matching a stripped sub-designator (e.g. `r44972` from `CRS-R44972`)
+    // Slight discount only when matching a stripped sub-designator (e.g. `r12345` from `ORG-R12345`)
     const weight = idx === 0 ? 1 : 0.92;
 
     if (tiers.id.has(d)) {
@@ -302,8 +319,9 @@ export function scoreDesignatorsAgainstDoc(
       record(Math.round((idExact ? 115 : 66) * weight), "id", "high", d);
     }
     if (tiers.title.has(d)) {
-      const titleExact = doc.titleCollapsed === d;
-      record(Math.round((titleExact ? 112 : 78) * weight), "title", "high", d);
+      // A title designator confirmed by a registered alias identifies the page's subject.
+      const titleIdentity = doc.titleCollapsed === d || tiers.alias.has(d);
+      record(Math.round((titleIdentity ? 112 : 78) * weight), "title", "high", d);
     }
     if (tiers.alias.has(d)) {
       record(Math.round(108 * weight), "alias", "high", d);

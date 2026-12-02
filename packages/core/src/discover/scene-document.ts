@@ -87,7 +87,7 @@ export function formatAnchorSummaryLabel(anchor: Anchor): string {
       ? ` (${anchor.sectionTitle})`
       : "";
   const handlePrefix = anchor.handle ? `[${anchor.handle}] ` : "";
-  return `${handlePrefix}${owner}:${toPosixPath(anchor.file)}${pagePart}${symbolPart}${extraPart}`;
+  return `${handlePrefix}${owner}:${toPosixPath(anchor.file)}${pagePart}${symbolPart}${extraPart}${anchor.caption ? ` — ${anchor.caption}` : ""}`;
 }
 
 export function toMatchedAnchorSummary(anchor: Anchor): MatchedAnchorSummary {
@@ -101,6 +101,7 @@ export function toMatchedAnchorSummary(anchor: Anchor): MatchedAnchorSummary {
     ...(anchor.pageRange
       ? { pageRange: [anchor.pageRange[0], anchor.pageRange[1]] as [number, number] }
       : {}),
+    ...(anchor.caption ? { caption: anchor.caption } : {}),
     ...(anchor.sectionTitle ? { sectionTitle: anchor.sectionTitle } : {}),
     ...(anchor.assetId ? { assetId: anchor.assetId } : {}),
     ...(anchor.handle ? { handle: anchor.handle } : {}),
@@ -113,6 +114,7 @@ function collectAnchorSearchStrings(anchor: Anchor): string[] {
   if (anchor.symbol) {
     raw.push(anchor.symbol);
   }
+  if (anchor.caption) raw.push(anchor.caption);
   if (anchor.sectionTitle) {
     raw.push(anchor.sectionTitle);
   }

@@ -1,8 +1,18 @@
+import { escapeRegExp } from "./utils/regexp.js";
 import type { IndexedDocument } from "./discover/document-types.js";
-import { getPrecomputedDomains, getPrecomputedWikiIndex } from "./discover/index-builder.js";
+import {
+  type PrecomputedWikiIndex,
+  getPrecomputedDomains,
+  getPrecomputedWikiIndex,
+} from "./discover/index-builder.js";
+import { termRows } from "./discover/postings.js";
 import { expandMultiEntitySingleQuery } from "./discover/query-expansion.js";
 import { filterWeakBodyOnlyHits, rankSceneCandidates } from "./discover/scene-ranking.js";
-import { buildPreparedQueryPlan, evaluatePreparedQuery } from "./discover/scoring.js";
+import {
+  buildPreparedQueryPlan,
+  evaluatePreparedQuery,
+  type PreparedQueryPlan,
+} from "./discover/scoring.js";
 import { extractMatchSnippet, pinpointSubSceneMatches } from "./discover/subscene.js";
 import { FIELD_DISPLAY_ORDER } from "./discover/term-scoring.js";
 import type {
@@ -220,6 +230,41 @@ export function discoverDomains(
   });
 }
 
+/** Weight only the terms that actually occur inside the active search scope. */
+function realizedSpecificity(
+  plan: PreparedQueryPlan,
+  index: PrecomputedWikiIndex,
+  scope?: Set<number>,
+): number {
+  const size = scope?.size ?? index.sceneCount;
+  let rarest = 1;
+  let found = 0;
+  for (const [i, group] of plan.tokenized.groups.entries()) {
+    const literal = termRows(index, group.primary);
+    const canonical = plan.designatorMatches[i];
+    const rows = canonical ? new Set([...canonical.keys(), ...literal]) : literal;
+    let hits = 0;
+    let canonicalHit = false;
+    for (const row of rows) {
+      if (scope && !scope.has(row)) continue;
+      hits++;
+      if (canonical?.has(row)) canonicalHit = true;
+    }
+    if (canonical && !canonicalHit) {
+      const exact = new RegExp(`(?<![a-z0-9])${escapeRegExp(group.primary)}(?![a-z0-9])`);
+      if (!literal.some((row) => (!scope || scope.has(row)) && exact.test(index.scenes[row]!.text)))
+        return 0.15;
+    }
+    if (hits) {
+      found++;
+      rarest = Math.min(rarest, hits / size);
+    }
+  }
+  if (rarest > 0.5) return 0.2;
+  const specificity = Math.min(1, (1 - rarest) / 0.8);
+  return specificity * (0.5 + (0.5 * found) / plan.tokenized.groups.length);
+}
+
 /**
  * Level-2 progressive discovery: lists scenes/infrastructure entries filtered by domain and/or query/queries.
  */
@@ -286,8 +331,7 @@ export function discoverScenes(
       : rawActiveQueries;
 
   const rrfPerQueryCap = options.limit !== undefined ? Math.max(40, options.limit * 4) : 60;
-  function runSingleSceneQuery(q: string) {
-    const plan = q === firstQuery ? firstPlan : buildPreparedQueryPlan(q, index, localScope);
+  function runSingleSceneQuery(q: string, plan: PreparedQueryPlan) {
     return rankSceneCandidates(
       q,
       plan,
@@ -323,7 +367,7 @@ export function discoverScenes(
 
   if (activeQueries.length === 1) {
     const emptyDesigs = new Set<string>();
-    const limited = applyLimit(runSingleSceneQuery(activeQueries[0]!), options.limit);
+    const limited = applyLimit(runSingleSceneQuery(activeQueries[0]!, firstPlan), options.limit);
     return limited.map(({ item, snippetTerms, pinpointTerms, pinpointDesignators }) =>
       enrichSceneItem(item, snippetTerms, pinpointTerms ?? [], pinpointDesignators ?? emptyDesigs),
     );
@@ -345,7 +389,9 @@ export function discoverScenes(
   >();
 
   for (const q of activeQueries) {
-    const subResults = runSingleSceneQuery(q);
+    const plan = q === firstQuery ? firstPlan : buildPreparedQueryPlan(q, index, localScope);
+    const subResults = runSingleSceneQuery(q, plan);
+    const weight = realizedSpecificity(plan, index, scope);
     const topScore = Math.max(1, subResults[0]?.item.score ?? 1);
     const distinctWinner = subResults[1]?.item.score !== topScore;
     const windowLen = Math.min(subResults.length, rrfPerQueryCap);
@@ -355,16 +401,19 @@ export function discoverScenes(
       const rank = idx + 1;
       const rawScore = item.score ?? 0;
       const rrfContribution =
-        1200 / (1 + rank) +
-        40 * (rawScore / topScore) +
-        (rank === 1 && rawScore >= 55 && distinctWinner ? 650 * activeQueries.length : 0);
+        weight *
+        (1200 / (1 + rank) +
+          40 * (rawScore / topScore) +
+          (weight > 0.2 && rank === 1 && rawScore >= 55 && distinctWinner
+            ? 650 * activeQueries.length
+            : 0));
       const existing = fusedById.get(item.id);
 
       if (!existing) {
         fusedById.set(item.id, {
           base: item,
           rrfSum: rrfContribution,
-          maxRawScore: rawScore,
+          maxRawScore: weight * rawScore,
           bestRank: rank,
           fields: new Set(item.matchedFields ?? []),
           pinpointTerms: new Set(pinpointTerms ?? []),
@@ -373,7 +422,7 @@ export function discoverScenes(
         });
       } else {
         existing.rrfSum += rrfContribution;
-        existing.maxRawScore = Math.max(existing.maxRawScore, rawScore);
+        existing.maxRawScore = Math.max(existing.maxRawScore, weight * rawScore);
         for (const f of item.matchedFields ?? []) {
           existing.fields.add(f);
         }

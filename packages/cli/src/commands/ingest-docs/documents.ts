@@ -2,7 +2,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { toPosixPath } from "@open-livex-wiki/core";
 import { formatPageRangeLabel } from "../discover.js";
-import type { IngestManifestDocument, IngestManifestFigure } from "./manifest.js";
+import {
+  type IngestManifestDocument,
+  type IngestManifestFigure,
+  sectionAssets,
+} from "./manifest.js";
 
 /** Converts arbitrary text into a kebab-case identifier (ASCII only), or "" when nothing remains. */
 export function slugifyKebab(text: string, maxLen = 60): string {
@@ -135,7 +139,7 @@ export function buildSceneMarkdown(options: {
   source: string;
   sha256?: string;
   modeLabel: string;
-  sectionHandles: Map<IngestManifestFigure, string | undefined>;
+  sectionHandles?: Map<IngestManifestFigure, string | undefined>;
 }): string {
   const { doc, title, summary, source, sha256, modeLabel } = options;
   const today = new Date().toISOString().slice(0, 10);
@@ -183,13 +187,13 @@ export function buildSceneMarkdown(options: {
       if (section.summary) {
         lines.push(`- **Summary**: ${oneLine(section.summary, 600)}`);
       }
-      for (const fig of section.figures ?? []) {
-        const handle = options.sectionHandles.get(fig);
+      for (const { kind, asset: fig } of sectionAssets(section)) {
+        const handle = options.sectionHandles ? options.sectionHandles.get(fig) : fig.handle;
         const figPages = formatPageRangeLabel(fig.pageRange);
         lines.push(
-          `- **Figure**: ${handle ? `[${handle}] ` : ""}\`${fig.assetId}\`${figPages ? ` (${figPages})` : ""}${
-            fig.scopeNote ? ` — scope: ${oneLine(fig.scopeNote, 300)}` : ""
-          }`,
+          `- **${kind === "table" ? "Table" : "Figure"}**: ${handle ? `[${handle}] ` : ""}\`${fig.assetId}\`${figPages ? ` (${figPages})` : ""}${
+            fig.caption ? ` — ${oneLine(fig.caption)}` : ""
+          }${fig.scopeNote ? ` — scope: ${oneLine(fig.scopeNote, 300)}` : ""}`,
         );
       }
       lines.push("");

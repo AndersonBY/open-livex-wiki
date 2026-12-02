@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AnchorSchema } from "../src/browser.js";
 import { inspectSceneCoverageData } from "../src/discover.js";
 import {
   type Anchor,
@@ -410,5 +411,104 @@ describe("indexed retrieval", () => {
     expect(discoverScenes(wiki, { query: last })).toEqual(
       discoverScenes(corpus(...docs), { query: last }),
     );
+  });
+});
+
+describe("asset-specific coverage", () => {
+  it.each(["figure", "table"] as const)(
+    "ranks and requires the named %s in every aligned scope",
+    (kind) => {
+      const report = scene("report", "Quarterly review");
+      const first = anchor("section", 3, "AX-12");
+      const second = anchor("section", 11, "BX-24");
+      const asset = (page: number, handle: string, caption: string) =>
+        AnchorSchema.parse({ ...anchor(kind, page, "Appendix"), handle, caption, assetId: handle });
+      const photo = asset(3, "Photo", "Artist's rendering");
+      const trend = asset(3, "Trend", "Revenue Trend");
+      const other = asset(11, "Other", "Revenue Trend");
+      const opts = { query: `AX-12 BX-24: "Revenue Trend" ${kind}` };
+      const run = (...assets: Anchor[]) => {
+        report.frontmatter.anchors = [first, second, ...assets];
+        return evaluateRouteCoverage(corpus(report), opts);
+      };
+      expect(AnchorSchema.safeParse({ ...photo, caption: "" }).success).toBe(false);
+      const good = run(photo, trend, other);
+      expect(good.decision).toBe("fast_path");
+      expect(good.evidenceHandles.slice(0, 2).map((x) => x.handle)).toEqual(["Trend", "Other"]);
+      const gap = run(photo, other);
+      expect(gap.decision).toBe("escalate_to_agent");
+      expect(gap.missingModalities).toEqual([kind]);
+      expect(gap.reasons.join(" ")).toContain('library/report: AX-12 (missing "Revenue Trend")');
+      expect(run({ ...photo, caption: undefined }, { ...other, caption: undefined }).decision).toBe(
+        "fast_path",
+      );
+    },
+  );
+
+  it.each(["Figure 1", "Fig. 1", "图 1", "Table 1", "表 1", "Chart 1"])(
+    "respects the number boundary in %s",
+    (label) => {
+      const report = scene("edition", "Catalog");
+      const kind = /Table|表/.test(label) ? "table" : "figure";
+      const query = `Catalog ${label}`;
+      const run = (title: string) => {
+        report.frontmatter.anchors = [anchor(kind, 5, title)];
+        return evaluateRouteCoverage(corpus(report), { query });
+      };
+      expect(run(`${label}0`).missingModalities).toEqual([kind]);
+      expect(run(label).decision).toBe("fast_path");
+    },
+  );
+
+  it("ignores issuer prefixes and matches an unquoted title beside a Chinese modality", () => {
+    const report = scene("journal", "Journal");
+    report.frontmatter.anchors = [{ ...anchor("figure", 1, "Atlas"), caption: "Sales Forecast" }];
+    const run = (query: string) => evaluateRouteCoverage(corpus(report), { query });
+    expect(run("Journal: ORG Sales Forecast 原图").decision).toBe("fast_path");
+    expect(run("Journal: ORG Revenue Trend 原图").missingModalities).toEqual(["figure"]);
+  });
+});
+
+describe("body frequency and scoped query fusion", () => {
+  it("ranks a designator confirmed by both title and alias ahead of an alias alone", () => {
+    const overview = scene("a-overview", "Overview", "Quarterly output");
+    const subject = scene("b-subject", "AX 42 overview", "Quarterly output");
+    for (const doc of [overview, subject]) doc.frontmatter.aliases = ["AX 42"];
+    const hits = discoverScenes(corpus(overview, subject), { query: "AX-42 quarterly output" });
+    expect(hits.map((hit) => hit.id)).toEqual([subject.id, overview.id]);
+    expect(hits[0]!.score).toBeGreaterThan(hits[1]!.score!);
+  });
+
+  it("keeps the high-TF page above the structured leader with and without WAND pruning", () => {
+    const docs = Array.from({ length: 18 }, (_, i) => scene(`sheet-${i}`, "Circular"));
+    for (const doc of docs) doc.frontmatter.summary = "Weekly bulletin";
+    docs[0]!.frontmatter.title = "Bulletin digest";
+    docs[0]!.content = "mica";
+    docs[1]!.content = "mica ".repeat(8);
+    docs[2]!.content = "mica";
+    const wiki = corpus(...docs);
+    const options = { domainId: "library", query: "bulletin mica" };
+    const exhaustive = discoverScenes(wiki, options);
+    expect(exhaustive[0]?.id).toBe(docs[1]!.id);
+    expect(discoverScenes(wiki, { ...options, limit: 1 })).toEqual(exhaustive.slice(0, 1));
+    docs[1]!.content = "mica ".repeat(80);
+    expect(discoverScenes(corpus(...docs), options)[0]?.score).toBe(exhaustive[0]?.score);
+  });
+
+  it("keeps claim pages above boilerplate and out-of-scope designator winners", () => {
+    const docs = Array.from({ length: 24 }, (_, i) =>
+      scene(`sheet-${i}`, "Annual bulletin", i < 4 ? "Escrow adjustments" : "Standard issue"),
+    );
+    docs[4]!.frontmatter.title = "Bulletin";
+    docs[5]!.frontmatter.title = "Auxiliary";
+    docs[6]!.frontmatter.title = "NX-991";
+    const other = scene("other", "NX-99", "", "elsewhere");
+    const wiki = corpus(...docs, other);
+    const hits = discoverScenes(wiki, {
+      domainId: "library",
+      queries: ["escrow adjustments", "bulletin", "NX-99 auxiliary"],
+      limit: 4,
+    });
+    expect(hits.map((x) => x.id)).toEqual(docs.slice(0, 4).map((x) => x.id));
   });
 });

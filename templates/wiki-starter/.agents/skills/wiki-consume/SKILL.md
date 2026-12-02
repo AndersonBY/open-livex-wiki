@@ -27,7 +27,7 @@ Use either the MCP server (`@open-livex-wiki/mcp`) or CLI (`olw ... --json`):
 ## Query & Token Efficiency Rules
 
 1. **Query Wiki BEFORE Grepping Code**: Always call `discover_domains` / `discover_scenes` FIRST before running broad `rg` / `grep` / file scans across codebases or document corpora.
-2. **Decompose Multi-Claim Audits into Per-Claim `queries`**: Pass 1–3 core domain, feature, designator, or code-symbol keywords to `query` (e.g. `"check-in"`, `"settings_api"`, `"FFG-62"`), **never** full natural-language sentences. For multi-claim or multi-report audits, pass **one focused sub-query per required claim/entity** in `queries: [...]` (e.g. `["FFG-62 Program Performance", "FFG-62 design commonality", "SSBN-826 Program Performance"]`) rather than concatenating unrelated claims into a single phrase string, which dilutes specialist claim recall.
+2. **Decompose Multi-Claim Audits into Per-Claim `queries`**: Pass 1–3 core domain, feature, designator, or code-symbol keywords to `query` (e.g. `"check-in"`, `"settings_api"`, `"AX-12"`), **never** full natural-language sentences. For multi-claim or multi-report audits, pass **one focused sub-query per required claim/entity** in `queries: [...]` (e.g. `["AX-12 throughput", "AX-12 power draw", "BX-24 throughput"]`) rather than concatenating unrelated claims into a single phrase string, which dilutes specialist claim recall.
 3. **Catalog Overview Fast-Path (Stop Early!)**: When the user asks what domains or scenes the wiki covers, `discover_domains()` + `discover_scenes()` ALREADY gives the complete catalog — summarize directly and **DO NOT** call `read_scene` on every scene!
 4. **Use Sub-Scene Precision Before Full Reads**: Inspect `matchedChains`, `matchedDetails`, and `matchedAnchors` returned by `discover_scenes`, then fetch only the needed slice via `read_scene({ sceneId, chainId })`, `read_scene({ sceneId, detailName })`, or batch `read_scenes({ sceneIds: [...], detailLevel: "chains" })`.
 
@@ -44,7 +44,7 @@ When citing document sections, tables, figures, metrics, or sidecar assets from 
 
 - **Preserve Handles & Canonical IDs Verbatim**: Keep deterministic short handles (`[FIG-1]`, `[SEC-1]`) and canonical `assetId`s exactly as recorded — **never** invent prefix macros, rewrite handles, or truncate `assetId`s.
 - **Strictly Honor `scopeNote` Qualifiers**: Always carry forward any `scopeNote` qualifier attached to a figure or table anchor (for example, never generalize a chart bar subset scoped as `"R&D + procurement only"` into `"total program cost"`).
-- **Verbatim Source Unit + Scale Check**: Whenever citing financial, engineering, or statistical numbers across unit systems (e.g. `million` / `billion` → `亿` / `万`), always output the exact verbatim source numeral and unit (`$126,495 million`, `36 months`) next to any translated/converted unit (e.g. `$126,495 million (1,264.95 亿美元)`; explicitly verify `1,000 million = 1 billion = 10 亿`) so `10x` conversion slips never occur silently.
+- **Verbatim Source Unit + Scale Check**: Whenever citing financial, engineering, or statistical numbers across unit systems (e.g. `million` / `billion` → `亿` / `万`), always output the exact verbatim source numeral and unit (`$250 million`, `18 months`) next to any translated/converted unit (e.g. `$250 million (2.5 亿美元)`; explicitly verify `1,000 million = 1 billion = 10 亿`) so `10x` conversion slips never occur silently.
 
 ## 5-Step Progressive Flow
 

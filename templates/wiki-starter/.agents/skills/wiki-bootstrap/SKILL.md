@@ -49,7 +49,7 @@ olw ingest-docs <corpusDir> --domain <domainId> --source <sourceId> --wiki <wiki
    - **Deterministic Code & Multimodal Sidecar `anchors`**:
      - **Code anchors** (`repo` + `file`, optional `symbol`, `kind: "interface" | "class" | "function" | "config" | "table"`): `symbol` accepts a plain identifier (`doCheckin`, `CheckinService`) OR `Owner#member` / `Owner.member`. `--check-anchors` resolves checkouts via `wiki.config.yaml` `repositories[].localPath` -> `<reposDir>/<org>/<name>` -> `<reposDir>/<name>`.
      - **Document / multimodal sidecar anchors** (`source` + `file`, `kind: "document" | "section" | "figure" | "dataset"`): attach `pageRange: [start, end]` aligned to **native TOC/bookmark boundaries** (never create fragmented 1-page-per-scene folders), plus `sectionTitle`, canonical `assetId`, deterministic short `handle` (`FIG-1`, `SEC-1`), and `scopeNote` whenever a figure/table measures a scoped subset (e.g. `"R&D + procurement only, excludes O&S"`).
-   - **Bilingual & Designator `aliases` Hygiene**: Include BOTH Chinese/multilingual business terms and English identifiers, AND record punctuation variants for alphanumeric designators (e.g. `"FFG-62"` and `"FFG 62"`, `"SSBN-826"` and `"SSBN 826"`) so routing never misses hyphen/space mismatches.
+   - **Bilingual & Designator `aliases` Hygiene**: Include BOTH Chinese/multilingual business terms and English identifiers, AND record punctuation variants for alphanumeric designators (e.g. `"AX-12"` and `"AX 12"`, `"BX-24"` and `"BX 24"`) so routing never misses hyphen/space mismatches.
    - **Confidence Breakdown Math**: `confidence` MUST strictly equal `min(architecture, chain, config, experiment)`.
    - **Windows PowerShell UTF-8 & Heredoc Pitfall Warning**: Never use single-quoted PowerShell `` '`n' `` substitutions or legacy ANSI redirection (`>`) that corrupt YAML block sequences or CJK UTF-8 text. Scaffold with `olw domain new` / `olw scene new` / `olw ingest-docs`, and when scripting edits on Windows use `[System.IO.File]::WriteAllText($path, $text, [System.Text.UTF8Encoding]::new($false))` or Node `fs.writeFileSync(path, text, "utf8")`.
 
@@ -161,30 +161,31 @@ When indexing PDFs, reports, or datasets (scaffolded via `olw ingest-docs`), ali
 
 ```yaml
 aliases:
-  - FFG-62
-  - FFG 62
-  - constellation-class-frigate
+  - AX-12
+  - AX 12
+  - portable-sensor
 repositories: []
 sources:
-  - source: gao-reports
-    path: reports/GAO-25-107569.pdf
+  - source: lab-reports
+    path: reports/sensor-assessment.pdf
     sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     pageCount: 184
 anchors:
-  - source: gao-reports
-    file: reports/GAO-25-107569.pdf
+  - source: lab-reports
+    file: reports/sensor-assessment.pdf
     kind: section
     pageRange: [42, 47]
-    sectionTitle: "Constellation-Class Frigate (FFG 62) Assessment"
+    sectionTitle: "Portable Sensor (AX 12) Assessment"
     handle: SEC-1
-  - source: gao-reports
-    file: reports/GAO-25-107569.pdf
+  - source: lab-reports
+    file: reports/sensor-assessment.pdf
     kind: figure
     pageRange: [45, 45]
-    sectionTitle: "Program Cost and Schedule"
-    assetId: "gao-25-107569:fig-ffg62-cost"
+    sectionTitle: "Power Consumption"
+    caption: "Power Draw by Operating Mode"
+    assetId: "ax12-power-draw"
     handle: FIG-1
-    scopeNote: "Bars show R&D + procurement only (excludes operations & sustainment)."
+    scopeNote: "Bars show power draw at room temperature."
 ```
 
 ## 5. Mandatory Validation Before Opening PR

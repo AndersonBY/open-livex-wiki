@@ -3,6 +3,7 @@ import { toPosixPath } from "@open-livex-wiki/core";
 export interface IngestManifestFigure {
   handle?: string;
   assetId: string;
+  caption?: string;
   sectionTitle?: string;
   pageRange?: [number, number];
   scopeNote?: string;
@@ -13,6 +14,7 @@ export interface IngestManifestSection {
   pageRange?: [number, number];
   summary?: string;
   figures?: IngestManifestFigure[];
+  tables?: IngestManifestFigure[];
 }
 
 export interface IngestManifestDocument {
@@ -71,6 +73,32 @@ function optPageRange(
   return [v[0] as number, v[1] as number];
 }
 
+function parseAssets(raw: unknown, where: string): IngestManifestFigure[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) throw new IngestError(`${where} must be an array`);
+  return raw.map((item, index) => {
+    const path = `${where}[${index}]`;
+    if (!isRecord(item)) throw new IngestError(`${path} must be an object`);
+    const assetId = optString(item, "assetId", path);
+    if (!assetId) throw new IngestError(`${path}.assetId is required`);
+    const asset: IngestManifestFigure = { assetId };
+    for (const key of ["caption", "handle", "sectionTitle", "scopeNote"] as const) {
+      const value = optString(item, key, path);
+      if (value) asset[key] = value;
+      else if (key === "caption" && item.caption !== undefined)
+        throw new IngestError(`${path}.caption must be a non-empty string`);
+    }
+    const pages = optPageRange(item, "pageRange", path);
+    if (pages) asset.pageRange = pages;
+    return asset;
+  });
+}
+
+export function* sectionAssets(section: IngestManifestSection) {
+  for (const figure of section.figures ?? []) yield { kind: "figure" as const, asset: figure };
+  for (const table of section.tables ?? []) yield { kind: "table" as const, asset: table };
+}
+
 /** Parses and structurally validates an ingest manifest / bookmark outline JSON document. */
 export function parseIngestManifest(raw: unknown): IngestManifest {
   const root: Record<string, unknown> = Array.isArray(raw)
@@ -119,39 +147,15 @@ export function parseIngestManifest(raw: unknown): IngestManifest {
       if (!title) {
         throw new IngestError(`${sw}.title is required`);
       }
-      const figuresRaw = rawSec.figures;
-      if (figuresRaw !== undefined && !Array.isArray(figuresRaw)) {
-        throw new IngestError(`${sw}.figures must be an array`);
-      }
-      const figures = (figuresRaw ?? []).map((rawFig, fi): IngestManifestFigure => {
-        const fw = `${sw}.figures[${fi}]`;
-        if (!isRecord(rawFig)) {
-          throw new IngestError(`${fw} must be an object`);
-        }
-        const assetId = optString(rawFig, "assetId", fw);
-        if (!assetId) {
-          throw new IngestError(`${fw}.assetId is required`);
-        }
-        return {
-          assetId,
-          ...(optString(rawFig, "handle", fw) ? { handle: optString(rawFig, "handle", fw) } : {}),
-          ...(optString(rawFig, "sectionTitle", fw)
-            ? { sectionTitle: optString(rawFig, "sectionTitle", fw) }
-            : {}),
-          ...(optPageRange(rawFig, "pageRange", fw)
-            ? { pageRange: optPageRange(rawFig, "pageRange", fw) }
-            : {}),
-          ...(optString(rawFig, "scopeNote", fw)
-            ? { scopeNote: optString(rawFig, "scopeNote", fw) }
-            : {}),
-        };
-      });
+      const figures = parseAssets(rawSec.figures, `${sw}.figures`);
+      const tables = parseAssets(rawSec.tables, `${sw}.tables`);
       return {
         title,
         ...(optPageRange(rawSec, "pageRange", sw)
           ? { pageRange: optPageRange(rawSec, "pageRange", sw) }
           : {}),
         ...(optString(rawSec, "summary", sw) ? { summary: optString(rawSec, "summary", sw) } : {}),
+        ...(tables.length ? { tables } : {}),
         ...(figures.length > 0 ? { figures } : {}),
       };
     });

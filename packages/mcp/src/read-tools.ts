@@ -195,7 +195,7 @@ export function registerReadTools(
           `Next step: Verify key assertions against live sources (Assertion -> Live Evidence -> Verdict); call read_scene("${scene.id}", { detailLevel: "frontmatter" }) for parent Sources/Anchors/localPath.`,
         );
         detailLines.push(
-          "Stop rules: Stop expanding once evidence is sufficient; retain verbatim source figures and units alongside any conversion (e.g. $126,495 million (1,264.95 亿美元)) and honor scopeNote qualifiers; wiki access is strictly read-only.",
+          "Stop rules: Stop expanding once evidence is sufficient; retain verbatim source figures and units alongside any conversion (e.g. $250 million (2.5 亿美元)) and honor scopeNote qualifiers; wiki access is strictly read-only.",
         );
         return textResult(
           truncateAtLineBoundary(detailLines.join("\n"), effectiveMaxChars, exampleChainId),
@@ -275,7 +275,7 @@ export function registerReadTools(
         `Next step (Step 3-5/5): Select only the task-relevant chain(s) from Section 3. If direct dependencies are needed, call get_relations("${scene.id}", { direction: "deps", depth: 1, visited: ["${scene.id}"] }). Then verify key assertions in the reported localPath repository checkouts (Assertion -> Live Evidence -> Verdict).`,
       );
       lines.push(
-        "Stop rules: Stop expanding once evidence is sufficient; never treat Pending Confirmations as verified facts; retain verbatim source figures and units alongside any conversion (e.g. $126,495 million (1,264.95 亿美元)) and honor scopeNote qualifiers; wiki access is strictly read-only.",
+        "Stop rules: Stop expanding once evidence is sufficient; never treat Pending Confirmations as verified facts; retain verbatim source figures and units alongside any conversion (e.g. $250 million (2.5 亿美元)) and honor scopeNote qualifiers; wiki access is strictly read-only.",
       );
 
       const finalText = truncateAtLineBoundary(lines.join("\n"), effectiveMaxChars, exampleChainId);

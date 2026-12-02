@@ -207,7 +207,7 @@ export interface DesignatorMention {
 
 /**
  * Normalizes a single alphanumeric model, weapon, report, or standard designator
- * (e.g. `"FFG-62"`, `"FFG 62"`, `"FFG62"` -> `"ffg62"`; `"ATP 7-100.1"` -> `"atp71001"`).
+ * (e.g. `"AX-12"`, `"AX 12"`, `"AX12"` -> `"ax12"`).
  * Returns `undefined` for ordinary prose words, pure numbers, commit SHAs, or structural labels.
  */
 export function normalizeDesignatorToken(text: string): string | undefined {
@@ -267,9 +267,9 @@ export function normalizeDesignatorToken(text: string): string | undefined {
       return undefined;
     }
     if (SPACE_STOP_PREFIXES.has(lowerPrefix)) {
-      const isUppercaseCrsReport =
+      const isUppercaseReportId =
         rawPrefix === rawPrefix.toUpperCase() && /^[A-Z]{2}\s+\d{4,5}[A-Z]?$/.test(cleaned);
-      if (!isUppercaseCrsReport) {
+      if (!isUppercaseReportId) {
         return undefined;
       }
     }
@@ -381,7 +381,7 @@ export function scanDesignators(
 
 /**
  * Extracts deduplicated canonical alphanumeric designator tokens from arbitrary text
- * (e.g. `"CRS-R44972"` -> `["crsr44972", "r44972"]`, `"FFG 62"` -> `["ffg62"]`, `"ATP 7-100.1"` -> `["atp71001"]`).
+ * (e.g. `"ORG-R12345"` -> `["orgr12345", "r12345"]`, `"AX 12"` -> `["ax12"]`).
  */
 export function extractDesignatorTokens(text: string): string[] {
   const out = new Set<string>();

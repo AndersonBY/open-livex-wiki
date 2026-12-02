@@ -4,6 +4,7 @@ dist-lib/
 dist-graph/
 .turbo/
 coverage/
+!packages/core/src/coverage/
 *.tsbuildinfo
 .tmp/
 .tmp-demo-repos/

@@ -1919,9 +1919,13 @@ describe("open-livex-wiki CLI (olw)", () => {
                   title: "Lead Ship Functional Design",
                   pageRange: [5, 11],
                   summary: "Reviews 3D model completion across structural zones.",
+                  tables: [
+                    { assetId: "table-1", caption: "Annual Distribution", pageRange: [7, 7] },
+                  ],
                   figures: [
                     {
                       handle: "FIG-FFG-SCHED",
+                      caption: "  Schedule Variance  ",
                       assetId: "fig_ffg62_delivery_slip",
                       sectionTitle: "Lead Ship Functional Design",
                       pageRange: [8, 8],
@@ -2154,6 +2158,27 @@ describe("open-livex-wiki CLI (olw)", () => {
     expect(discHumanRes.stdout).toContain("matchedDetails:");
     expect(discHumanRes.stdout).toContain("[FIG-FFG-SCHED]");
     expect(discHumanRes.stdout).toContain("assetId=fig_ffg62_delivery_slip");
+    expect(discHumanRes.stdout).toContain('caption="Schedule Variance"');
+    for (const [query, kind] of [
+      ["Schedule Variance", "figure"],
+      ["Annual Distribution", "table"],
+    ] as const) {
+      const lookup = await invokeCli([
+        "discover",
+        "--domain",
+        "defense-reports",
+        "--wiki",
+        ingestWikiDir,
+        "--query",
+        query,
+        "--json",
+      ]);
+      expect(JSON.parse(lookup.stdout).scenes[0].matchedAnchors).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ kind, caption: query, label: expect.stringContaining(query) }),
+        ]),
+      );
+    }
 
     // Test `olw coverage <query> --json` (fast_path vs escalate_to_agent) and human output
     const covFastRes = await invokeCli([
@@ -2175,6 +2200,12 @@ describe("open-livex-wiki CLI (olw)", () => {
       satisfiedModalities: string[];
       evidenceHandles: Array<{ handle: string; assetId?: string; scopeNote?: string }>;
     };
+    expect(covFastJson.evidenceHandles).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ handle: "FIG-FFG-SCHED", caption: "Schedule Variance" }),
+        expect.objectContaining({ kind: "table", caption: "Annual Distribution" }),
+      ]),
+    );
     expect(covFastJson.ok).toBe(true);
     expect(covFastJson.decision).toBe("fast_path");
     expect(covFastJson.coveredTargets).toEqual(["FFG 62"]);
@@ -2225,6 +2256,7 @@ describe("open-livex-wiki CLI (olw)", () => {
     expect(covHumanRes.exitCode).toBe(0);
     expect(covHumanRes.stdout).toContain("FAST_PATH");
     expect(covHumanRes.stdout).toContain("[FIG-FFG-SCHED]");
+    expect(covHumanRes.stdout).toContain('caption="Schedule Variance"');
 
     // Test updated `olw schema` examples for sources + multimodal figure/section anchors
     const schemaSceneRes = await invokeCli(["schema", "scene-index/v1"]);
