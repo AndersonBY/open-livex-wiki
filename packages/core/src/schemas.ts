@@ -4,6 +4,7 @@ import {
   isSafeContainedRelativePath,
   KEBAB_CASE_REGEX,
   SCENE_REF_REGEX,
+  SHA256_HEX_REGEX,
 } from "./utils.js";
 
 export const WikiRepoConfigSchema = z.object({
@@ -14,6 +15,14 @@ export const WikiRepoConfigSchema = z.object({
 });
 
 export type WikiRepoConfig = z.infer<typeof WikiRepoConfigSchema>;
+
+export const CorpusSourceConfigSchema = z.object({
+  source: z.string().min(1),
+  localPath: z.string().min(1).optional(),
+  description: z.string().optional(),
+});
+
+export type CorpusSourceConfig = z.infer<typeof CorpusSourceConfigSchema>;
 
 export const WikiGovernanceConfigSchema = z.object({
   autoMergeMinConfidence: z.number().min(0).max(1).default(0.9),
@@ -41,6 +50,7 @@ export const WikiConfigSchema = z.object({
     .array(z.string().regex(KEBAB_CASE_REGEX, "Domain ID must be kebab-case"))
     .default(["business-infrastructure"]),
   repositories: z.array(WikiRepoConfigSchema).optional(),
+  sources: z.array(CorpusSourceConfigSchema).optional(),
   governance: WikiGovernanceConfigSchema.optional(),
 });
 
@@ -58,16 +68,55 @@ export const RepositoryRefSchema = z.object({
 
 export type RepositoryRef = z.infer<typeof RepositoryRefSchema>;
 
-export const AnchorKindSchema = z.enum(["interface", "class", "function", "config", "table"]);
+export const CorpusSourceRefSchema = z.object({
+  source: z.string().min(1),
+  path: z.string().min(1).optional(),
+  sha256: z
+    .string()
+    .regex(SHA256_HEX_REGEX, "sha256 must be a 64-character hexadecimal SHA-256 digest")
+    .optional(),
+  pageCount: z.number().int().positive().optional(),
+});
+
+export type CorpusSourceRef = z.infer<typeof CorpusSourceRefSchema>;
+
+export const AnchorKindSchema = z.enum([
+  "interface",
+  "class",
+  "function",
+  "config",
+  "table",
+  "document",
+  "section",
+  "figure",
+  "dataset",
+]);
 
 export type AnchorKind = z.infer<typeof AnchorKindSchema>;
 
-export const AnchorSchema = z.object({
-  repo: z.string().min(1),
-  file: z.string().min(1),
-  symbol: z.string().min(1).optional(),
-  kind: AnchorKindSchema.optional(),
-});
+export const AnchorSchema = z
+  .object({
+    repo: z.string().min(1).optional(),
+    source: z.string().min(1).optional(),
+    file: z.string().min(1),
+    symbol: z.string().min(1).optional(),
+    kind: AnchorKindSchema.optional(),
+    pageRange: z
+      .tuple([z.number().int().positive(), z.number().int().positive()])
+      .refine(([s, e]) => s <= e, "pageRange start must be <= end")
+      .optional(),
+    sectionTitle: z.string().min(1).optional(),
+    assetId: z.string().min(1).optional(),
+    handle: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,24}$/, "handle must match /^[A-Za-z0-9_-]{1,24}$/")
+      .optional(),
+    scopeNote: z.string().min(1).optional(),
+  })
+  .refine((a) => Boolean(a.repo || a.source), {
+    message: "Anchor must specify either repo or source",
+    path: ["repo"],
+  });
 
 export type Anchor = z.infer<typeof AnchorSchema>;
 
@@ -107,6 +156,7 @@ export const SceneFrontmatterSchema = z
         .regex(SCENE_REF_REGEX, "dependsOn entry must match <domainId>/<sceneId> in kebab-case"),
     ),
     repositories: z.array(RepositoryRefSchema),
+    sources: z.array(CorpusSourceRefSchema).optional(),
     anchors: z.array(AnchorSchema).optional(),
   })
   .superRefine((data, ctx) => {
@@ -141,6 +191,7 @@ export const InfrastructureFrontmatterSchema = z
       .optional()
       .default([]),
     repositories: z.array(RepositoryRefSchema).optional().default([]),
+    sources: z.array(CorpusSourceRefSchema).optional(),
     confidence: z.number().min(0).max(1).optional(),
     confidenceBreakdown: ConfidenceBreakdownSchema.optional(),
     anchors: z.array(AnchorSchema).optional(),
@@ -184,6 +235,7 @@ export const GraphNodeSchema = z.object({
   dependsOn: z.array(z.string()).default([]),
   dependents: z.array(z.string()).optional(),
   repositories: z.array(RepositoryRefSchema).default([]),
+  sources: z.array(CorpusSourceRefSchema).optional(),
   hasPendingConfirmations: z.boolean().optional(),
   stale: z.boolean().optional(),
   staleReason: z.string().optional(),

@@ -1,3 +1,4 @@
+import type { Dirent } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
@@ -22,11 +23,12 @@ import type {
 } from "./types.js";
 import {
   extractMarkdownHeadings,
-  extractPendingConfirmations,
-  extractSceneChains,
   isSafeContainedRelativePath,
+  parseSceneMarkdownStructure,
   toPosixPath,
 } from "./utils.js";
+
+const LOAD_WIKI_CONCURRENCY = 64;
 
 export function isPathStrictlyInsideRoot(rootPath: string, candidatePath: string): boolean {
   const normRoot =
@@ -60,8 +62,66 @@ async function pathExists(p: string): Promise<boolean> {
   }
 }
 
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  mapper: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const total = items.length;
+  if (total === 0) {
+    return [];
+  }
+  const results = new Array<R>(total);
+  const workerCount = Math.max(1, Math.min(concurrency, total));
+  let nextIndex = 0;
+  let aborted = false;
+
+  async function runWorker(): Promise<void> {
+    while (!aborted) {
+      const idx = nextIndex;
+      if (idx >= total) {
+        return;
+      }
+      nextIndex += 1;
+      try {
+        results[idx] = await mapper(items[idx]!, idx);
+      } catch (err) {
+        aborted = true;
+        throw err;
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+  return results;
+}
+
+interface ScannedDomainEntry {
+  folderDomainId: string;
+  domainDirPath: string;
+  domainIndexPath: string;
+  domainRelPath: string;
+  skipped: boolean;
+  dirErrors: WikiLoadParseError[];
+  domainIndexEntry?: Dirent;
+  sortedSceneDirs: Dirent[];
+}
+
+interface LoadedSceneTaskResult {
+  domainIndex: number;
+  canonicalSceneId: string;
+  sceneDoc?: SceneDoc;
+  errors: WikiLoadParseError[];
+}
+
+interface LoadedDomainIndexTaskResult {
+  domainDoc?: Omit<DomainDoc, "sceneIds">;
+  errors: WikiLoadParseError[];
+}
+
 /**
- * Loads and parses a LiveX Wiki repository from `rootDir`.
+ * Loads and parses a LiveX Wiki repository from `rootDir` with bounded parallel I/O (`concurrency = 32`)
+ * and deterministic lexicographical ordering across all maps, arrays, and diagnostics.
  */
 export async function loadWiki(
   rootDir: string,
@@ -217,105 +277,241 @@ export async function loadWiki(
     )
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  for (const domainDirEntry of sortedDomainDirs) {
-    const folderDomainId = domainDirEntry.name;
-    const domainDirPath = path.join(domainsRoot, folderDomainId);
-    const domainIndexPath = path.join(domainDirPath, "index.md");
-    const domainRelPath = toPosixPath(path.relative(resolvedRoot, domainIndexPath));
+  // Phase 1: Scan domain directories concurrently, reusing Dirents and checking realpath only on symlinks/junctions
+  const scannedDomains = await mapWithConcurrency(
+    sortedDomainDirs,
+    LOAD_WIKI_CONCURRENCY,
+    async (domainDirEntry): Promise<ScannedDomainEntry> => {
+      const folderDomainId = domainDirEntry.name;
+      const domainDirPath = path.join(domainsRoot, folderDomainId);
+      const domainIndexPath = path.join(domainDirPath, "index.md");
+      const domainRelPath = toPosixPath(path.relative(resolvedRoot, domainIndexPath));
+      const dirErrors: WikiLoadParseError[] = [];
 
-    if (!(await isRealpathStrictlyInside(rootRealPath, domainDirPath))) {
-      const msg = `Domain directory "${toPosixPath(path.relative(resolvedRoot, domainDirPath))}" escapes wiki root via symlink or junction`;
-      if (options.strict) {
-        throw new Error(msg);
+      if (domainDirEntry.isSymbolicLink()) {
+        if (!(await isRealpathStrictlyInside(rootRealPath, domainDirPath))) {
+          const msg = `Domain directory "${toPosixPath(path.relative(resolvedRoot, domainDirPath))}" escapes wiki root via symlink or junction`;
+          if (options.strict) {
+            throw new Error(msg);
+          }
+          dirErrors.push({
+            relativePath: toPosixPath(path.relative(resolvedRoot, domainDirPath)),
+            filePath: domainDirPath,
+            entityId: folderDomainId,
+            code: "UNSAFE_SYMLINK_ESCAPE",
+            message: msg,
+          });
+          return {
+            folderDomainId,
+            domainDirPath,
+            domainIndexPath,
+            domainRelPath,
+            skipped: true,
+            dirErrors,
+            sortedSceneDirs: [],
+          };
+        }
+        try {
+          const domainStat = await fs.stat(domainDirPath);
+          if (!domainStat.isDirectory()) {
+            return {
+              folderDomainId,
+              domainDirPath,
+              domainIndexPath,
+              domainRelPath,
+              skipped: true,
+              dirErrors,
+              sortedSceneDirs: [],
+            };
+          }
+        } catch {
+          return {
+            folderDomainId,
+            domainDirPath,
+            domainIndexPath,
+            domainRelPath,
+            skipped: true,
+            dirErrors,
+            sortedSceneDirs: [],
+          };
+        }
       }
-      parseErrors.push({
-        relativePath: toPosixPath(path.relative(resolvedRoot, domainDirPath)),
-        filePath: domainDirPath,
-        entityId: folderDomainId,
-        code: "UNSAFE_SYMLINK_ESCAPE",
-        message: msg,
+
+      let subEntries: Dirent[];
+      try {
+        subEntries = await fs.readdir(domainDirPath, { withFileTypes: true });
+      } catch {
+        return {
+          folderDomainId,
+          domainDirPath,
+          domainIndexPath,
+          domainRelPath,
+          skipped: true,
+          dirErrors,
+          sortedSceneDirs: [],
+        };
+      }
+
+      const domainIndexEntry = subEntries.find((e) => e.name === "index.md");
+      const sortedSceneDirs = subEntries
+        .filter(
+          (entry) => (entry.isDirectory() || entry.isSymbolicLink()) && !entry.name.startsWith("."),
+        )
+        .sort((a, b) => a.name.localeCompare(b.name));
+
+      return {
+        folderDomainId,
+        domainDirPath,
+        domainIndexPath,
+        domainRelPath,
+        skipped: false,
+        dirErrors,
+        domainIndexEntry,
+        sortedSceneDirs,
+      };
+    },
+  );
+
+  // Phase 2: Flatten all scene tasks across all domains so bounded concurrency=32 stays saturated even for 1 mega-domain
+  const sceneTasks: Array<{
+    domainIndex: number;
+    folderDomainId: string;
+    domainDirPath: string;
+    sceneDirEntry: Dirent;
+  }> = [];
+
+  for (let dIdx = 0; dIdx < scannedDomains.length; dIdx++) {
+    const dom = scannedDomains[dIdx]!;
+    if (dom.skipped) {
+      continue;
+    }
+    for (const sceneDirEntry of dom.sortedSceneDirs) {
+      sceneTasks.push({
+        domainIndex: dIdx,
+        folderDomainId: dom.folderDomainId,
+        domainDirPath: dom.domainDirPath,
+        sceneDirEntry,
       });
-      continue;
     }
+  }
 
-    try {
-      const domainStat = await fs.stat(domainDirPath);
-      if (!domainStat.isDirectory()) {
-        continue;
-      }
-    } catch {
-      continue;
-    }
-
-    const domainSceneIds: string[] = [];
-
-    // Load scenes under <domainsDir>/<domainId>/<sceneId>/
-    const subEntries = await fs.readdir(domainDirPath, { withFileTypes: true });
-    const sortedSceneDirs = subEntries
-      .filter(
-        (entry) => (entry.isDirectory() || entry.isSymbolicLink()) && !entry.name.startsWith("."),
-      )
-      .sort((a, b) => a.name.localeCompare(b.name));
-
-    for (const sceneDirEntry of sortedSceneDirs) {
+  const loadedSceneResults = await mapWithConcurrency(
+    sceneTasks,
+    LOAD_WIKI_CONCURRENCY,
+    async (task): Promise<LoadedSceneTaskResult> => {
+      const { domainIndex, folderDomainId, domainDirPath, sceneDirEntry } = task;
       const folderSceneId = sceneDirEntry.name;
       const sceneDirPath = path.join(domainDirPath, folderSceneId);
       const sceneIndexPath = path.join(sceneDirPath, "index.md");
       const sceneRelPath = toPosixPath(path.relative(resolvedRoot, sceneIndexPath));
       const canonicalSceneId = `${folderDomainId}/${folderSceneId}`;
+      const errors: WikiLoadParseError[] = [];
 
-      if (!(await isRealpathStrictlyInside(rootRealPath, sceneDirPath))) {
-        const msg = `Scene directory "${toPosixPath(path.relative(resolvedRoot, sceneDirPath))}" escapes wiki root via symlink or junction`;
-        if (options.strict) {
-          throw new Error(msg);
+      if (sceneDirEntry.isSymbolicLink()) {
+        if (!(await isRealpathStrictlyInside(rootRealPath, sceneDirPath))) {
+          const msg = `Scene directory "${toPosixPath(path.relative(resolvedRoot, sceneDirPath))}" escapes wiki root via symlink or junction`;
+          if (options.strict) {
+            throw new Error(msg);
+          }
+          errors.push({
+            relativePath: toPosixPath(path.relative(resolvedRoot, sceneDirPath)),
+            filePath: sceneDirPath,
+            entityId: canonicalSceneId,
+            code: "UNSAFE_SYMLINK_ESCAPE",
+            message: msg,
+          });
+          return { domainIndex, canonicalSceneId, errors };
         }
-        parseErrors.push({
-          relativePath: toPosixPath(path.relative(resolvedRoot, sceneDirPath)),
-          filePath: sceneDirPath,
-          entityId: canonicalSceneId,
-          code: "UNSAFE_SYMLINK_ESCAPE",
-          message: msg,
-        });
-        continue;
+        try {
+          const sceneStat = await fs.stat(sceneDirPath);
+          if (!sceneStat.isDirectory()) {
+            return { domainIndex, canonicalSceneId, errors };
+          }
+        } catch {
+          return { domainIndex, canonicalSceneId, errors };
+        }
       }
 
+      let sceneFiles: Dirent[];
       try {
-        const sceneStat = await fs.stat(sceneDirPath);
-        if (!sceneStat.isDirectory()) {
-          continue;
-        }
+        sceneFiles = await fs.readdir(sceneDirPath, { withFileTypes: true });
       } catch {
-        continue;
+        return { domainIndex, canonicalSceneId, errors };
       }
 
-      if (!(await pathExists(sceneIndexPath))) {
+      const indexEntry = sceneFiles.find((f) => f.name === "index.md");
+      if (!indexEntry) {
         const msg = `Missing index.md in scene directory ${toPosixPath(path.relative(resolvedRoot, sceneDirPath))}`;
         if (options.strict) {
           throw new Error(msg);
         }
-        parseErrors.push({
+        errors.push({
           relativePath: sceneRelPath,
           filePath: sceneIndexPath,
           entityId: canonicalSceneId,
           code: "MISSING_SCENE_INDEX",
           message: msg,
         });
-        continue;
+        return { domainIndex, canonicalSceneId, errors };
       }
 
-      if (!(await isRealpathStrictlyInside(rootRealPath, sceneIndexPath))) {
-        const msg = `Scene index "${sceneRelPath}" escapes wiki root via symlink or junction`;
+      if (indexEntry.isSymbolicLink()) {
+        if (!(await isRealpathStrictlyInside(rootRealPath, sceneIndexPath))) {
+          const msg = `Scene index "${sceneRelPath}" escapes wiki root via symlink or junction`;
+          if (options.strict) {
+            throw new Error(msg);
+          }
+          errors.push({
+            relativePath: sceneRelPath,
+            filePath: sceneIndexPath,
+            entityId: canonicalSceneId,
+            code: "UNSAFE_SYMLINK_ESCAPE",
+            message: msg,
+          });
+          return { domainIndex, canonicalSceneId, errors };
+        }
+        try {
+          if (!(await fs.stat(sceneIndexPath)).isFile()) {
+            const msg = `Missing index.md in scene directory ${toPosixPath(path.relative(resolvedRoot, sceneDirPath))}`;
+            if (options.strict) {
+              throw new Error(msg);
+            }
+            errors.push({
+              relativePath: sceneRelPath,
+              filePath: sceneIndexPath,
+              entityId: canonicalSceneId,
+              code: "MISSING_SCENE_INDEX",
+              message: msg,
+            });
+            return { domainIndex, canonicalSceneId, errors };
+          }
+        } catch {
+          const msg = `Missing index.md in scene directory ${toPosixPath(path.relative(resolvedRoot, sceneDirPath))}`;
+          if (options.strict) {
+            throw new Error(msg);
+          }
+          errors.push({
+            relativePath: sceneRelPath,
+            filePath: sceneIndexPath,
+            entityId: canonicalSceneId,
+            code: "MISSING_SCENE_INDEX",
+            message: msg,
+          });
+          return { domainIndex, canonicalSceneId, errors };
+        }
+      } else if (!indexEntry.isFile()) {
+        const msg = `Missing index.md in scene directory ${toPosixPath(path.relative(resolvedRoot, sceneDirPath))}`;
         if (options.strict) {
           throw new Error(msg);
         }
-        parseErrors.push({
+        errors.push({
           relativePath: sceneRelPath,
           filePath: sceneIndexPath,
           entityId: canonicalSceneId,
-          code: "UNSAFE_SYMLINK_ESCAPE",
+          code: "MISSING_SCENE_INDEX",
           message: msg,
         });
-        continue;
+        return { domainIndex, canonicalSceneId, errors };
       }
 
       const rawScene = await fs.readFile(sceneIndexPath, "utf8");
@@ -327,14 +523,14 @@ export async function loadWiki(
         if (options.strict) {
           throw new Error(`Failed to parse frontmatter in ${sceneRelPath}: ${detail}`);
         }
-        parseErrors.push({
+        errors.push({
           relativePath: sceneRelPath,
           filePath: sceneIndexPath,
           entityId: canonicalSceneId,
           code: "FRONTMATTER_PARSE_ERROR",
           message: `Failed to parse frontmatter in ${sceneRelPath}: ${detail}`,
         });
-        continue;
+        return { domainIndex, canonicalSceneId, errors };
       }
 
       const rawSchema = (parsedMatter.data as Record<string, unknown> | undefined)?.schema;
@@ -350,7 +546,7 @@ export async function loadWiki(
         if (options.strict) {
           throw new Error(`Invalid frontmatter in ${sceneRelPath}: ${msg}`);
         }
-        parseErrors.push({
+        errors.push({
           relativePath: sceneRelPath,
           filePath: sceneIndexPath,
           entityId: canonicalSceneId,
@@ -358,7 +554,7 @@ export async function loadWiki(
           code: "INVALID_SCENE_FRONTMATTER",
           message: msg,
         });
-        continue;
+        return { domainIndex, canonicalSceneId, errors };
       }
 
       if (validation.data.sceneId !== folderSceneId) {
@@ -366,7 +562,7 @@ export async function loadWiki(
         if (options.strict) {
           throw new Error(`${sceneRelPath}: ${msg}`);
         }
-        parseErrors.push({
+        errors.push({
           relativePath: sceneRelPath,
           filePath: sceneIndexPath,
           entityId: canonicalSceneId,
@@ -376,8 +572,7 @@ export async function loadWiki(
         });
       }
 
-      // Load optional sibling detail docs (*.md excluding index.md)
-      const sceneFiles = await fs.readdir(sceneDirPath, { withFileTypes: true });
+      // Load optional sibling detail docs (*.md excluding index.md) reusing `sceneFiles` Dirents
       const detailEntries = sceneFiles
         .filter(
           (f) =>
@@ -392,27 +587,29 @@ export async function loadWiki(
       for (const detailFile of detailEntries) {
         const detailPath = path.join(sceneDirPath, detailFile.name);
         const detailRelPath = toPosixPath(path.relative(resolvedRoot, detailPath));
-        if (!(await isRealpathStrictlyInside(rootRealPath, detailPath))) {
-          const msg = `Detail document "${detailRelPath}" escapes wiki root via symlink or junction`;
-          if (options.strict) {
-            throw new Error(msg);
-          }
-          parseErrors.push({
-            relativePath: detailRelPath,
-            filePath: detailPath,
-            entityId: canonicalSceneId,
-            code: "UNSAFE_SYMLINK_ESCAPE",
-            message: msg,
-          });
-          continue;
-        }
-        try {
-          const detailStat = await fs.stat(detailPath);
-          if (!detailStat.isFile()) {
+        if (detailFile.isSymbolicLink()) {
+          if (!(await isRealpathStrictlyInside(rootRealPath, detailPath))) {
+            const msg = `Detail document "${detailRelPath}" escapes wiki root via symlink or junction`;
+            if (options.strict) {
+              throw new Error(msg);
+            }
+            errors.push({
+              relativePath: detailRelPath,
+              filePath: detailPath,
+              entityId: canonicalSceneId,
+              code: "UNSAFE_SYMLINK_ESCAPE",
+              message: msg,
+            });
             continue;
           }
-        } catch {
-          continue;
+          try {
+            const detailStat = await fs.stat(detailPath);
+            if (!detailStat.isFile()) {
+              continue;
+            }
+          } catch {
+            continue;
+          }
         }
         const detailRaw = await fs.readFile(detailPath, "utf8");
         let detailMatter: FrontmatterParseResult;
@@ -423,7 +620,7 @@ export async function loadWiki(
           if (options.strict) {
             throw new Error(`Failed to parse frontmatter in ${detailRelPath}: ${detail}`);
           }
-          parseErrors.push({
+          errors.push({
             relativePath: detailRelPath,
             filePath: detailPath,
             entityId: canonicalSceneId,
@@ -449,9 +646,7 @@ export async function loadWiki(
         });
       }
 
-      const headings = extractMarkdownHeadings(parsedMatter.content).map((h) => h.text);
-      const chains = extractSceneChains(parsedMatter.content);
-      const pending = extractPendingConfirmations(parsedMatter.content);
+      const { headings, chains, pending } = parseSceneMarkdownStructure(parsedMatter.content);
 
       const sceneDoc: SceneDoc = {
         id: canonicalSceneId,
@@ -470,105 +665,207 @@ export async function loadWiki(
         details,
       };
 
-      scenes.set(canonicalSceneId, sceneDoc);
-      domainSceneIds.push(canonicalSceneId);
-    }
+      return { domainIndex, canonicalSceneId, sceneDoc, errors };
+    },
+  );
 
-    if (!(await pathExists(domainIndexPath))) {
-      const msg = `Missing index.md in domain directory ${toPosixPath(path.relative(resolvedRoot, domainDirPath))}`;
-      if (options.strict) {
-        throw new Error(msg);
+  // Phase 3: Parse domain index.md files concurrently
+  const loadedDomainIndexResults = await mapWithConcurrency(
+    scannedDomains,
+    LOAD_WIKI_CONCURRENCY,
+    async (dom): Promise<LoadedDomainIndexTaskResult> => {
+      if (dom.skipped) {
+        return { errors: [] };
       }
-      parseErrors.push({
-        relativePath: domainRelPath,
-        filePath: domainIndexPath,
-        entityId: folderDomainId,
-        code: "MISSING_DOMAIN_INDEX",
-        message: msg,
-      });
+      const { folderDomainId, domainDirPath, domainIndexPath, domainRelPath, domainIndexEntry } =
+        dom;
+      const errors: WikiLoadParseError[] = [];
+
+      if (!domainIndexEntry) {
+        const msg = `Missing index.md in domain directory ${toPosixPath(path.relative(resolvedRoot, domainDirPath))}`;
+        if (options.strict) {
+          throw new Error(msg);
+        }
+        errors.push({
+          relativePath: domainRelPath,
+          filePath: domainIndexPath,
+          entityId: folderDomainId,
+          code: "MISSING_DOMAIN_INDEX",
+          message: msg,
+        });
+        return { errors };
+      }
+
+      if (domainIndexEntry.isSymbolicLink()) {
+        if (!(await isRealpathStrictlyInside(rootRealPath, domainIndexPath))) {
+          const msg = `Domain index "${domainRelPath}" escapes wiki root via symlink or junction`;
+          if (options.strict) {
+            throw new Error(msg);
+          }
+          errors.push({
+            relativePath: domainRelPath,
+            filePath: domainIndexPath,
+            entityId: folderDomainId,
+            code: "UNSAFE_SYMLINK_ESCAPE",
+            message: msg,
+          });
+          return { errors };
+        }
+        try {
+          if (!(await fs.stat(domainIndexPath)).isFile()) {
+            const msg = `Missing index.md in domain directory ${toPosixPath(path.relative(resolvedRoot, domainDirPath))}`;
+            if (options.strict) {
+              throw new Error(msg);
+            }
+            errors.push({
+              relativePath: domainRelPath,
+              filePath: domainIndexPath,
+              entityId: folderDomainId,
+              code: "MISSING_DOMAIN_INDEX",
+              message: msg,
+            });
+            return { errors };
+          }
+        } catch {
+          const msg = `Missing index.md in domain directory ${toPosixPath(path.relative(resolvedRoot, domainDirPath))}`;
+          if (options.strict) {
+            throw new Error(msg);
+          }
+          errors.push({
+            relativePath: domainRelPath,
+            filePath: domainIndexPath,
+            entityId: folderDomainId,
+            code: "MISSING_DOMAIN_INDEX",
+            message: msg,
+          });
+          return { errors };
+        }
+      } else if (!domainIndexEntry.isFile()) {
+        const msg = `Missing index.md in domain directory ${toPosixPath(path.relative(resolvedRoot, domainDirPath))}`;
+        if (options.strict) {
+          throw new Error(msg);
+        }
+        errors.push({
+          relativePath: domainRelPath,
+          filePath: domainIndexPath,
+          entityId: folderDomainId,
+          code: "MISSING_DOMAIN_INDEX",
+          message: msg,
+        });
+        return { errors };
+      }
+
+      const rawDomain = await fs.readFile(domainIndexPath, "utf8");
+      let domainMatter: FrontmatterParseResult;
+      try {
+        domainMatter = parseFrontmatterMarkdown(rawDomain);
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        if (options.strict) {
+          throw new Error(`Failed to parse frontmatter in ${domainRelPath}: ${detail}`);
+        }
+        errors.push({
+          relativePath: domainRelPath,
+          filePath: domainIndexPath,
+          entityId: folderDomainId,
+          code: "FRONTMATTER_PARSE_ERROR",
+          message: `Failed to parse frontmatter in ${domainRelPath}: ${detail}`,
+        });
+        return { errors };
+      }
+
+      const domainValidation = DomainFrontmatterSchema.safeParse(domainMatter.data);
+      if (!domainValidation.success) {
+        const msg = domainValidation.error.issues
+          .map((iss) => `${iss.path.join(".") || "frontmatter"}: ${iss.message}`)
+          .join("; ");
+        if (options.strict) {
+          throw new Error(`Invalid frontmatter in ${domainRelPath}: ${msg}`);
+        }
+        errors.push({
+          relativePath: domainRelPath,
+          filePath: domainIndexPath,
+          entityId: folderDomainId,
+          field: domainValidation.error.issues[0]?.path.join("."),
+          code: "INVALID_DOMAIN_FRONTMATTER",
+          message: msg,
+        });
+        return { errors };
+      }
+
+      if (domainValidation.data.domainId !== folderDomainId) {
+        const msg = `Frontmatter domainId "${domainValidation.data.domainId}" does not match folder name "${folderDomainId}"`;
+        if (options.strict) {
+          throw new Error(`${domainRelPath}: ${msg}`);
+        }
+        errors.push({
+          relativePath: domainRelPath,
+          filePath: domainIndexPath,
+          entityId: folderDomainId,
+          field: "domainId",
+          code: "FOLDER_ID_MISMATCH",
+          message: msg,
+        });
+      }
+
+      return {
+        domainDoc: {
+          domainId: folderDomainId,
+          relativePath: domainRelPath,
+          filePath: domainIndexPath,
+          frontmatter: domainValidation.data,
+          content: domainMatter.content,
+          raw: rawDomain,
+          headings: extractMarkdownHeadings(domainMatter.content).map((h) => h.text),
+          isInfrastructureDomain:
+            infraSet.has(folderDomainId) || infraSet.has(domainValidation.data.domainId),
+        },
+        errors,
+      };
+    },
+  );
+
+  // Phase 4: Reassemble scenes, domains, and parseErrors in 100% deterministic lexicographical order
+  const scenesByDomainIdx = new Map<number, LoadedSceneTaskResult[]>();
+  for (const res of loadedSceneResults) {
+    const bucket = scenesByDomainIdx.get(res.domainIndex);
+    if (bucket) {
+      bucket.push(res);
+    } else {
+      scenesByDomainIdx.set(res.domainIndex, [res]);
+    }
+  }
+
+  for (let dIdx = 0; dIdx < scannedDomains.length; dIdx++) {
+    const dom = scannedDomains[dIdx]!;
+    if (dom.dirErrors.length > 0) {
+      parseErrors.push(...dom.dirErrors);
+    }
+    if (dom.skipped) {
       continue;
     }
 
-    if (!(await isRealpathStrictlyInside(rootRealPath, domainIndexPath))) {
-      const msg = `Domain index "${domainRelPath}" escapes wiki root via symlink or junction`;
-      if (options.strict) {
-        throw new Error(msg);
+    const domainSceneIds: string[] = [];
+    for (const sceneRes of scenesByDomainIdx.get(dIdx) ?? []) {
+      if (sceneRes.errors.length > 0) {
+        parseErrors.push(...sceneRes.errors);
       }
-      parseErrors.push({
-        relativePath: domainRelPath,
-        filePath: domainIndexPath,
-        entityId: folderDomainId,
-        code: "UNSAFE_SYMLINK_ESCAPE",
-        message: msg,
-      });
-      continue;
+      if (sceneRes.sceneDoc) {
+        scenes.set(sceneRes.canonicalSceneId, sceneRes.sceneDoc);
+        domainSceneIds.push(sceneRes.canonicalSceneId);
+      }
     }
 
-    const rawDomain = await fs.readFile(domainIndexPath, "utf8");
-    let domainMatter: FrontmatterParseResult;
-    try {
-      domainMatter = parseFrontmatterMarkdown(rawDomain);
-    } catch (err) {
-      const detail = err instanceof Error ? err.message : String(err);
-      if (options.strict) {
-        throw new Error(`Failed to parse frontmatter in ${domainRelPath}: ${detail}`);
-      }
-      parseErrors.push({
-        relativePath: domainRelPath,
-        filePath: domainIndexPath,
-        entityId: folderDomainId,
-        code: "FRONTMATTER_PARSE_ERROR",
-        message: `Failed to parse frontmatter in ${domainRelPath}: ${detail}`,
-      });
-      continue;
+    const domIndexRes = loadedDomainIndexResults[dIdx]!;
+    if (domIndexRes.errors.length > 0) {
+      parseErrors.push(...domIndexRes.errors);
     }
-
-    const domainValidation = DomainFrontmatterSchema.safeParse(domainMatter.data);
-    if (!domainValidation.success) {
-      const msg = domainValidation.error.issues
-        .map((iss) => `${iss.path.join(".") || "frontmatter"}: ${iss.message}`)
-        .join("; ");
-      if (options.strict) {
-        throw new Error(`Invalid frontmatter in ${domainRelPath}: ${msg}`);
-      }
-      parseErrors.push({
-        relativePath: domainRelPath,
-        filePath: domainIndexPath,
-        entityId: folderDomainId,
-        field: domainValidation.error.issues[0]?.path.join("."),
-        code: "INVALID_DOMAIN_FRONTMATTER",
-        message: msg,
-      });
-      continue;
-    }
-
-    if (domainValidation.data.domainId !== folderDomainId) {
-      const msg = `Frontmatter domainId "${domainValidation.data.domainId}" does not match folder name "${folderDomainId}"`;
-      if (options.strict) {
-        throw new Error(`${domainRelPath}: ${msg}`);
-      }
-      parseErrors.push({
-        relativePath: domainRelPath,
-        filePath: domainIndexPath,
-        entityId: folderDomainId,
-        field: "domainId",
-        code: "FOLDER_ID_MISMATCH",
-        message: msg,
+    if (domIndexRes.domainDoc) {
+      domains.set(dom.folderDomainId, {
+        ...domIndexRes.domainDoc,
+        sceneIds: domainSceneIds,
       });
     }
-
-    domains.set(folderDomainId, {
-      domainId: folderDomainId,
-      relativePath: domainRelPath,
-      filePath: domainIndexPath,
-      frontmatter: domainValidation.data,
-      content: domainMatter.content,
-      raw: rawDomain,
-      headings: extractMarkdownHeadings(domainMatter.content).map((h) => h.text),
-      isInfrastructureDomain:
-        infraSet.has(folderDomainId) || infraSet.has(domainValidation.data.domainId),
-      sceneIds: domainSceneIds,
-    });
   }
 
   const sortedLoadedScenes = Array.from(scenes.values()).sort((a, b) => a.id.localeCompare(b.id));

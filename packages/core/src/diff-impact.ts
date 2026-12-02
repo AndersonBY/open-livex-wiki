@@ -16,7 +16,12 @@ import type {
   RepoDiffStatus,
 } from "./types.js";
 import { containsSymbol, matchesWatchPaths, toPosixPath } from "./utils.js";
-import { resolveLocalRepoDir } from "./validator.js";
+import {
+  resolveLocalRepoDir,
+  resolveLocalSourceDir,
+  verifyCorpusSourceRefOnDisk,
+  verifySourceAnchorOnDisk,
+} from "./validator.js";
 
 function getDirectDependents(wiki: LoadedWiki, sceneId: string): string[] {
   const incoming = wiki.reverseDependencies.get(sceneId);
@@ -366,6 +371,7 @@ export async function analyzeDiffImpact(
 
   const impactedMap = new Map<string, ImpactedScene>();
   const allBrokenAnchors: BrokenAnchor[] = [];
+  const sha256Cache = new Map<string, string>();
 
   for (const scene of sortedScenes) {
     const reasons: string[] = [];
@@ -401,59 +407,133 @@ export async function analyzeDiffImpact(
       }
     }
 
+    for (const sourceRef of scene.frontmatter.sources ?? []) {
+      const docAnchors = (scene.frontmatter.anchors ?? []).filter(
+        (a) =>
+          a.source &&
+          toPosixPath(a.source.trim()).toLowerCase() ===
+            toPosixPath(sourceRef.source.trim()).toLowerCase() &&
+          a.kind === "document",
+      );
+      const fallbackDocFile = docAnchors.length === 1 ? docAnchors[0]?.file : undefined;
+      const sourceDir = resolveLocalSourceDir(wiki, sourceRef.source, options);
+      const srcCheck = await verifyCorpusSourceRefOnDisk(
+        sourceDir,
+        sourceRef,
+        fallbackDocFile,
+        sha256Cache,
+      );
+
+      if (!srcCheck.ok) {
+        if (srcCheck.code === "SOURCE_UNREACHABLE") {
+          hasUnreachable = true;
+          matchedRepos.add(sourceRef.source);
+          reasons.push(`${srcCheck.message}; cannot infer zero impact`);
+        } else {
+          hasDirectDiff = true;
+          matchedRepos.add(sourceRef.source);
+          if (srcCheck.normPath) {
+            matchedFiles.add(`${sourceRef.source}:${srcCheck.normPath}`);
+          }
+          reasons.push(srcCheck.message);
+        }
+      }
+    }
+
     for (const anchor of scene.frontmatter.anchors ?? []) {
       const normAnchorFile = toPosixPath(anchor.file).replace(/^(?:\.\/|\/)+/, "");
-      const repoCheck = await resolveAnchorRepo(anchor.repo);
 
-      if (!repoCheck.reachable) {
-        const broken: BrokenAnchor = {
-          sceneId: scene.id,
-          anchor,
-          reason: "repo_unreachable",
-          message: repoCheck.message,
-        };
-        sceneBrokenAnchors.push(broken);
-        allBrokenAnchors.push(broken);
-        hasUnreachable = true;
-        matchedRepos.add(anchor.repo);
-        if (!reasons.some((r) => r.includes(`"${anchor.repo}"`))) {
-          reasons.push(`${repoCheck.message}; cannot infer zero impact`);
+      if (anchor.repo) {
+        const repoCheck = await resolveAnchorRepo(anchor.repo);
+
+        if (!repoCheck.reachable) {
+          const broken: BrokenAnchor = {
+            sceneId: scene.id,
+            anchor,
+            reason: "repo_unreachable",
+            message: repoCheck.message,
+          };
+          sceneBrokenAnchors.push(broken);
+          allBrokenAnchors.push(broken);
+          hasUnreachable = true;
+          matchedRepos.add(anchor.repo);
+          if (!reasons.some((r) => r.includes(`"${anchor.repo}"`))) {
+            reasons.push(`${repoCheck.message}; cannot infer zero impact`);
+          }
+          continue;
         }
-        continue;
-      }
 
-      const blob = await inspectGitFileAtRef(
-        repoCheck.localDir,
-        repoCheck.targetSha,
-        normAnchorFile,
-        Boolean(anchor.symbol),
-      );
-      if (!blob.exists) {
-        const broken: BrokenAnchor = {
-          sceneId: scene.id,
-          anchor,
-          reason: "file_missing",
-          message: `Anchor file "${normAnchorFile}" missing at ${targetRef} in "${anchor.repo}"`,
-        };
-        sceneBrokenAnchors.push(broken);
-        allBrokenAnchors.push(broken);
-        hasDirectDiff = true;
-        matchedRepos.add(anchor.repo);
-        matchedFiles.add(`${anchor.repo}:${normAnchorFile}`);
-        reasons.push(broken.message);
-      } else if (anchor.symbol && (!blob.content || !containsSymbol(blob.content, anchor.symbol))) {
-        const broken: BrokenAnchor = {
-          sceneId: scene.id,
-          anchor,
-          reason: "symbol_missing",
-          message: `Anchor symbol "${anchor.symbol}" missing in "${normAnchorFile}" at ${targetRef} (${anchor.repo})`,
-        };
-        sceneBrokenAnchors.push(broken);
-        allBrokenAnchors.push(broken);
-        hasDirectDiff = true;
-        matchedRepos.add(anchor.repo);
-        matchedFiles.add(`${anchor.repo}:${normAnchorFile}`);
-        reasons.push(broken.message);
+        const blob = await inspectGitFileAtRef(
+          repoCheck.localDir,
+          repoCheck.targetSha,
+          normAnchorFile,
+          Boolean(anchor.symbol),
+        );
+        if (!blob.exists) {
+          const broken: BrokenAnchor = {
+            sceneId: scene.id,
+            anchor,
+            reason: "file_missing",
+            message: `Anchor file "${normAnchorFile}" missing at ${targetRef} in "${anchor.repo}"`,
+          };
+          sceneBrokenAnchors.push(broken);
+          allBrokenAnchors.push(broken);
+          hasDirectDiff = true;
+          matchedRepos.add(anchor.repo);
+          matchedFiles.add(`${anchor.repo}:${normAnchorFile}`);
+          reasons.push(broken.message);
+        } else if (
+          anchor.symbol &&
+          (!blob.content || !containsSymbol(blob.content, anchor.symbol))
+        ) {
+          const broken: BrokenAnchor = {
+            sceneId: scene.id,
+            anchor,
+            reason: "symbol_missing",
+            message: `Anchor symbol "${anchor.symbol}" missing in "${normAnchorFile}" at ${targetRef} (${anchor.repo})`,
+          };
+          sceneBrokenAnchors.push(broken);
+          allBrokenAnchors.push(broken);
+          hasDirectDiff = true;
+          matchedRepos.add(anchor.repo);
+          matchedFiles.add(`${anchor.repo}:${normAnchorFile}`);
+          reasons.push(broken.message);
+        }
+      } else if (anchor.source) {
+        const sourceDir = resolveLocalSourceDir(wiki, anchor.source, options);
+        const srcAnchorCheck = await verifySourceAnchorOnDisk(sourceDir, anchor);
+        if (!srcAnchorCheck.ok) {
+          if (srcAnchorCheck.code === "ANCHOR_SOURCE_UNREACHABLE") {
+            const broken: BrokenAnchor = {
+              sceneId: scene.id,
+              anchor,
+              reason: "source_unreachable",
+              message: srcAnchorCheck.message,
+            };
+            sceneBrokenAnchors.push(broken);
+            allBrokenAnchors.push(broken);
+            hasUnreachable = true;
+            matchedRepos.add(anchor.source);
+            if (!reasons.some((r) => r.includes(`"${anchor.source}"`))) {
+              reasons.push(`${srcAnchorCheck.message}; cannot infer zero impact`);
+            }
+          } else {
+            const reason =
+              srcAnchorCheck.code === "BROKEN_ANCHOR_SYMBOL" ? "symbol_missing" : "file_missing";
+            const broken: BrokenAnchor = {
+              sceneId: scene.id,
+              anchor,
+              reason,
+              message: srcAnchorCheck.message,
+            };
+            sceneBrokenAnchors.push(broken);
+            allBrokenAnchors.push(broken);
+            hasDirectDiff = true;
+            matchedRepos.add(anchor.source);
+            matchedFiles.add(`${anchor.source}:${normAnchorFile}`);
+            reasons.push(broken.message);
+          }
+        }
       }
     }
 
@@ -529,7 +609,9 @@ export async function analyzeDiffImpact(
   const hasUnreachableSources =
     unreachableRepoCount > 0 ||
     impactedScenes.some((s) => s.impactType === "unverified_source") ||
-    allBrokenAnchors.some((a) => a.reason === "repo_unreachable");
+    allBrokenAnchors.some(
+      (a) => a.reason === "repo_unreachable" || a.reason === "source_unreachable",
+    );
 
   const hasIncompleteWiki = !wiki.configExists || wiki.parseErrors.length > 0;
 

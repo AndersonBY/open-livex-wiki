@@ -34,14 +34,107 @@ export function sanitizeYamlValue<T = unknown>(value: T): T {
     if (DANGEROUS_KEYS.has(key)) {
       continue;
     }
-    Object.defineProperty(clean, key, {
-      value: sanitizeYamlValue(entryValue),
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
+    clean[key] = sanitizeYamlValue(entryValue);
   }
   return clean as unknown as T;
+}
+
+const SIMPLE_KEY_VALUE_REGEX = /^([A-Za-z][A-Za-z0-9_]*):(?:[ \t]+(.*)|[ \t]*)$/;
+const SIMPLE_DECIMAL_REGEX = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
+const SIMPLE_PLAIN_STRING_REGEX = /^[A-Za-z][A-Za-z0-9_./-]*$/;
+const YAML_RESERVED_PLAIN_WORDS = /^(?:null|true|false|yes|no|on|off|nan|inf)$/i;
+
+/**
+ * Lossless O(lines) fast-path for flat scalar / JSON-inline-array frontmatters.
+ * Returns `undefined` and delegates to full `parseSafeYaml` on any multi-line, nested,
+ * commented, single-quoted, duplicate-key, or non-trivial YAML construct.
+ */
+function tryParseSimpleFlatYaml(yamlBlock: string): Record<string, unknown> | undefined {
+  const seenKeys = new Set<string>();
+  const out: Record<string, unknown> = {};
+  let pos = 0;
+
+  while (pos <= yamlBlock.length) {
+    const nextNl = yamlBlock.indexOf("\n", pos);
+    const lineEnd = nextNl === -1 ? yamlBlock.length : nextNl;
+    const rawLine = yamlBlock.slice(pos, lineEnd);
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    pos = nextNl === -1 ? yamlBlock.length + 1 : nextNl + 1;
+
+    if (line.trim().length === 0) {
+      continue;
+    }
+
+    const match = SIMPLE_KEY_VALUE_REGEX.exec(line);
+    if (!match?.[1]) {
+      return undefined;
+    }
+    const key = match[1];
+    const rawVal = (match[2] ?? "").trim();
+    if (!rawVal || DANGEROUS_KEYS.has(key) || seenKeys.has(key)) {
+      return undefined;
+    }
+    seenKeys.add(key);
+
+    if (rawVal === "[]") {
+      out[key] = [];
+      continue;
+    }
+    if (rawVal === "true") {
+      out[key] = true;
+      continue;
+    }
+    if (rawVal === "false") {
+      out[key] = false;
+      continue;
+    }
+    if (SIMPLE_DECIMAL_REGEX.test(rawVal)) {
+      const num = Number(rawVal);
+      if (!Number.isFinite(num)) {
+        return undefined;
+      }
+      out[key] = num;
+      continue;
+    }
+    if (rawVal.startsWith('"') && rawVal.endsWith('"')) {
+      try {
+        const parsedStr = JSON.parse(rawVal);
+        if (typeof parsedStr !== "string") {
+          return undefined;
+        }
+        out[key] = parsedStr;
+        continue;
+      } catch {
+        return undefined;
+      }
+    }
+    if (rawVal.startsWith("[") && rawVal.endsWith("]")) {
+      try {
+        const parsedArr = JSON.parse(rawVal);
+        if (
+          !Array.isArray(parsedArr) ||
+          !parsedArr.every(
+            (item) =>
+              typeof item === "string" || typeof item === "number" || typeof item === "boolean",
+          )
+        ) {
+          return undefined;
+        }
+        out[key] = parsedArr;
+        continue;
+      } catch {
+        return undefined;
+      }
+    }
+    if (SIMPLE_PLAIN_STRING_REGEX.test(rawVal) && !YAML_RESERVED_PLAIN_WORDS.test(rawVal)) {
+      out[key] = rawVal;
+      continue;
+    }
+
+    return undefined;
+  }
+
+  return out;
 }
 
 function safeYamlReviver(key: unknown, value: unknown): unknown {
@@ -129,6 +222,15 @@ export function parseFrontmatterMarkdown(raw: string): FrontmatterParseResult {
   if (yamlBlock.trim().length === 0) {
     return {
       data: {},
+      content,
+      hasFrontmatter: true,
+    };
+  }
+
+  const fastParsed = tryParseSimpleFlatYaml(yamlBlock);
+  if (fastParsed !== undefined) {
+    return {
+      data: fastParsed,
       content,
       hasFrontmatter: true,
     };
