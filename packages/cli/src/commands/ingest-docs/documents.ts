@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { toPosixPath } from "@open-livex-wiki/core";
+import { extractReferenceCodes, toPosixPath } from "@open-livex-wiki/core";
 import { formatPageRangeLabel } from "../discover.js";
 import {
   type IngestManifestDocument,
@@ -139,6 +139,7 @@ export function buildSceneMarkdown(options: {
   source: string;
   sha256?: string;
   modeLabel: string;
+  referenceCodes?: readonly string[];
   sectionHandles?: Map<IngestManifestFigure, string | undefined>;
 }): string {
   const { doc, title, summary, source, sha256, modeLabel } = options;
@@ -200,6 +201,12 @@ export function buildSceneMarkdown(options: {
     });
   }
 
+  if (options.referenceCodes?.length) {
+    // Preserve identifiers from source paragraphs omitted by the outline for incremental ingests.
+    const recorded = new Set(extractReferenceCodes(lines.join("\n")));
+    const omitted = options.referenceCodes.filter((code) => !recorded.has(code));
+    if (omitted.length) lines.push(`Document references: ${omitted.join(", ")}`, "");
+  }
   lines.push("## 4. Pending Confirmations");
   lines.push("");
   lines.push("None");

@@ -310,6 +310,10 @@ export function createProgram(ctx?: CliContext): Command {
       "Multi-entity sub-queries fused via Reciprocal Rank Fusion (e.g. --queries AX-12 BX-24)",
     )
     .option("--limit <number>", "Maximum number of results (1-100)")
+    .option(
+      "--expand-relations [depth]",
+      "Expand seed scenes through relations (depth 1-5, default 2)",
+    )
     .option("--kind <kind>", "Filter scene kind: scene, infrastructure, or all")
     .option(
       "--wiki <dir>",
@@ -337,6 +341,10 @@ export function createProgram(ctx?: CliContext): Command {
       "-m, --modality <modalities...>",
       "Required evidence modalities: figure, table, section, code",
     )
+    .option(
+      "--expand-relations [depth]",
+      "Expand seed scenes through relations (depth 1-5, default 2)",
+    )
     .option("--top-k <number>", "Number of candidate scenes to inspect (1-50)")
     .option("--min-confidence <number>", "Minimum trusted scene confidence in [0, 1] (default 0.7)")
     .option("--json", "Output machine-readable JSON", false)
@@ -349,6 +357,9 @@ export function createProgram(ctx?: CliContext): Command {
     .description(
       "Ingest a document corpus (JSON bookmark-outline manifest or directory of .md/.txt files) into sha256-pinned scene-index/v1 scenes with section/figure anchors",
     )
+    .option("--link-refs", "Link documents sharing scoped references")
+    .option("--no-link-refs", "Disable cross-document reference linking")
+    .option("--ref-scope <mode>", "Reference scope: auto, series-year, or global", "auto")
     .argument("<inputPath>", "Manifest file (*.json) or directory of .md/.txt documents")
     .option("-w, --wiki <dir>", "Path to wiki repository root", process.cwd())
     .requiredOption("-d, --domain <domainId>", "Target kebab-case business domain ID")

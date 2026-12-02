@@ -5,7 +5,7 @@ import {
   SOURCE_FILE_EXT_REGEX,
 } from "./designators.js";
 
-const QUERY_PUNCT_SPLIT_REGEX = /[\s,;，；、。？?！!|/\\()（）[\]【】<>:："'`]+/;
+const QUERY_PUNCT_SPLIT_REGEX = /[\s,;，；、。？?！!|\\()（）[\]【】<>:："'`]+/;
 
 const NUMBERED_LABEL =
   /\b(?:figures?|fig|tables?|tab|tbl|section|sec|chapter|chap|appendix|part|exhibit|chart)[ \t]+(?:\d{1,4}[a-z]?|[ivxlcdm]{1,5}|[a-d])\b/i;
@@ -78,6 +78,7 @@ export interface TokenizedQueryGroup {
   twoGrams: string[];
   /** Decomposed identifier sub-tokens for snake_case / kebab-case / camelCase / filename queries (e.g. "settings_api.py" -> ["settings", "api"]) */
   subTokens?: string[];
+  isTechnicalIdentifier?: boolean;
   /** Canonical alphanumeric designator variants (e.g. "AX-12" -> ["ax12"], "ORG-R12345" -> ["orgr12345", "r12345"]) */
   designators?: string[];
 }
@@ -265,6 +266,11 @@ export function tokenizeDiscoveryQuery(query: string): TokenizedDiscoveryQuery {
       threeGrams: [],
       twoGrams: [],
       ...(subTokens.length > 0 ? { subTokens } : {}),
+      ...(subTokens.length >= 2 &&
+      !designators.length &&
+      /[_/.]|[a-z0-9][A-Z]|[A-Z]{2,}[a-z]/.test(cleanedOriginal)
+        ? { isTechnicalIdentifier: true }
+        : {}),
       ...(designators.length > 0 ? { designators } : {}),
     });
   }

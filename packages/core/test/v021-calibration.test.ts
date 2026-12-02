@@ -3,80 +3,14 @@ import { AnchorSchema } from "../src/browser.js";
 import { inspectSceneCoverageData } from "../src/discover.js";
 import {
   type Anchor,
-  type LoadedWiki,
-  type SceneDoc,
   discoverScenes,
   evaluateRouteCoverage,
   extractDesignatorMentions,
   normalizeDesignatorToken,
   tokenizeDiscoveryQuery,
-  WikiConfigSchema,
 } from "../src/index.js";
 
-function scene(sceneId: string, title: string, content = "", domainId = "library"): SceneDoc {
-  const id = `${domainId}/${sceneId}`;
-  return {
-    id,
-    sceneId,
-    domainId,
-    kind: "scene",
-    relativePath: `domains/${id}/index.md`,
-    filePath: "",
-    content,
-    raw: content,
-    headings: [],
-    chains: [],
-    details: [],
-    pendingItems: [],
-    hasPendingConfirmations: false,
-    frontmatter: {
-      schema: "scene-index/v1",
-      sceneId,
-      title,
-      aliases: [],
-      summary: "Research notes",
-      maintainers: ["editor"],
-      confidence: 1,
-      dependsOn: [],
-      repositories: [],
-    },
-  };
-}
-
-function corpus(...docs: SceneDoc[]): LoadedWiki {
-  const wiki: LoadedWiki = {
-    rootDir: ".",
-    configExists: true,
-    config: WikiConfigSchema.parse({ name: "library" }),
-    scenes: new Map(docs.map((doc) => [doc.id, doc])),
-    domains: new Map(),
-    reverseDependencies: new Map(),
-    parseErrors: [],
-  };
-  for (const { domainId, id } of docs) {
-    if (!wiki.domains.has(domainId))
-      wiki.domains.set(domainId, {
-        domainId,
-        relativePath: "",
-        filePath: "",
-        frontmatter: {
-          schema: "domain-index/v1",
-          domainId,
-          title: domainId,
-          aliases: [],
-          summary: "domain",
-          maintainers: ["editor"],
-        },
-        content: "",
-        raw: "",
-        headings: [],
-        isInfrastructureDomain: false,
-        sceneIds: [],
-      });
-    wiki.domains.get(domainId)!.sceneIds.push(id);
-  }
-  return wiki;
-}
+import { scene, corpus } from "./discovery-fixture.js";
 
 function anchor(kind: Anchor["kind"], page: number, sectionTitle: string): Anchor {
   return { source: "archive", file: "report.pdf", kind, pageRange: [page, page], sectionTitle };

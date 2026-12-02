@@ -1,3 +1,4 @@
+import { escapeRegExp } from "../utils/regexp.js";
 import type { IndexedDocument, PrecomputedDesignatorTiers } from "./document-types.js";
 
 export interface TermHit {
@@ -34,6 +35,7 @@ export const EMPTY_HIT = {
   matchedBodyText: false,
 };
 
+export const TECHNICAL_IDENTIFIER_BODY_SCORE = 56;
 export const BODY_SCORE = 16;
 export const MAX_BODY_TF_BONUS = 12;
 
@@ -42,6 +44,7 @@ export function scoreTermAgainstDoc(
   doc: IndexedDocument,
   label?: RegExp,
   countBodyTf = false,
+  isTechnicalIdentifier = false,
 ): TermHit {
   if (
     (label && !label.test(doc.allTextLower)) ||
@@ -232,17 +235,22 @@ export function scoreTermAgainstDoc(
     if (term.length >= 2) {
       for (const span of doc.codeSpans) {
         if (span.lower === term || span.parts.includes(term)) {
-          record(28, "code", "code");
+          record(isTechnicalIdentifier ? TECHNICAL_IDENTIFIER_BODY_SCORE : 28, "code", "code");
         } else if (span.lower.includes(term)) {
           record(22, "code", "code");
         }
       }
 
+      const identifier = isTechnicalIdentifier
+        ? new RegExp(`(?<![a-z0-9_])${escapeRegExp(term)}(?![a-z0-9_])`)
+        : undefined;
       for (const bodyLower of doc.bodySourcesLower) {
         let at = bodyLower.indexOf(term);
         if (at < 0) continue;
         let tf = 1;
-        if (countBodyTf && best < BODY_SCORE + MAX_BODY_TF_BONUS) {
+        const verbatim = identifier?.test(bodyLower);
+        const base = verbatim ? TECHNICAL_IDENTIFIER_BODY_SCORE : BODY_SCORE;
+        if (countBodyTf && best < base + MAX_BODY_TF_BONUS) {
           while (tf < 16) {
             at = bodyLower.indexOf(term, at + term.length);
             if (at < 0) break;
@@ -250,8 +258,9 @@ export function scoreTermAgainstDoc(
           }
         }
         const bonus = tf > 1 ? Math.min(MAX_BODY_TF_BONUS, Math.round(Math.log2(tf) * 5)) : 0;
-        record(BODY_SCORE + bonus, "body", "body");
-        break;
+        if (verbatim) record(base + bonus, "code", "code");
+        else record(base + bonus, "body", "body");
+        if (!identifier || best >= TECHNICAL_IDENTIFIER_BODY_SCORE + MAX_BODY_TF_BONUS) break;
       }
 
       for (const dBodyLower of doc.detailBodySourcesLower) {

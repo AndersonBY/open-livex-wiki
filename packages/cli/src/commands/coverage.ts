@@ -6,6 +6,7 @@ import { formatAnchorCitation, normalizeQueryList, parsePositiveIntOption } from
 
 export interface CoverageCommandOptions {
   wiki?: string;
+  expandRelations?: true | string;
   domain?: string;
   queries?: string[];
   targets?: string[];
@@ -76,12 +77,19 @@ export async function runCoverageCommand(
 
   const { wikiDir } = await resolveCliWikiAndRepos({ wiki: options.wiki });
   const wiki = await loadWiki(wikiDir, { strict: false });
+  const depth = parsePositiveIntOption(
+    options.expandRelations === true ? 2 : options.expandRelations,
+    "--expand-relations",
+    5,
+  );
+  if (depth instanceof Error) return fail(ctx, options.json, depth.message);
   const queries = normalizeQueryList(options.queries);
   const targets = normalizeQueryList(options.targets);
   const domainId = options.domain?.trim();
 
   const result = evaluateRouteCoverage(wiki, {
     query: trimmedQuery,
+    expandRelations: depth ? { depth } : undefined,
     ...(queries ? { queries } : {}),
     ...(targets ? { targets } : {}),
     ...(modalities.length > 0
@@ -106,8 +114,9 @@ export async function runCoverageCommand(
     return;
   }
 
-  const badge =
-    result.decision === "fast_path" ? pc.green("FAST_PATH") : pc.yellow("ESCALATE_TO_AGENT");
+  const badge = (result.decision === "fast_path" ? pc.green : pc.yellow)(
+    result.decision.toUpperCase(),
+  );
   const totalTargets = result.coveredTargets.length + result.missingTargets.length;
   writeLine(ctx.io, `${pc.bold("Route Coverage:")} ${badge} ${pc.dim(`— ${wiki.config.name}`)}`);
   writeLine(

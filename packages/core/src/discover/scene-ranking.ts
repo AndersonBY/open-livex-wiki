@@ -2,9 +2,14 @@ import type { SceneDiscoveryItem } from "../types.js";
 import type { PrecomputedWikiIndex } from "./index-builder.js";
 import { fieldBounds, termRows } from "./postings.js";
 import { EMPTY_LIST } from "./scene-document.js";
-import { coordinationBonus, evaluatePreparedQuery, type PreparedQueryPlan } from "./scoring.js";
+import {
+  VERBATIM_TECH_ID_COOCCURRENCE_BONUS,
+  coordinationBonus,
+  evaluatePreparedQuery,
+  type PreparedQueryPlan,
+} from "./scoring.js";
 
-import { BODY_SCORE, MAX_BODY_TF_BONUS } from "./term-scoring.js";
+import { TECHNICAL_IDENTIFIER_BODY_SCORE, BODY_SCORE, MAX_BODY_TF_BONUS } from "./term-scoring.js";
 
 export function filterWeakBodyOnlyHits<T extends { score?: number; matchedFields?: string[] }>(
   items: T[],
@@ -79,13 +84,16 @@ export function rankSceneCandidates(
 
   const prune = window !== undefined && window > 0 && window < (scope?.size ?? index.sceneCount);
   const ceilings = new Float64Array(prune ? index.sceneCount : 0);
+  const techIdMatches = new Uint32Array(ceilings.length);
   const bestGroups = new Float64Array(ceilings.length * 4);
   const specific = new Uint32Array(ceilings.length);
   for (const [groupIndex, group] of plan.tokenized.groups.entries()) {
     reverse.clear();
     const rows = new Set<number>();
     groupRows.push(rows);
-    for (const term of [group.primary, group.rawToken, ...group.threeGrams, ...group.twoGrams])
+    collect(group.primary, rows);
+    if (prune && group.isTechnicalIdentifier) for (const row of rows) techIdMatches[row]!++;
+    for (const term of [group.rawToken, ...group.threeGrams, ...group.twoGrams])
       if (term) collect(term, rows);
     if (/^[a-z]-[a-z]{4,}$/.test(group.primary)) collect(group.primary.replace("-", " "), rows);
     const canonicalHits = plan.designatorMatches[groupIndex];
@@ -118,6 +126,9 @@ export function rankSceneCandidates(
           const canonicalScore = canonicalHits?.get(row) ?? 0;
           const fieldBound = bounds?.[row] ?? 0;
           const base = Math.max(
+            group.isTechnicalIdentifier && fieldBound > 0
+              ? TECHNICAL_IDENTIFIER_BODY_SCORE + MAX_BODY_TF_BONUS
+              : 0,
             fieldBound === BODY_SCORE && plan.groupIdf[groupIndex]!.docRatio <= 0.35
               ? BODY_SCORE + MAX_BODY_TF_BONUS
               : fieldBound,
@@ -129,7 +140,13 @@ export function rankSceneCandidates(
             : !canonicalScore && cooccurring.has(row)
               ? Math.max(88, base)
               : base;
-          let value = Math.max(1, Math.round(maximum * plan.groupIdf[groupIndex]!.multiplier));
+          const multiplier = cooccurring.has(row)
+            ? Math.max(
+                plan.groupIdf[groupIndex]!.multiplier,
+                plan.subTokenIdfMultipliers[groupIndex]!,
+              )
+            : plan.groupIdf[groupIndex]!.multiplier;
+          let value = Math.max(1, Math.round(maximum * multiplier));
           const offset = row * 4;
           for (let slot = offset; slot < offset + 4 && value; slot++) {
             const prior = bestGroups[slot]!;
@@ -171,6 +188,7 @@ export function rankSceneCandidates(
         plan.tokenized.groups.length,
         plan.useCorpusIdf,
       );
+      ceilings[row]! += Math.max(0, techIdMatches[row]! - 1) * VERBATIM_TECH_ID_COOCCURRENCE_BONUS;
       if (phraseRows.has(row))
         ceilings[row]! += Math.round(
           (phraseForward.has(row) ? 120 : 58) * plan.phraseIdfMultiplier,

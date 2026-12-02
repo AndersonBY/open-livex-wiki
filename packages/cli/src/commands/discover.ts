@@ -16,6 +16,7 @@ export interface DiscoverCommandOptions {
   limit?: string | number;
   kind?: string;
   wiki?: string;
+  expandRelations?: true | string;
   json?: boolean;
 }
 
@@ -147,6 +148,12 @@ export async function runDiscoverCommand(
     fail(ctx, options.json, limit.message);
     return;
   }
+  const depth = parsePositiveIntOption(
+    options.expandRelations === true ? 2 : options.expandRelations,
+    "--expand-relations",
+    5,
+  );
+  if (depth instanceof Error) return fail(ctx, options.json, depth.message);
   const queries = normalizeQueryList(options.queries);
   if (queries && queries.length > 12) {
     fail(ctx, options.json, `Too many --queries (${queries.length}). Maximum is 12.`);
@@ -159,6 +166,7 @@ export async function runDiscoverCommand(
   if (isSceneMode) {
     const kind = (options.kind ?? "all") as "scene" | "infrastructure" | "all";
     const scenes = discoverScenes(wiki, {
+      expandRelations: depth ? { depth } : undefined,
       domainId: options.domain,
       query: options.query,
       ...(queries ? { queries } : {}),
@@ -206,6 +214,7 @@ export async function runDiscoverCommand(
   const hasQuery = Boolean(options.query?.trim()) || Boolean(queries);
   const matchedScenes = hasQuery
     ? discoverScenes(wiki, {
+        expandRelations: depth ? { depth } : undefined,
         query: options.query,
         ...(queries ? { queries } : {}),
         ...(limit !== undefined ? { limit } : {}),
