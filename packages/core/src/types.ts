@@ -143,6 +143,8 @@ export interface DiscoverDomainsOptions {
 }
 
 export interface MatchedAnchorSummary {
+  mediaPath?: string;
+  mediaSha256?: string;
   label: string;
   repo?: string;
   source?: string;
@@ -250,6 +252,8 @@ export interface RouteCoverageOptions {
 }
 
 export interface EvidenceHandleItem {
+  mediaPath?: string;
+  mediaSha256?: string;
   handle: string;
   symbol?: string;
   sceneId: string;
@@ -265,6 +269,7 @@ export interface EvidenceHandleItem {
 }
 
 export interface RouteCoverageResult {
+  requiresLivePixelInspection?: boolean;
   decision: "fast_path" | "escalate_to_agent";
   reasons: string[];
   coveredTargets: string[];

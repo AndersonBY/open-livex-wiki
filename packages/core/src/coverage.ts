@@ -14,6 +14,7 @@ import { buildEvidenceHandles } from "./coverage/handles.js";
 import {
   identifies,
   prepareVisualQuery,
+  anchorSatisfiesVisualQuery,
   missingVisualRequirements,
   visualAnchor,
   type VisualQuery,
@@ -192,6 +193,11 @@ export function evaluateRouteCoverage(
 ): RouteCoverageResult {
   const minConfidence = options.minConfidence ?? 0.7;
   const queryTexts = [options.query, ...(options.queries ?? [])];
+  let requiresLivePixelInspection = queryTexts.some((text) =>
+    /(?:检查|核对|查看|实读|读取)\s*(?:原图|原始图[像片表]?|像素)|\b(?:inspect|verify|check)\s+(?:against\s+)?the\s+(?:original|raw)\s+(?:image|figure|chart|diagram|photo|scan|pixels)\b|\bread\s+(?:the\s+)?raw\s+(?:image|pixels)\b/i.test(
+      text,
+    ),
+  );
 
   const requiredModalities = detectRequiredModalities(queryTexts, options.requireModality);
   const needsVisual = requiredModalities.includes("figure") || requiredModalities.includes("table");
@@ -439,6 +445,47 @@ export function evaluateRouteCoverage(
   }
 
   const reasons: string[] = [...modalityReasons];
+  for (const scene of modalityCandidateScenes) {
+    if (
+      scene.hasPendingConfirmations &&
+      scene.pendingItems.some((item) =>
+        /(?:scanned(?: or image-only)?|image-only) PDF\b|media (?:SHA-256|checksum) mismatch/i.test(
+          item,
+        ),
+      )
+    )
+      requiresLivePixelInspection = true;
+    if (requiredModalities.includes("figure")) {
+      const figures = (scene.frontmatter.anchors ?? []).filter(
+        (anchor) => anchor.kind === "figure",
+      );
+      const sceneScopes = scopes.get(scene.id);
+      for (const anchor of figures) {
+        if (anchor.caption) continue;
+        const legacyBookmark =
+          !anchor.mediaPath &&
+          !anchor.mediaSha256 &&
+          anchor.pageRange &&
+          anchor.sectionTitle &&
+          !scene.frontmatter.sources?.some((ref) => ref.ingestDigest);
+        if (legacyBookmark) continue;
+        const targets = sceneScopes
+          ?.filter((scope) => aligns(anchor, scope))
+          .map((scope) => scope.target);
+        if (
+          (targets ?? [undefined]).some(
+            (target) =>
+              anchorSatisfiesVisualQuery(anchor, "figure", queryForTarget(target), figures).ok,
+          )
+        )
+          requiresLivePixelInspection = true;
+      }
+    }
+  }
+  if (requiresLivePixelInspection)
+    reasons.push(
+      "Live pixel inspection required: verify the original visual source before answering.",
+    );
   if (matchedScenes.length === 0) {
     reasons.push("Zero wiki scenes matched the query");
   }
@@ -527,6 +574,7 @@ export function evaluateRouteCoverage(
 
   return {
     decision,
+    ...(requiresLivePixelInspection ? { requiresLivePixelInspection: true } : {}),
     reasons,
     coveredTargets,
     missingTargets,

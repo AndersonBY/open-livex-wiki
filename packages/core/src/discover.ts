@@ -3,6 +3,7 @@ import { escapeRegExp } from "./utils/regexp.js";
 import type { IndexedDocument } from "./discover/document-types.js";
 import {
   type PrecomputedWikiIndex,
+  continuationChain,
   getPrecomputedDomains,
   getPrecomputedWikiIndex,
 } from "./discover/index-builder.js";
@@ -349,7 +350,7 @@ export function discoverScenes(
     rawActiveQueries.length === 1
       ? stripTrailingOutputInstruction(rawActiveQueries[0]!)
       : rawActiveQueries[0]!;
-  const firstPlan = buildPreparedQueryPlan(firstQuery, index, localScope);
+  const firstPlan = buildPreparedQueryPlan(firstQuery, index, localScope, scope?.size);
   const activeQueries =
     rawActiveQueries.length === 1
       ? expandMultiEntitySingleQuery(firstQuery, firstPlan, index, scope)
@@ -416,7 +417,8 @@ export function discoverScenes(
   >();
 
   for (const q of activeQueries) {
-    const plan = q === firstQuery ? firstPlan : buildPreparedQueryPlan(q, index, localScope);
+    const plan =
+      q === firstQuery ? firstPlan : buildPreparedQueryPlan(q, index, localScope, scope?.size);
     const subResults = runSingleSceneQuery(q, plan);
     const weight = realizedSpecificity(plan, index, scope);
     const topScore = Math.max(1, subResults[0]?.item.score ?? 1);
@@ -482,11 +484,25 @@ export function discoverScenes(
     const anchors = sortedFused
       .slice(0, 6)
       .map(({ entry, fusedScore }) => ({ row: entry.row, fusedScore }));
-    for (const { row, fusedScore } of anchors) {
-      const partner = index.continuationNextRow[row]!;
-      const hit = byRow.get(partner);
-      if (hit && hit.fusedScore > 0 && hit.fusedScore < fusedScore)
-        hit.fusedScore = Math.min(fusedScore - 1, hit.fusedScore + Math.round(0.3 * fusedScore));
+    const clearLeader =
+      anchors.length === 1 || anchors[0]!.fusedScore >= anchors[1]!.fusedScore * 1.25;
+    for (const [idx, anchor] of anchors.entries()) {
+      const promoteChain = idx === 0 && clearLeader;
+      const { fusedScore } = anchor;
+      for (const { row, hop } of continuationChain(
+        index,
+        anchor.row,
+        promoteChain ? 4 : 2,
+        promoteChain,
+      )) {
+        const hit = byRow.get(row);
+        if (!hit || hit.fusedScore <= 0 || hit.fusedScore >= fusedScore) continue;
+        const score = hit.fusedScore + Math.round(0.3 * fusedScore);
+        hit.fusedScore = Math.min(
+          fusedScore - hop,
+          promoteChain ? Math.max(score, Math.round(fusedScore * (0.88 - 0.04 * hop))) : score,
+        );
+      }
     }
     sortedFused.sort(byScore);
   }

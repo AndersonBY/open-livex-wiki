@@ -139,7 +139,7 @@ function expandEntities(
       continue;
     }
 
-    // Coalesce an immediately following rare model-variant token (e.g. "b-52" + "rmp" -> "b-52 rmp")
+    // Coalesce an immediately following rare model-variant token.
     const nextGroup = tokenized.groups[i + 1];
     const nextIdf = groupIdf[i + 1];
     if (

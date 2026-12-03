@@ -76,6 +76,8 @@ export function buildEvidenceHandles(
         anchor.symbol ?? "",
         anchor.assetId ?? "",
         anchor.caption ?? "",
+        anchor.mediaPath ?? "",
+        anchor.mediaSha256 ?? "",
         anchor.sectionTitle ?? "",
         anchor.scopeNote ?? "",
         anchor.pageRange ? `${anchor.pageRange[0]}-${anchor.pageRange[1]}` : "",
@@ -127,6 +129,8 @@ export function buildEvidenceHandles(
           ? { pageRange: [anchor.pageRange[0], anchor.pageRange[1]] as [number, number] }
           : {}),
         ...(anchor.caption ? { caption: anchor.caption } : {}),
+        ...(anchor.mediaPath ? { mediaPath: anchor.mediaPath } : {}),
+        ...(anchor.mediaSha256 ? { mediaSha256: anchor.mediaSha256 } : {}),
         ...(anchor.sectionTitle ? { sectionTitle: anchor.sectionTitle } : {}),
         ...(anchor.assetId ? { assetId: anchor.assetId } : {}),
         ...(anchor.scopeNote ? { scopeNote: anchor.scopeNote } : {}),

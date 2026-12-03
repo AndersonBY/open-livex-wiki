@@ -334,3 +334,45 @@ it("requires exact page prose for spanning figures and rejects sibling-only capt
     pageVerified: true,
   });
 });
+
+it.each([false, true])("requires a unique legacy page chain (ambiguous=%s)", (ambiguous) => {
+  const doc = report();
+  const embedded = ambiguous ? "\n\n## Page 2 (p.2)\n\n" : "\n## Page 2 (p.2)\n";
+  const text = `# Source Pages\n\n## Page 1 (p.1)\n\nReprinted archive:${embedded}Physical first page.\n\n## Page 2 (p.2)\n\nSecond page.\n\n## Page 3 (p.3)\n\n\n\n## Page 4 (p.4)\n\nFourth page.\n`;
+  doc.frontmatter.sources![0]!.pageCount = 4;
+  doc.details = [
+    {
+      name: "pages",
+      title: "Source Pages",
+      raw: text,
+      content: text,
+      frontmatter: {},
+      relativePath: "pages.md",
+      filePath: "pages.md",
+    },
+  ];
+  const results = verifyEvidenceCitations(corpus(doc), [
+    { ref: "library:1", quote: "Physical first page." },
+    { ref: "library:2", quote: "Physical first page." },
+    { ref: "library:4", quote: "Fourth page." },
+  ]).results;
+  expect(results.map((item) => item.pageVerified)).toEqual(
+    ambiguous ? [false, false, false] : [true, false, true],
+  );
+  expect(results[1]).toMatchObject({
+    sceneVerified: true,
+    issues: [ambiguous ? "page_unverified" : "unverified_quote"],
+  });
+});
+
+it("normalizes PDF accents and ligatures and bounds compact matches to full tokens", () => {
+  const doc = scene("log", "Workshop", "Ther´ ese and ¨Oberg ﬁled the 19 65 sample at 09:591.");
+  const verify = (quote: string, normalizeWhitespace = true) =>
+    verifyEvidenceCitations(corpus(doc), [{ sceneId: doc.id, quote }], { normalizeWhitespace })
+      .results[0]?.valid;
+  expect(verify("Therése and Öberg filed the 1965 sample at 09:591")).toBe(true);
+  expect(verify("Therése and Öberg filed the 1965 sample at 09:59")).toBe(false);
+  expect(verify("herése and Öberg filed the 1965 sample at 09:591")).toBe(false);
+  expect(verify("Öberg filed", false)).toBe(false);
+  expect(verify("1965 sample")).toBe(false);
+});

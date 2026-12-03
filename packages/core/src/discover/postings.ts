@@ -1,18 +1,13 @@
 import { maskRemotes } from "./designators.js";
 import type { PrecomputedWikiIndex } from "./index-builder.js";
 import { EMPTY_LIST } from "./scene-document.js";
-import { BODY_SCORE, scoreDesignatorsAgainstDoc } from "./term-scoring.js";
+import { BODY_SCORE, isShortAsciiTerm, scoreDesignatorsAgainstDoc } from "./term-scoring.js";
 import { CJK_CHAR_REGEX, type TokenizedQueryGroup } from "./tokenizer.js";
 
 function cacheTermRows(index: PrecomputedWikiIndex, term: string, rows: number[]): void {
   if (index.termPostings.size >= 8192)
     index.termPostings.delete(index.termPostings.keys().next().value!);
   index.termPostings.set(term, rows);
-}
-
-function numericProbes(canonical: string): string[] {
-  const pair = /\d[a-z0-9]/.exec(canonical)?.[0];
-  return pair ? [pair, ...["-", ".", "/"].map((sep) => pair[0] + sep + pair[1])] : [];
 }
 
 export function collectQueryPostings(
@@ -30,16 +25,13 @@ export function collectQueryPostings(
       if (
         term &&
         term.length >= 2 &&
+        !isShortAsciiTerm(term) &&
         term.length <= 128 &&
         !term.includes("\n") &&
         !CJK_CHAR_REGEX.test(term) &&
         !index.termPostings.has(term)
       )
         missing.add(term);
-    for (const canonical of group.designators ?? EMPTY_LIST)
-      if (!index.designatorPostings.has(canonical))
-        for (const probe of numericProbes(canonical))
-          if (!index.termPostings.has(probe)) missing.add(probe);
   }
   if (missing.size < 4 || missing.size > 32) return;
   const terms = [...missing];
@@ -156,12 +148,7 @@ export function designatorRows(
   if (cached) return cached;
   const possible = new RegExp([...canonical].join("[ \\t./_-]*"));
   const rows = new Map<number, number>();
-  const probes = numericProbes(canonical).map((probe) => index.termPostings.get(probe));
-  const candidates =
-    probes.length && probes.every((posting) => posting !== undefined)
-      ? new Set(probes.flat())
-      : index.scenes.keys();
-  for (const row of candidates) {
+  for (const row of index.scenes.keys()) {
     const doc = index.scenes[row]!;
     if (!possible.test(doc.text)) {
       const masked = maskRemotes(doc.text);

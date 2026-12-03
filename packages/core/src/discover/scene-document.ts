@@ -1,4 +1,5 @@
 import { containsDate, explicitInstants } from "./timestamps.js";
+import { containsShortAsciiWord, isShortAsciiTerm } from "./term-scoring.js";
 import type { Anchor, DomainDoc, MatchedAnchorSummary, SceneDoc } from "../types.js";
 import { toPosixPath } from "../utils/paths.js";
 import { normalizeDesignatorToken, scanDesignators } from "./designators.js";
@@ -103,6 +104,8 @@ export function toMatchedAnchorSummary(anchor: Anchor): MatchedAnchorSummary {
       ? { pageRange: [anchor.pageRange[0], anchor.pageRange[1]] as [number, number] }
       : {}),
     ...(anchor.caption ? { caption: anchor.caption } : {}),
+    ...(anchor.mediaPath ? { mediaPath: anchor.mediaPath } : {}),
+    ...(anchor.mediaSha256 ? { mediaSha256: anchor.mediaSha256 } : {}),
     ...(anchor.sectionTitle ? { sectionTitle: anchor.sectionTitle } : {}),
     ...(anchor.assetId ? { assetId: anchor.assetId } : {}),
     ...(anchor.handle ? { handle: anchor.handle } : {}),
@@ -268,6 +271,21 @@ export class SceneSearchRow {
   }
 
   contains(term: string): boolean {
+    if (isShortAsciiTerm(term))
+      return (
+        this.id.startsWith(term) ||
+        this.shortId.startsWith(term) ||
+        this.paths.some((list) =>
+          list.some((path) => path.base.startsWith(term) || path.lower.startsWith(term)),
+        ) ||
+        containsShortAsciiWord(this.structured, term) ||
+        containsShortAsciiWord(this.body, term) ||
+        this.details.some((text) => containsShortAsciiWord(text, term)) ||
+        (this.hasCode &&
+          this.codeSpans.some(
+            (span) => span.parts.includes(term) || containsShortAsciiWord(span.lower, term),
+          ))
+      );
     return term.includes("\n")
       ? this.text.includes(term)
       : this.structured.includes(term) ||

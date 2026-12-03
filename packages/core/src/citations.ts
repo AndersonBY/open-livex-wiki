@@ -61,6 +61,44 @@ function indexPages(scenes: Iterable<SceneDoc>) {
   };
 }
 
+function normalizePdfText(text: string) {
+  return text
+    .replace(
+      /([´¨])\s*([A-Za-z])/g,
+      (_, accent: string, letter: string) => letter + (accent === "´" ? "\u0301" : "\u0308"),
+    )
+    .normalize("NFKC")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function bounded(field: string, start: number, end: number) {
+  const word = /[\p{L}\p{N}_]/u;
+  return (
+    !(word.test(field[start]!) && word.test(field[start - 1] ?? "")) &&
+    !(word.test(field[end]!) && word.test(field[end + 1] ?? ""))
+  );
+}
+
+function passageMatch(field: string, quote: string) {
+  for (let hit = field.indexOf(quote); hit >= 0; hit = field.indexOf(quote, hit + 1)) {
+    if (bounded(field, hit, hit + quote.length - 1)) return true;
+  }
+  const needle = quote.replaceAll(" ", "");
+  const compact = field.replaceAll(" ", "");
+  let hit = compact.indexOf(needle);
+  if (hit < 0) return false;
+  const offsets: number[] = [];
+  for (let index = 0; index < field.length; index++) if (field[index] !== " ") offsets.push(index);
+  while (hit !== -1) {
+    const start = offsets[hit]!;
+    const end = offsets[hit + needle.length - 1]!;
+    if (bounded(field, start, end)) return true;
+    hit = compact.indexOf(needle, hit + 1);
+  }
+  return false;
+}
+
 export function verifyEvidenceCitations(
   wikiOrScenes: LoadedWiki | Iterable<SceneDoc>,
   citations: ReadonlyArray<EvidenceCitationInput>,
@@ -76,7 +114,7 @@ export function verifyEvidenceCitations(
   const hasHandle = (h: string) => delivered.has(h) || owners.has(h);
   const pageOwners = indexPages(scenes.values());
   const normalize = (s: string) =>
-    options.normalizeWhitespace === false ? s : s.replace(/\s+/g, " ").trim();
+    options.normalizeWhitespace === false ? s : normalizePdfText(s);
   function filenameCandidates(raw: string) {
     const name = raw.replaceAll("\\", "/").toLowerCase();
     return [...scenes.values()].filter((s) => {
@@ -144,8 +182,18 @@ export function verifyEvidenceCitations(
       }
     }
     const quote = input.quote?.trim() ? normalize(input.quote) : undefined;
+    const passage =
+      options.normalizeWhitespace !== false &&
+      quote !== undefined &&
+      quote.length >= 30 &&
+      quote.split(" ").length >= 5;
     const match = (fields: (string | undefined)[]) =>
-      quote !== undefined && fields.some((s) => !!s && normalize(s).includes(quote));
+      quote !== undefined &&
+      fields.some((s) => {
+        if (!s) return false;
+        const field = normalize(s);
+        return passage ? passageMatch(field, quote) : field.includes(quote);
+      });
     const sceneId = input.sceneId?.trim(),
       handle = input.handle?.trim(),
       ref = input.ref?.trim();
