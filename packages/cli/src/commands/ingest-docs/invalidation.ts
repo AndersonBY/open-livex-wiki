@@ -2,7 +2,12 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import type { Anchor, CorpusSourceRef, SceneDoc } from "@open-livex-wiki/core";
 import { assertTargetWithinRoot } from "../../repo-utils.js";
-import { isGeneratedPageDetail, isRegularFile, oneLine } from "./documents.js";
+import {
+  isGeneratedPageDetail,
+  isGeneratedRowsDetail,
+  isRegularFile,
+  oneLine,
+} from "./documents.js";
 import type { IngestManifestDocument } from "./manifest.js";
 
 export function ingestDigest(
@@ -15,6 +20,7 @@ export function ingestDigest(
   anchors: Anchor[],
   pendingItems: string[],
   pagesMarkdown?: string,
+  rowsMarkdown?: string,
 ) {
   const sectionSummaries = (doc.sections ?? []).map((section) =>
     section.summary ? oneLine(section.summary, 600) : undefined,
@@ -26,7 +32,10 @@ export function ingestDigest(
   return createHash("sha256")
     .update(
       JSON.stringify({
-        v: 1,
+        v: 2,
+        intro: doc.intro,
+        sectionBodies: doc.sections?.map((section) => section.body),
+        rowsDigest: rowsMarkdown && createHash("sha256").update(rowsMarkdown).digest("hex"),
         source,
         file: doc.file,
         sourceSha256: sha256 ?? null,
@@ -51,6 +60,7 @@ export async function isCurrent(
   pendingItems: string[],
   wikiDir: string,
   pagesMarkdown?: string,
+  rowsMarkdown?: string,
 ) {
   const previous = scene.frontmatter.sources![0]!;
   if (previous.sha256 !== source.sha256 || previous.pageCount !== source.pageCount) return false;
@@ -60,6 +70,9 @@ export async function isCurrent(
       ? pages?.raw !== pagesMarkdown
       : pages && isGeneratedPageDetail(pages)
   )
+    return false;
+  const rows = scene.details.find((detail) => detail.name === "rows");
+  if (rowsMarkdown !== undefined ? rowsMarkdown !== rows?.raw : rows && isGeneratedRowsDetail(rows))
     return false;
   if (!previous.ingestDigest)
     return (

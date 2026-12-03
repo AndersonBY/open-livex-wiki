@@ -56,20 +56,33 @@ export function docx(image: Buffer) {
   });
 }
 
-export function pdf(pages: string[]) {
+export function pdf(pages: (string | null)[], rasterWidths: number[] = []) {
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, idx) => `${4 + idx * 2} 0 R`).join(" ")}] >>`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
   ];
+  const rasterRefs = rasterWidths.map((_, i) => `/Img${i} ${4 + pages.length * 2 + i} 0 R`);
   for (const text of pages) {
     objects.push(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 500] /Resources << /Font << /F1 3 0 R >> >> /Contents ${objects.length + 2} 0 R >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 500] /Resources << /Font << /F1 3 0 R >> /XObject << ${rasterRefs.join(" ")} >> >> /Contents ${objects.length + 2} 0 R >>`,
     );
-    const stream = text
-      ? `BT /F1 12 Tf 40 400 Td (${text}) Tj ET`
-      : "q 20 0 0 20 10 10 cm BI /W 1 /H 1 /CS /G /BPC 8 /F /AHx ID FF> EI Q";
+    const stream =
+      text === null
+        ? [
+            "q 20 0 0 20 10 10 cm BI /W 1 /H 1 /CS /G /BPC 8 /F /AHx ID FF> EI Q",
+            ...rasterWidths.map((_, i) => `/Img${i} Do`),
+          ].join("\n")
+        : text
+          ? `BT /F1 12 Tf 40 400 Td (${text}) Tj ET`
+          : "";
     objects.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+  }
+  for (const width of rasterWidths) {
+    const pixels = "75".repeat(width) + ">";
+    objects.push(
+      `<< /Type /XObject /Subtype /Image /Width ${width} /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length ${pixels.length} >>\nstream\n${pixels}\nendstream`,
+    );
   }
   let output = "%PDF-1.4\n";
   const offsets = ["0000000000 65535 f \n"];

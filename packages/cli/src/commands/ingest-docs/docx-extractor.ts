@@ -4,6 +4,8 @@ import { readZip } from "./zip.js";
 import { parseXml, descendants } from "./xml.js";
 
 export interface EmbeddedImage {
+  pageRange?: [number, number];
+  scopeNote?: string;
   fileName: string;
   section: string;
   data: Buffer;

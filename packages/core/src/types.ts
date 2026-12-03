@@ -160,6 +160,7 @@ export interface MatchedAnchorSummary {
 }
 
 export interface SceneDiscoveryItem {
+  missingContinuationSceneIds?: string[];
   /** Canonical "<domainId>/<sceneId>" */
   id: string;
   domainId: string;

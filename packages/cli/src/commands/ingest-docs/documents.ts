@@ -54,18 +54,20 @@ export async function isRegularFile(filePath: string): Promise<boolean> {
 export function extractDocumentOutline(text: string): {
   title?: string;
   sections: string[];
+  intro?: string;
   firstParagraph?: string;
   summary?: string;
-  sectionDetails: Array<{ title: string; summary?: string }>;
+  sectionDetails: Array<{ title: string; summary?: string; body?: string }>;
 } {
   const lines = text.split(/\r?\n/);
   let inFence = false;
   let fenceMarker = "";
   let title: string | undefined;
   const sections: string[] = [];
-  const sectionDetails: Array<{ title: string; summary?: string }> = [];
+  const sectionDetails: Array<{ title: string; summary?: string; body?: string }> = [];
   const seen = new Set<string>();
   let firstParagraph: string | undefined;
+  const paragraphs: string[][] = [[]];
   let introduction: string | undefined;
 
   for (const line of lines) {
@@ -91,12 +93,14 @@ export function extractDocumentOutline(text: string): {
       if (heading[1].length === 1 && title === undefined) {
         title = headingText;
       } else {
+        paragraphs.push([]);
         sections.push(headingText);
         sectionDetails.push({ title: headingText });
       }
       continue;
     }
     const trimmed = line.trim();
+    if (!trimmed) paragraphs.at(-1)!.push("");
     if (
       trimmed &&
       !/^#{1,6}\s/.test(trimmed) &&
@@ -104,6 +108,7 @@ export function extractDocumentOutline(text: string): {
       !trimmed.startsWith("|") &&
       !/^<(?:[A-Za-z/!]|\?)/.test(trimmed)
     ) {
+      paragraphs.at(-1)!.push(line);
       const sentence = trimmed.replace(/\s+/g, " ");
       if (!sentence || seen.has(sentence)) continue;
       seen.add(sentence);
@@ -126,7 +131,28 @@ export function extractDocumentOutline(text: string): {
     .filter(Boolean)
     .join(" ")
     .slice(0, 560);
-  return { title, sections, firstParagraph, summary: summary || undefined, sectionDetails };
+  function verbatim(lines: string[], limit: number) {
+    const kept: string[] = [];
+    for (let i = 0; i < lines.length; ) {
+      const line = lines[i]!;
+      let end = i + 1;
+      while (end < lines.length && lines[end] === line) end++;
+      const count = end - i;
+      kept.push(...Array<string>(count > 3 ? 1 : count).fill(line));
+      i = end;
+    }
+    return kept.join("\n").trim().slice(0, limit) || undefined;
+  }
+  for (const [index, section] of sectionDetails.entries())
+    section.body = verbatim(paragraphs[index + 1]!, 4000);
+  return {
+    title,
+    sections,
+    firstParagraph,
+    intro: verbatim(paragraphs[0]!, 600),
+    summary: summary || undefined,
+    sectionDetails,
+  };
 }
 
 export async function collectTextDocuments(rootDir: string, excludeDir: string): Promise<string[]> {
@@ -182,6 +208,12 @@ export function isGeneratedPageDetail(detail: { name: string; raw: string }): bo
   );
 }
 
+export const rowsHeader = "# Verbatim Source Rows\n<!-- olw-generated-rows: v1 -->\n\n";
+
+export function isGeneratedRowsDetail(detail: { name: string; raw: string }) {
+  return detail.name === "rows" && detail.raw.replace(/\r\n/g, "\n").startsWith(rowsHeader);
+}
+
 export function buildDocumentAnchors(
   doc: IngestManifestDocument,
   source: string,
@@ -224,6 +256,7 @@ export function buildSceneMarkdown(options: {
   source: string;
   sha256?: string;
   modeLabel: string;
+  hasPages?: boolean;
   pendingItems?: readonly string[];
   tables?: readonly { section: string; markdown: string }[];
   referenceLabels?: readonly string[];
@@ -240,7 +273,15 @@ export function buildSceneMarkdown(options: {
     "",
     "## 1. Business Background",
     "",
-    oneLine(summary, 600),
+    oneLine(
+      doc.sections?.length
+        ? doc.intro ||
+            (modeLabel === "JSON bookmark-outline manifest" && doc.intro === undefined
+              ? summary
+              : `Source document: ${doc.file}`)
+        : summary,
+      600,
+    ),
     "",
     `- **Corpus Source**: \`${source}\` → \`${doc.file}\`${shaShort ? ` (sha256 \`${shaShort}…\`)` : ""}${
       doc.pageCount ? ` | ${doc.pageCount} pages` : ""
@@ -275,6 +316,12 @@ export function buildSceneMarkdown(options: {
       if (section.summary) {
         lines.push(`- **Summary**: ${oneLine(section.summary, 600)}`);
       }
+      if (
+        !options.hasPages &&
+        section.body &&
+        section.body.replace(/\s+/g, " ") !== section.summary
+      )
+        lines.push("", section.body, "");
       for (const table of options.tables ?? [])
         if (table.section === section.title) lines.push("", table.markdown, "");
       for (const { kind, asset: fig } of sectionAssets(section)) {

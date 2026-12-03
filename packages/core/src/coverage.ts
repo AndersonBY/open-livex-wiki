@@ -10,6 +10,7 @@ import {
   type ResolvedCoverageTarget,
 } from "./coverage/targets.js";
 import { resolveTargetVisualQueries, visualSentences } from "./coverage/subqueries.js";
+import { extractQueriedPages, isScannedPageAnchor, matchesScanPage } from "./coverage/pages.js";
 import { buildEvidenceHandles } from "./coverage/handles.js";
 import {
   identifies,
@@ -444,8 +445,18 @@ export function evaluateRouteCoverage(
     }
   }
 
+  const queriedPages = extractQueriedPages(
+    queryTexts,
+    modalityCandidateScenes.flatMap((scene) =>
+      (scene.frontmatter.anchors ?? []).flatMap((a) =>
+        isScannedPageAnchor(a) && a.pageRange ? [a.pageRange] : [],
+      ),
+    ),
+  );
   const reasons: string[] = [...modalityReasons];
   for (const scene of modalityCandidateScenes) {
+    if (scene.frontmatter.anchors?.some((anchor) => matchesScanPage(anchor, queriedPages)))
+      requiresLivePixelInspection = true;
     if (
       scene.hasPendingConfirmations &&
       scene.pendingItems.some((item) =>
@@ -482,6 +493,16 @@ export function evaluateRouteCoverage(
       }
     }
   }
+  const continuationHits = coveringSceneIds.size
+    ? matchedScenes.filter((item) => coveringSceneIds.has(item.id))
+    : !resolvedTargets.length
+      ? matchedScenes.slice(0, 1)
+      : [];
+  for (const item of continuationHits)
+    if (item.missingContinuationSceneIds?.length)
+      reasons.push(
+        `Incomplete multi-page continuation for ${item.id}: missing segment(s) ${item.missingContinuationSceneIds.join(", ")}`,
+      );
   if (requiresLivePixelInspection)
     reasons.push(
       "Live pixel inspection required: verify the original visual source before answering.",
@@ -569,6 +590,8 @@ export function evaluateRouteCoverage(
       : coveringSceneIds,
     targetVisualQueries,
     sourcesByScene,
+    queriedPages,
+    requiresLivePixelInspection,
     targetOrderMap,
   );
 

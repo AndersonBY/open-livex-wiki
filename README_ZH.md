@@ -137,9 +137,17 @@ flowchart LR
 
 导入以换页符（`\f`）分页的源文档时，`olw ingest-docs` 在 `pages.md` 中记录每个物理页的文本长度（`olw-page-lengths`）。页界由长度确定，正文中的 `(p.N)` 页码引用和转载的标题仍归入各自所在的物理页。同时引用跨页素材和具体页码时，核验器既检查引文是否属于该素材，也检查引文是否出现在该页。
 
-修改源文件或清单后，重新运行原导入命令即可更新受管理的场景；输入未变时保留文件时间戳。PDF 正文按物理页提取。DOCX 内嵌图片的 `mediaPath` 指向场景 `assets/` 目录中的文件，`mediaSha256` 用于校验文件内容。纯图片 PDF 需要 OCR 或人工看图。必须核对原图时，`coverage --json` 返回 `requiresLivePixelInspection: true`。PDF 导入需要 Node.js 22.13 或更高版本。
+修改源文件或清单后，重新运行原导入命令即可更新受管理的场景。输入未变时保留文件时间戳。
+
+PDF 导入需要 Node.js 22.13 或更高版本。导入时逐页提取文本，并检查无文本的页面是否含有栅格图像。空白页不生成扫描图。Node.js 将每个扫描页中可解码的最大图像提取为 `assets/page-<n>.png`。混合 PDF 的文本页仍可走 `fast_path`。查询指定扫描页时，结果会返回该页的素材句柄，并设置 `requiresLivePixelInspection: true`。
+
+DOCX 内嵌图片的 `mediaPath` 是相对于场景目录的路径，`mediaSha256` 用于校验图片内容。默认图片句柄按场景顺序编号，格式为 `FIG-<SCENE>-<N>`。多个场景的局部句柄重名时，各自使用 `<domain>/<scene>#<handle>`，与结果顺序无关。
+
+导入不超过 512 KiB 的 CSV 或 TSV 文件时，工具会汇总维度取值，并用 GitHub Flavored Markdown 表格预览前 500 行数据。逐行引文核验使用 `rows.md` 中的原文，含换页符的文件则使用 `pages.md`。引文核验会排除自动添加的章节前缀和 `Summary:` 标签。
 
 `traceReferences` 和 `olw refs trace --json` 在每一步及汇总结果的 `suppressedSceneIds` 中列出省略的重复传阅件。含数值的原件、明确引用的页，以及仅因结果数量上限而未返回的场景，都不计为重复件。
+
+多页续文因场景检索的 `limit` 或覆盖检查的 `topK` 而未完整返回时，`missingContinuationSceneIds` 列出缺失片段的场景 ID。
 
 跨报告查图时，将各报告的图名和限定条件写在同一子句中。引用须给出已交付的 `<domain>/<scene>`、`<domain>:<page>` 或 `[handle]`，并附上连续逐字引文。单独的源文件名（如 `Foo.md`）不足以定位证据。用 `olw verify-citations --citations evidence.json` 或 MCP `verify_citations` 核验。`ambiguous_reference` 表示引用有多个可能指向，`conflicting_reference` 表示各字段指向不一致，`page_unverified` 表示逐字引文在场景中存在，但缺少将其归到指定页的证据。交付范围和必引分组均保留页码与句柄粒度。每组使用一次 `--required-group`，组内备选引用用逗号分隔。引用 JSON 对象也可提供 `evidence`、`allowedSceneIds` 和 `requiredSceneGroups`。
 

@@ -65,6 +65,8 @@ export function formatSceneDiscoveryLine(s: SceneDiscoveryItem): string {
   const lines = [
     `- ${s.id} [${s.kind}] | ${s.title} | ${confStr}${pendingStr}${scoreStr}${matchedStr} | deps: ${s.dependsOn.length} | aliases: ${aliasesStr} | chains: ${chainsStr} | ${s.summary}${snippetStr}`,
   ];
+  if (s.missingContinuationSceneIds?.length)
+    lines.push(`    missingContinuationSceneIds: ${s.missingContinuationSceneIds.join(", ")}`);
   if (s.sources && s.sources.length > 0) {
     lines.push(`    sources: ${s.sources.join(", ")}`);
   }
@@ -176,6 +178,8 @@ export function formatRouteCoverageReport(result: RouteCoverageResult): string {
     const conf = s.confidence !== undefined ? `conf=${s.confidence.toFixed(2)}` : "conf=n/a";
     const pending = s.hasPendingConfirmations ? " [PENDING_ITEMS]" : "";
     const pin: string[] = [];
+    if (s.missingContinuationSceneIds?.length)
+      pin.push(`missingContinuationSceneIds: ${s.missingContinuationSceneIds.join(", ")}`);
     if (s.matchedChains && s.matchedChains.length > 0) {
       pin.push(`chains: ${s.matchedChains.join("; ")}`);
     }

@@ -159,6 +159,22 @@ describe("document reference linking", () => {
       }
     }
   });
+  it("defers sibling leaves only while at least two remain outside the query seeds", () => {
+    const parent = scene("parent", "Quartz");
+    const first = scene("a", "Quartz receipt");
+    const second = scene("b", "Appendix");
+    const branch = scene("branch", "Ledger");
+    const end = scene("end", "Totals");
+    parent.frontmatter.dependsOn = [first.id, second.id, branch.id];
+    branch.frontmatter.dependsOn = [end.id];
+    const wiki = corpus(parent, first, second, branch, end);
+    const rank = (seedTopK: number) =>
+      discoverScenesWithRelations(wiki, { query: "quartz", relationDepth: 3, seedTopK }).map(
+        (hit) => hit.sceneId,
+      );
+    expect(rank(1)).toEqual(["parent", "branch", "end", "a", "b"]);
+    expect(rank(2)).toEqual(["parent", "a", "b", "branch", "end"]);
+  });
   it("reports duplicate and orphaned generated dependencies on their own field", async () => {
     const a = scene("a", "Index"),
       b = scene("b", "Ledger");

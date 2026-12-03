@@ -466,7 +466,9 @@ export function registerSceneEvidenceTests(
       expect(fullSceneText).toContain("Sources (1):");
       expect(fullSceneText).toContain("naval-reports:naval/GAO-25-FFG62.pdf");
       expect(fullSceneText).toContain("localPath:");
-      expect(fullSceneText).toContain("[SEC-1] naval-reports:naval/GAO-25-FFG62.pdf");
+      expect(fullSceneText).toContain(
+        "[defense-programs/ffg-62-frigate#SEC-1] naval-reports:naval/GAO-25-FFG62.pdf",
+      );
       expect(fullSceneText).toContain("pp.6-9");
       expect(fullSceneText).toContain("[FIG-FFG-1] naval-reports:naval/GAO-25-FFG62.pdf");
       expect(fullSceneText).toContain("assetId=img_ffg62_schedule_bar");

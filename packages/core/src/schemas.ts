@@ -124,7 +124,10 @@ export const AnchorSchema = z
     assetId: z.string().min(1).optional(),
     handle: z
       .string()
-      .regex(/^[A-Za-z0-9_-]{1,24}$/, "handle must match /^[A-Za-z0-9_-]{1,24}$/")
+      .regex(
+        /^(?:[A-Za-z0-9_-]{1,24}|FIG-[A-Z0-9]+(?:-[A-Z0-9]+)*-[1-9]\d*)$/,
+        "Expected a short anchor handle or FIG-<SCENE>-<number>",
+      )
       .optional(),
     scopeNote: z.string().min(1).optional(),
   })

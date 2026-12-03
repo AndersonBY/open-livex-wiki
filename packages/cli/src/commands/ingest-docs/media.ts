@@ -18,6 +18,16 @@ export async function prepareMedia(
   doc.sections ??= [];
   const sections = doc.sections;
   const figures = sections.flatMap((section) => section.figures ?? []);
+  const sceneSlug = path.posix
+    .basename(sceneDir)
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "-");
+  const reserved = new Set(
+    sections.flatMap((section) =>
+      [...(section.figures ?? []), ...(section.tables ?? [])].map((asset) => asset.handle),
+    ),
+  );
+  let sequence = 1;
   const available = new Set(figures);
   const assignments = prepared.images.map((image) => {
     const figure = [...available].find((fig) =>
@@ -30,19 +40,35 @@ export async function prepareMedia(
   });
   const extracted = new Map<IngestManifestFigure, string>();
   for (const [index, image] of prepared.images.entries()) {
-    let figure = assignments[index] ?? available.values().next().value;
+    const page = image.pageRange?.[0];
+    let figure =
+      assignments[index] ??
+      (page === undefined
+        ? available.values().next().value
+        : [...available].find(
+            (f) => f.pageRange && page >= f.pageRange[0] && page <= f.pageRange[1],
+          ));
     if (figure) available.delete(figure);
     else {
       const section = sections.find((section) => section.title === image.section) ?? {
         title: image.section,
+        pageRange: image.pageRange,
       };
       if (!sections.includes(section)) sections.push(section);
-      figure = { assetId: stripFileExt(image.fileName), handle: `FIG-${index + 1}` };
+      figure = { assetId: stripFileExt(image.fileName) };
       section.figures ??= [];
       section.figures.push(figure);
       figures.push(figure);
     }
-    figure.handle ??= `FIG-${index + 1}`;
+    if (!figure.handle) {
+      let handle: string;
+      do {
+        handle = `FIG-${sceneSlug}-${sequence++}`;
+      } while (reserved.has(handle));
+      figure.handle = handle;
+    }
+    figure.pageRange ??= image.pageRange;
+    figure.scopeNote ??= image.scopeNote;
     figure.mediaPath = path.posix.join(sceneDir, "assets", image.fileName);
     const prev = assets.get(figure.mediaPath);
     if (prev && !prev.equals(image.data))

@@ -1,3 +1,8 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { ingestDocs } from "../../cli/src/commands/ingest-docs.js";
+import { createWikiMcpServer } from "../src/index.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -50,7 +55,7 @@ it("exposes cross-domain reference tracing and quote verification over MCP", asy
     expect(batch.isError).toBeFalsy();
     const lines = (batch.content as { text: string }[]).map((c) => c.text).join("\n");
     for (const [i, doc] of docs.entries()) {
-      const handle = `FIG-${i + 1}`;
+      const handle = `${doc.id}#FIG-1`;
       const read = await client.callTool({ name: "read_scene", arguments: { sceneId: doc.id } });
       const anchorLine = `[${handle}] anchor:plot-${i}.png`;
       expect((read.content as { text: string }[])[0]!.text).toContain(anchorLine);
@@ -123,5 +128,42 @@ it("exposes cross-domain reference tracing and quote verification over MCP", asy
   } finally {
     await client.close();
     await server.close();
+  }
+});
+
+it("returns native delimited source rows through full read_scene with details", async () => {
+  const wiki = await fs.mkdtemp(path.join(os.tmpdir(), "olw-mcp-rows-"));
+  const server = createWikiMcpServer({ wikiDir: wiki });
+  const client = new Client({ name: "reader", version: "1" });
+  try {
+    const docs = path.join(wiki, "inputs");
+    await fs.mkdir(docs);
+    await fs.writeFile(path.join(wiki, "wiki.config.yaml"), "name: test\ndomainsDir: domains\n");
+    const cases = [
+      ["issued", "csv", ","],
+      ["revised", "tsv", "\t"],
+    ] as const;
+    for (const [name, ext, sep] of cases)
+      await fs.writeFile(
+        path.join(docs, `${name}.${ext}`),
+        `district${sep}value\n"East Bank"${sep}18\n`,
+      );
+    await ingestDocs(docs, { wiki, domain: "records" });
+    const [left, right] = InMemoryTransport.createLinkedPair();
+    await Promise.all([client.connect(left), server.connect(right)]);
+    for (const [name, , sep] of cases) {
+      const response = await client.callTool({
+        name: "read_scene",
+        arguments: { sceneId: `records/${name}`, detailLevel: "full", includeDetails: true },
+      });
+      expect(response.isError).toBeFalsy();
+      expect((response.content as { text: string }[])[0]?.text).toContain(
+        `district${sep}value\n"East Bank"${sep}18`,
+      );
+    }
+  } finally {
+    await client.close();
+    await server.close();
+    await fs.rm(wiki, { recursive: true, force: true });
   }
 });

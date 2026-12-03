@@ -42,19 +42,19 @@ it("delivers one named chart per report and program for a shared visual request 
     expect(result.decision, result.reasons.join(" ")).toBe("fast_path");
     expect(result.matchedScenes.map((s) => s.id)).toEqual(reports.map((s) => s.id));
     const expected = result.matchedScenes.flatMap(({ id }, i) =>
-      programs.map((_, j) => [id, 10 * (j + 1), `FIG-${2 + 4 * i + 2 * j}`]),
+      programs.map((_, j) => [id, 10 * (j + 1), `${id}#FIG-${1 + i + 2 * j}`]),
     );
     const witnesses = result.evidenceHandles.slice(0, 4);
     expect(witnesses.map((h) => [h.sceneId, h.pageRange?.[0], h.handle])).toEqual(
       expect.arrayContaining(expected),
     );
     const citations = witnesses.map((h) => ({ ref: `[${h.handle}]`, quote: h.caption }));
-    citations.push({ ref: "FIG-1", quote: editions[1] });
+    citations.push({ ref: `${reports[1]!.id}#FIG-1`, quote: editions[1] });
     expect(verifyEvidenceCitations(wiki, citations, { evidenceHandles: witnesses })).toMatchObject({
       valid: true,
       results: [
         ...witnesses.map((h) => ({ resolvedSceneId: h.sceneId, matchedHandle: h.handle })),
-        { resolvedSceneId: reports[1]!.id, matchedHandle: "FIG-1" },
+        { resolvedSceneId: reports[1]!.id, matchedHandle: `${reports[1]!.id}#FIG-1` },
       ],
     });
   }

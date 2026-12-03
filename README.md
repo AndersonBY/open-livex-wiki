@@ -59,9 +59,17 @@ Use `olw refs trace --code QA-123` or MCP `trace_references` to follow a code ac
 
 For sources paginated with form feeds (`\f`), `olw ingest-docs` records each physical page's text length in `pages.md` (`olw-page-lengths`). These lengths define page boundaries, so inline `(p.N)` references and reproduced headings stay on their physical page. Citing a multi-page asset alongside a page verifies both that the quote belongs to the asset and that it appears on that page.
 
-Re-run the same ingest command after editing a source or manifest. Managed scenes refresh when their inputs change; unchanged files keep their timestamps. PDF text is indexed by physical page. For embedded DOCX images, `mediaPath` locates the file in the scene’s `assets/` directory and `mediaSha256` pins its contents. Image-only PDFs require OCR or visual inspection; `coverage --json` reports `requiresLivePixelInspection` when the answer needs original pixels. PDF ingestion uses Node.js 22.13 or later.
+Re-run the same ingest command after editing a source or manifest. Managed scenes refresh when their inputs change. Unchanged files keep their timestamps.
+
+PDF ingestion uses Node.js 22.13 or later. It checks each page for text and, on textless pages, for raster images. Blank pages have no scan asset. Node.js extracts the largest decodable raster on each scanned page to `assets/page-<n>.png`. In mixed PDFs, text pages remain eligible for `fast_path`. A query targeting a scanned page returns its asset handle and sets `requiresLivePixelInspection: true`.
+
+Embedded DOCX images have a scene-relative `mediaPath` and a `mediaSha256` content hash. Default figure handles follow a deterministic per-scene sequence, `FIG-<SCENE>-<N>`. When scenes share a local handle, each uses `<domain>/<scene>#<handle>` regardless of result order.
+
+For CSV and TSV files up to 512 KiB, ingestion summarizes dimension values and previews up to 500 data rows in a GitHub Flavored Markdown table. Verbatim line checks use the source text in `rows.md`, or `pages.md` for form-feed pagination. Quote verification excludes generated section prefixes and `Summary:` labels.
 
 `traceReferences` and `olw refs trace --json` list omitted circulation copies in `suppressedSceneIds`, per step and for the whole trace. Quantified originals, explicitly cited folios, and scenes omitted only because of the result limit are not counted as copies.
+
+When discovery’s `limit` or coverage’s `topK` cuts a multi-page continuation short, `missingContinuationSceneIds` lists the omitted segments.
 
 For multi-report visuals, supply each target’s title and qualifiers together. Cite a delivered `<domain>/<scene>`, `<domain>:<page>`, or `[handle]` with a contiguous verbatim quote. Bare source filenames such as `Foo.md` are insufficient. Check the result with `olw verify-citations --citations evidence.json` or MCP `verify_citations`. `ambiguous_reference` identifies multiple possible references, `conflicting_reference` identifies incompatible citation fields, and `page_unverified` means the quote occurs in the scene without evidence tying it to the cited page. Delivery and required groups retain page and handle scope. Repeat `--required-group` for each required group, with comma-separated alternatives. A citation JSON object can supply `evidence`, `allowedSceneIds`, and `requiredSceneGroups`.
 
