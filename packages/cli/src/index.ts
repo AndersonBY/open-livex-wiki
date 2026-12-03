@@ -1,4 +1,4 @@
-import process from "node:process";
+﻿import process from "node:process";
 import { getGraphUiDistDir } from "@open-livex-wiki/graph-ui";
 import { Command, CommanderError } from "commander";
 import pc from "picocolors";
@@ -41,6 +41,7 @@ import {
   upsertMcpJson,
 } from "./commands/link.js";
 import { runMcpCommand } from "./commands/mcp.js";
+import { registerReferenceCommands } from "./commands/refs.js";
 import { runRelationsCommand } from "./commands/relations.js";
 import {
   type DailySyncIssueReport,
@@ -94,6 +95,8 @@ const KNOWN_TOP_LEVEL_ARGS = new Set([
   "coverage",
   "ingest-docs",
   "relations",
+  "refs",
+  "verify-citations",
   "validate",
   "gate",
   "diff-impact",
@@ -126,7 +129,7 @@ export function createProgram(ctx?: CliContext): Command {
   const program = new Command();
   program
     .name("olw")
-    .description("Open LiveX Wiki — Git-native, OKF-compatible Agent Knowledge Base toolkit")
+    .description("Open LiveX Wiki 鈥?Git-native, OKF-compatible Agent Knowledge Base toolkit")
     .version(CLI_VERSION)
     .configureOutput({
       writeOut: (str) => context.io.stdout(str),
@@ -535,6 +538,7 @@ export function createProgram(ctx?: CliContext): Command {
       await runMcpCommand(opts);
     });
 
+  registerReferenceCommands(program, context);
   return program;
 }
 
@@ -609,3 +613,4 @@ export {
   type SceneNewResult,
   type StartGraphServerOptions,
 };
+

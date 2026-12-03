@@ -48,6 +48,9 @@ export function scoreTermAgainstDoc(
 ): TermHit {
   if (
     (label && !label.test(doc.allTextLower)) ||
+    (isTechnicalIdentifier &&
+      term.includes(":") &&
+      !new RegExp(`(?<![a-z0-9_])${escapeRegExp(term)}(?![a-z0-9_])`).test(doc.allTextLower)) ||
     (doc.shortIdCollapsed !== term &&
       doc.titleCollapsed !== term &&
       !doc.allTextLower.includes(term) &&

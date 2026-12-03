@@ -1,12 +1,11 @@
 import { formatAnchorSummaryLabel } from "../discover/scene-document.js";
 import type {
-  Anchor,
   EvidenceHandleItem,
   LoadedWiki,
   RouteModality,
   SceneDiscoveryItem,
 } from "../types.js";
-import { aligns, type SectionScope } from "./targets.js";
+import { aligns, type ResolvedCoverageTarget, type SectionScope } from "./targets.js";
 import {
   anchorSatisfiesVisualQuery,
   visualAnchor,
@@ -14,66 +13,28 @@ import {
   type VisualQuery,
 } from "./visuals.js";
 
+import { createHandleAllocator } from "./anchor-handles.js";
+
 export function buildEvidenceHandles(
   wiki: LoadedWiki,
   matchedScenes: readonly SceneDiscoveryItem[],
   scopes: Map<string, SectionScope[]>,
   required: RouteModality[],
   query: VisualQuery,
-  coveringSceneIds?: ReadonlySet<string>,
+  coveringSceneIds: ReadonlySet<string>,
+  targetQueries: ReadonlyMap<ResolvedCoverageTarget, VisualQuery>,
+  sourcesByScene: ReadonlyMap<string, ResolvedCoverageTarget[]>,
 ): EvidenceHandleItem[] {
   const items: { item: EvidenceHandleItem; score: number; priority: number; sceneOrder: number }[] =
     [];
   const kinds = ["figure", "table"] as const;
   const requested = kinds.filter((mod) => required.includes(mod));
   const visuals = requested.length ? requested : kinds;
-  const usedHandles = new Set<string>();
+  const allocateHandle = createHandleAllocator(
+    matchedScenes.flatMap(({ id }) => wiki.scenes.get(id)?.frontmatter.anchors ?? []),
+  );
   const seenSceneAnchorKeys = new Set<string>();
-
-  let figSeq = 1;
-  let secSeq = 1;
-  let ancSeq = 1;
-
-  function allocateHandle(anchor: Anchor): string {
-    if (anchor.handle && !usedHandles.has(anchor.handle)) {
-      usedHandles.add(anchor.handle);
-      return anchor.handle;
-    }
-
-    if (visualAnchor(anchor, "figure")) {
-      while (usedHandles.has(`FIG-${figSeq}`)) {
-        figSeq += 1;
-      }
-      const h = `FIG-${figSeq}`;
-      figSeq += 1;
-      usedHandles.add(h);
-      return h;
-    }
-
-    if (
-      anchor.kind === "section" ||
-      anchor.kind === "document" ||
-      anchor.pageRange !== undefined ||
-      anchor.sectionTitle
-    ) {
-      while (usedHandles.has(`SEC-${secSeq}`)) {
-        secSeq += 1;
-      }
-      const h = `SEC-${secSeq}`;
-      secSeq += 1;
-      usedHandles.add(h);
-      return h;
-    }
-
-    while (usedHandles.has(`ANC-${ancSeq}`)) {
-      ancSeq += 1;
-    }
-    const h = `ANC-${ancSeq}`;
-    ancSeq += 1;
-    usedHandles.add(h);
-    return h;
-  }
-
+  const representatives = new Map<string, { candidate: (typeof items)[number]; score: number }>();
   for (const [sceneOrder, item] of matchedScenes.entries()) {
     const scene = wiki.scenes.get(item.id);
     if (!scene) {
@@ -86,7 +47,6 @@ export function buildEvidenceHandles(
 
     // Prioritize query-pinpointed anchors first, followed by remaining anchors on the matched scene
     const matchedLabels = new Set(item.matchedAnchors?.map((anchor) => anchor.label));
-    const representatives = new Map<SectionScope | string, (typeof items)[number]>();
 
     const eligibleScene = !coveringSceneIds?.size || coveringSceneIds.has(scene.id);
     const byKind = {
@@ -115,20 +75,30 @@ export function buildEvidenceHandles(
       const handle = allocateHandle(anchor);
       const aligned = scopes.get(scene.id)?.filter((scope) => aligns(anchor, scope)) ?? [];
       const visualKinds = visuals.filter((mod) => visualAnchor(anchor, mod));
-      const qualifies = visualKinds.some(
-        (mod) => anchorSatisfiesVisualQuery(anchor, mod, query, byKind[mod]).ok,
-      );
-      const failedVisual =
-        query.hasVisualIntent && visualKinds.length > 0 && (!eligibleScene || !qualifies);
-      const score = visualRelevance(query, anchor);
-      const groups = requested.length && !scopes.size ? [scene.id] : aligned;
-      const priority = failedVisual
-        ? 3
-        : eligibleScene && qualifies && aligned.length
+      const targets = scopes.size
+        ? aligned.map((s) => s.target)
+        : (sourcesByScene.get(scene.id) ?? []);
+      const evaluations = (targets.length ? targets : [undefined]).map((target) => {
+        const vq = (target && targetQueries.get(target)) ?? query;
+        return {
+          key: scopes.size && target ? `${scene.id}\0${target.label}` : (target?.label ?? scene.id),
+          score: visualRelevance(vq, anchor),
+          ok:
+            eligibleScene &&
+            (!scopes.size || !!target) &&
+            visualKinds.some((mod) => anchorSatisfiesVisualQuery(anchor, mod, vq, byKind[mod]).ok),
+        };
+      });
+      const qualifying = evaluations.filter((e) => e.ok);
+      const score = Math.max(...(qualifying.length ? qualifying : evaluations).map((e) => e.score));
+      const priority =
+        qualifying.length && (requested.length || aligned.length)
           ? 1
-          : matchedLabels.has(formatAnchorSummaryLabel(anchor)) || aligned.length
-            ? 2
-            : 3;
+          : visualKinds.length && requested.length && !qualifying.length
+            ? 3
+            : matchedLabels.has(formatAnchorSummaryLabel(anchor)) || aligned.length
+              ? 2
+              : 3;
       const item: EvidenceHandleItem = {
         handle,
         sceneId: scene.id,
@@ -146,14 +116,15 @@ export function buildEvidenceHandles(
       };
       const candidate = { item, score, priority, sceneOrder };
       items.push(candidate);
-      if (eligibleScene && qualifies)
-        for (const group of groups) {
-          const prior = representatives.get(group);
-          if (!prior || score > prior.score) representatives.set(group, candidate);
+      if (requested.length || aligned.length)
+        for (const e of qualifying) {
+          const prior = representatives.get(e.key);
+          if (!prior || e.score > prior.score)
+            representatives.set(e.key, { candidate, score: e.score });
         }
     }
-    for (const best of representatives.values()) best.priority = 0;
   }
+  for (const { candidate } of representatives.values()) candidate.priority = 0;
 
   return items
     .sort((a, b) => a.priority - b.priority || b.score - a.score || a.sceneOrder - b.sceneOrder)

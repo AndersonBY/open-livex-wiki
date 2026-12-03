@@ -268,7 +268,7 @@ function realizedSpecificity(
   return specificity * (0.5 + (0.5 * found) / plan.tokenized.groups.length);
 }
 
-function sceneItem(scene: SceneDoc): SceneDiscoveryItem {
+export function sceneItem(scene: SceneDoc): SceneDiscoveryItem {
   const repoNames = scene.frontmatter.repositories.map((r) => r.repo);
   const sourceNames = scene.frontmatter.sources?.map((s) => s.source);
   const chainNames = scene.chains.map((c) => c.title);
@@ -518,8 +518,29 @@ export function discoverScenesWithRelations(
   const byId = new Map(base.map((item) => [item.id, item]));
   const seeds = base.slice(0, seedTopK);
   const merged = new Map(seeds.map((item) => [item.id, item]));
-  const distances = new Map<string, number>();
-  for (const seed of seeds) {
+  const adjacency = new Map<string, Set<string>>();
+  for (const id of wiki.scenes.keys()) adjacency.set(id, new Set());
+  for (const [id, scene] of wiki.scenes)
+    for (const neighbor of [
+      ...scene.frontmatter.dependsOn,
+      ...(wiki.reverseDependencies.get(id) ?? []),
+    ]) {
+      if (neighbor !== id && adjacency.has(neighbor)) {
+        adjacency.get(id)!.add(neighbor);
+        adjacency.get(neighbor)!.add(id);
+      }
+    }
+  const leaves = new Set<string>();
+  for (const neighbors of adjacency.values()) {
+    if (![...neighbors].some((id) => adjacency.get(id)!.size >= 2)) continue;
+    const endpoints = [...neighbors].filter(
+      (id) => !merged.has(id) && adjacency.get(id)!.size === 1,
+    );
+    if (endpoints.length >= 2) for (const id of endpoints) leaves.add(id);
+  }
+  const distances = new Map<string, { tier: number; depth: number }>();
+  for (const [idx, seed] of seeds.entries()) {
+    const tier = (seeds[0]?.score ?? 0) >= 1.3 * Math.max(1, seed.score ?? 0) ? idx : 0;
     for (const edge of getRelations(wiki, seed.id, { direction, depth: relationDepth }).edges) {
       if (edge.missingTarget) continue;
       const candidates =
@@ -529,12 +550,21 @@ export function discoverScenesWithRelations(
             ? [edge.from]
             : [edge.from, edge.to];
       for (const id of candidates) {
-        if (!merged.has(id)) distances.set(id, Math.min(distances.get(id) ?? Infinity, edge.depth));
+        const prior = distances.get(id);
+        if (
+          !merged.has(id) &&
+          (!prior || tier < prior.tier || (tier === prior.tier && edge.depth < prior.depth))
+        )
+          distances.set(id, { tier, depth: edge.depth });
       }
     }
   }
   for (const [id] of [...distances].sort(
-    ([a, x], [b, y]) => x - y || (a < b ? -1 : a > b ? 1 : 0),
+    ([a, x], [b, y]) =>
+      x.tier - y.tier ||
+      Number(leaves.has(a)) - Number(leaves.has(b)) ||
+      x.depth - y.depth ||
+      (a < b ? -1 : a > b ? 1 : 0),
   )) {
     const scene = wiki.scenes.get(id);
     if (scene && (!options.kind || options.kind === "all" || options.kind === scene.kind))

@@ -10,6 +10,10 @@ Use this skill whenever a coding, debugging, QA, or impact-analysis task needs b
 
 > **One-Command Repo Linking (`olw link`)**: Working inside a separate business code or QA repository? Run `olw link <projectDir> --wiki <wikiDir> [--repos-dir <dir>]` once to install `.agents/skills/wiki-consume/SKILL.md`, `.codex/config.toml`, `.mcp.json`, and an idempotent bounded `AGENTS.md` block with local source checkout paths.
 
+Use `olw refs audit` to inspect legacy `dependsOn` provenance. Preview `olw refs migrate` here. A maintainer can add `--apply` in a maintenance session to record `autoDependsOn`. Migration preserves unattributed edges unless you select `--prune-unattributed`.
+
+Use `olw refs trace --code QA-123` or MCP `trace_references` to follow reference codes across documents, including large groups omitted from the dependency graph. For multi-report visuals, supply each target’s title and qualifiers together. Cite a delivered `<domain>/<scene>`, `<domain>:<page>`, or `[handle]` with a contiguous verbatim quote. Bare source filenames such as `Foo.md` are insufficient. Check the result with `olw verify-citations --citations evidence.json` or MCP `verify_citations`.
+
 ## Prerequisites & Tool Mapping
 
 Use either the MCP server (`@open-livex-wiki/mcp`) or CLI (`olw ... --json`):

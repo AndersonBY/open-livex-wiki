@@ -8,12 +8,14 @@ import {
   type SectionScope,
   type ResolvedCoverageTarget,
 } from "./coverage/targets.js";
+import { resolveTargetVisualQueries, visualSentences } from "./coverage/subqueries.js";
 import { buildEvidenceHandles } from "./coverage/handles.js";
 import {
   identifies,
   prepareVisualQuery,
   missingVisualRequirements,
   visualAnchor,
+  type VisualQuery,
 } from "./coverage/visuals.js";
 import type {
   Anchor,
@@ -194,12 +196,23 @@ export function evaluateRouteCoverage(
   const needsVisual = requiredModalities.includes("figure") || requiredModalities.includes("table");
   const resolvedTargets = extractResolvedTargets(wiki, queryTexts, options.targets, needsVisual);
   const visualQuery = prepareVisualQuery(
-    queryTexts,
+    resolvedTargets.length > 1 && needsVisual ? visualSentences(queryTexts) : queryTexts,
     resolvedTargets.map((target) => target.label),
   );
 
   for (const spec of visualQuery.names)
     if (!requiredModalities.includes(spec.kind)) requiredModalities.push(spec.kind);
+
+  const targetVisualQueries = resolveTargetVisualQueries(
+    options,
+    resolvedTargets,
+    visualQuery,
+    requiredModalities,
+  );
+  const queryForTarget = (target?: ResolvedCoverageTarget, source?: ResolvedCoverageTarget) =>
+    (target && targetVisualQueries.get(target)) ??
+    (source && targetVisualQueries.get(source)) ??
+    visualQuery;
 
   const defaultTopK = Math.max(8, resolvedTargets.length * 2);
   const effectiveTopK = options.topK !== undefined && options.topK > 0 ? options.topK : defaultTopK;
@@ -325,40 +338,50 @@ export function evaluateRouteCoverage(
       const gaps: string[] = [];
       const visualsFor = (scene: SceneDoc) =>
         (scene.frontmatter.anchors ?? []).filter((anchor) => visualAnchor(anchor, mod));
-      const evaluateVisuals = (label: string, visuals: Anchor[], aligned: Anchor[]) => {
-        const missing = missingVisualRequirements(visualQuery, mod, visuals, aligned);
+      const evaluateVisuals = (
+        label: string,
+        visuals: Anchor[],
+        aligned: Anchor[],
+        vq: VisualQuery,
+      ) => {
+        const missing = missingVisualRequirements(vq, mod, visuals, aligned);
         return { ok: !missing.length, gaps: missing.map((reason) => `${label} (${reason})`) };
       };
-      const sceneQualifiesUnscoped = (scene: SceneDoc) => {
+      const sceneQualifiesUnscoped = (scene: SceneDoc, vq: VisualQuery) => {
         if (!sceneSatisfiesModality(scene, mod)) return { ok: false, gaps: [scene.id] };
-        if (!visualQuery.hasVisualIntent) return { ok: true, gaps: [] };
+        if (!vq.hasVisualIntent) return { ok: true, gaps: [] };
         const visuals = visualsFor(scene);
         if (!visuals.length) return { ok: false, gaps: [scene.id] };
-        return evaluateVisuals(scene.id, visuals, visuals);
+        return evaluateVisuals(scene.id, visuals, visuals, vq);
       };
-      const sceneQualifiesForScope = (scene: SceneDoc, target: ResolvedCoverageTarget) => {
+      const sceneQualifiesForScope = (
+        scene: SceneDoc,
+        target: ResolvedCoverageTarget,
+        vq: VisualQuery,
+      ) => {
         const label = `${scene.id}: ${target.label}`;
         const scope = scopes.get(scene.id)?.find((s) => s.target === target);
         if (!scope) return { ok: false, gaps: [label] };
         const visuals = visualsFor(scene);
         const aligned = visuals.filter((anchor) => aligns(anchor, scope));
         if (!aligned.length) return { ok: false, gaps: [label] };
-        return evaluateVisuals(label, visuals, aligned);
+        return evaluateVisuals(label, visuals, aligned, vq);
       };
       const requireWitness = (
         scenes: SceneDoc[],
         target?: ResolvedCoverageTarget,
         source?: ResolvedCoverageTarget,
       ) => {
+        const vq = queryForTarget(target, source);
         let bestRank = -1;
         let bestGaps = source ? [source.label] : [];
         for (const scene of scenes) {
           const result = target
-            ? sceneQualifiesForScope(scene, target)
-            : sceneQualifiesUnscoped(scene);
+            ? sceneQualifiesForScope(scene, target, vq)
+            : sceneQualifiesUnscoped(scene, vq);
           if (result.ok) return;
           const visuals = visualsFor(scene);
-          const hasTitle = visualQuery.names.some(
+          const hasTitle = vq.names.some(
             (name) => name.kind === mod && visuals.some((anchor) => identifies(anchor, name)),
           );
           const hasScope = target && scopes.get(scene.id)?.some((s) => s.target === target);
@@ -460,6 +483,14 @@ export function evaluateRouteCoverage(
     );
   }
 
+  const sourcesByScene = new Map<string, ResolvedCoverageTarget[]>();
+  for (const source of sourceTargets)
+    for (const scene of covering.get(source)!) {
+      const list = sourcesByScene.get(scene.id) ?? [];
+      list.push(source);
+      sourcesByScene.set(scene.id, list);
+    }
+
   const evidenceHandles = buildEvidenceHandles(
     wiki,
     matchedScenes,
@@ -469,6 +500,8 @@ export function evaluateRouteCoverage(
     sourceTargets.length
       ? new Set(sourceTargets.flatMap((t) => covering.get(t)!.map((s) => s.id)))
       : coveringSceneIds,
+    targetVisualQueries,
+    sourcesByScene,
   );
 
   return {

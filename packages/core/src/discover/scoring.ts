@@ -280,7 +280,13 @@ export function evaluatePreparedQuery(
       isTechnicalIdentifier,
     );
   }
-  const rawPhraseHit = phraseCandidate ? scoreTerm(tokenized.normalizedPhrase) : EMPTY_HIT;
+  const rawPhraseHit = phraseCandidate
+    ? scoreTerm(
+        tokenized.normalizedPhrase,
+        false,
+        tokenized.groups.some((g) => g.isTechnicalIdentifier && g.primary.includes(":")),
+      )
+    : EMPTY_HIT;
   const weightedPhraseScore =
     rawPhraseHit.bestScore > 0
       ? Math.max(1, Math.round(rawPhraseHit.bestScore * phraseIdfMultiplier))
@@ -419,7 +425,7 @@ export function evaluatePreparedQuery(
     const subTokHits: Array<{ term: string; hit: TermHit }> = [];
     if (primaryHit.bestScore === 0 && group.subTokens && group.subTokens.length >= 2) {
       for (const st of group.subTokens) {
-        const h = scoreTerm(st);
+        const h = scoreTerm(st, false, !!group.isCompoundTimestamp);
         if (h.bestScore > 0) {
           // Do not treat a parent domainId prefix match as an 86-pt sceneId prefix during subToken decomposition
           const onlyDomainPrefixId =

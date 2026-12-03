@@ -69,6 +69,16 @@ export function parseVisualFacets(text: string, forAnchor = false) {
     /\b(?:budget\s+forecasts?|forecasts?|budgeted|projected|projections?|estimates?|estimated|provisional)\b|预算预测|预测值?|估算|预计/gi,
     "forecast",
   );
+  take("statuses", /\binitial\b|初版|初始/gi, "initial");
+  take("statuses", /\brevised\b|修订/gi, "revised");
+  take(
+    "directions",
+    /[东西南北]区/g,
+    (m) =>
+      ({ 东区: "east", 西区: "west", 北区: "north", 南区: "south" })[
+        m[0] as "东区" | "西区" | "北区" | "南区"
+      ],
+  );
   take("inclusions", basis, (m) => {
     if (m[3]) return /未税|税前/.test(m[3]) ? "exclude:tax" : "include:tax";
     let object = (m[2] ?? m[5])!.toLowerCase();

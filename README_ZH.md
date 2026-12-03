@@ -82,7 +82,7 @@ flowchart TB
   subgraph Engine["确定性工具链（@open-livex-wiki/*）"]
     CORE["@open-livex-wiki/core（Schema 校验、发现、关系、影响分析与治理门禁）"]
     CLI["olw CLI（创作脚手架、项目关联、图谱服务与结构化输出）"]
-    MCP["@open-livex-wiki/mcp（8 个只读 Stdio 工具）"]
+    MCP["@open-livex-wiki/mcp（11 个只读 Stdio 工具）"]
     UI["@open-livex-wiki/graph-ui（有机布局与依赖层次双视图前端）"]
     EVAL["@open-livex-wiki/eval（四维路由 F1 评测与消费日志分析）"]
   end
@@ -129,6 +129,12 @@ flowchart LR
 
 ---
 
+## 引用追踪与引文核验
+
+用 `olw refs audit` 检查旧版 `dependsOn` 的来源。先运行 `olw refs migrate` 预览，再加 `--apply` 写入 `autoDependsOn`。默认保留无法归因的旧边，显式指定 `--prune-unattributed` 才会移除。
+
+用 `olw refs trace --code QA-123` 或 MCP `trace_references` 沿引用编号跨文档追踪，也能查到依赖图跳过的大组。跨报告查图时，将各报告的图名和限定条件写在同一子句中。引用须给出已交付的 `<domain>/<scene>`、`<domain>:<page>` 或 `[handle]`，并附上连续逐字引文。单独的源文件名（如 `Foo.md`）不足以定位证据。用 `olw verify-citations --citations evidence.json` 或 MCP `verify_citations` 核验。
+
 ## 仓库结构
 
 `open-livex-wiki` 将**开源框架工具链**（本 Monorepo）与**轻量级用户知识库仓库**（通过 `olw init` 初始化）彻底解耦：
@@ -153,7 +159,7 @@ open-livex-wiki/
 | --- | --- |
 | [`@open-livex-wiki/core`](./packages/core) | OKF 数据契约的唯一权威实现（`domain-index/v1`、`scene-index/v1`、`infrastructure-index/v1`、`livex-graph/v1`），提供渐进发现打分、防环依赖遍历、裸仓与工作树代码锚点核验、`analyzeDiffImpact` 与 `evaluateGovernanceGate`。 |
 | [`open-livex-wiki`](./packages/cli) | 提供 `olw` 命令行工具，内置空库与实体创作脚手架（`init --bare`、`domain new`、`scene new`、`schema`）、业务代码仓一键关联（`olw link`）、可读终端报告与确定性 `--json` 输出。 |
-| [`@open-livex-wiki/mcp`](./packages/mcp) | Model Context Protocol 服务端，暴露 8 个只读工具（含单信封批量读取 `read_scenes` 与零命中自恢复提示），内嵌渐进式消费指令。 |
+| [`@open-livex-wiki/mcp`](./packages/mcp) | Model Context Protocol 服务端，暴露 11 个只读工具（含单信封批量读取 `read_scenes` 与零命中自恢复提示），内嵌渐进式消费指令。 |
 | [`@open-livex-wiki/graph-ui`](./packages/graph-ui) | 浅色系交互式知识图谱单页应用，支持**有机布局**与**依赖层次**两种视图切换、`⌘K`/`Ctrl+K` 瞬时搜索、健康度与陈旧状态筛选，以及 Markdown 详情抽屉。 |
 | [`@open-livex-wiki/eval`](./packages/eval) | 离线与 CI 评测套件，计算 `domain`、`scene`、`repo`、`chain` 四维精确率/召回率/F1、按 `fully_covered` 与 `partially_uncovered` 拆分的**归一化 F1**，以及消费遥测统计指标。 |
 
@@ -287,7 +293,7 @@ olw eval logs --file examples/demo-wiki/eval/consumption-logs.json
 
 > **业务研发仓 / 测试仓最快接入方式**：直接运行 `olw link /path/to/your-app-repo --wiki /absolute/path/to/your-wiki [--repos-dir /path/to/repos]`，即可一键配置 `.codex/config.toml`、`.mcp.json`、`.agents/skills/wiki-consume/SKILL.md`，并在目标项目 `AGENTS.md` 中幂等更新 `<!-- open-livex-wiki:start -->` 受控区块（完整保留原有项目规范）。
 
-`olw mcp --wiki <path>`（或直接运行 `packages/mcp/dist/stdio.js`）暴露了 **8 个高信噪比、低 Token 消耗的只读工具**，所有工具均标注 `readOnlyHint: true`，并内嵌五步渐进式消费指令：
+`olw mcp --wiki <path>`（或直接运行 `packages/mcp/dist/stdio.js`）暴露了 **11 个高信噪比、低 Token 消耗的只读工具**，所有工具均标注 `readOnlyHint: true`，并内嵌五步渐进式消费指令：
 
 1. `discover_domains` — 返回紧凑的单行领域目录，包含别名、场景数、相关性得分、命中摘要，并在查询零命中时自动内联全量领域目录以实现零轮次恢复。
 2. `discover_scenes` — 按 `domainId`、精炼的 1–3 词 `query` 或 `kind` 筛选业务场景与共享基础设施，内置领域内零命中兜底列表与目录概览问题的提前停止提示。
@@ -297,6 +303,9 @@ olw eval logs --file examples/demo-wiki/eval/consumption-logs.json
 6. `get_relations` — 支持 `direction`、有界深度 `depth`（`1..5`）与 `visited` 防环跟踪的依赖关系查询。
 7. `validate_wiki` — 执行结构、Schema、必填章节、依赖图谱以及可选实时代码锚点校验（支持 `OLW_REPOS_DIR` 环境变量）。
 8. `analyze_diff_impact` — 结合本地源码仓检出目录，识别陈旧场景、失效锚点、远端跟踪分支漂移与受影响的 1 跳反向依赖（支持 `OLW_REPOS_DIR` 环境变量）。
+9. `evaluate_route_coverage` — 按目标核查证据与模态覆盖。
+10. `trace_references` — 在指定跳数和场景数内沿引用编号跨文档追踪。
+11. `verify_citations` — 核验引用是否指向已交付的场景、页码或锚点，以及逐字引文是否连续。
 
 ### Claude Code（`.mcp.json` 或 CLI）
 

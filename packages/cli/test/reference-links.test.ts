@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { loadWiki, parseFrontmatterMarkdown } from "@open-livex-wiki/core";
+import { loadWiki, parseFrontmatterMarkdown, stringifySafeYaml } from "@open-livex-wiki/core";
 import { expect, it } from "vitest";
 import { runCli } from "../src/index.js";
 
@@ -162,12 +163,12 @@ it.each(["batch", "split"])(
       await ingest(mode === "batch" ? docs : [docs[1]!], true);
       const revised = await dependencyState(root);
       expect(revised).toEqual({
-        "reports/a": { dependsOn: ["reports/c"], autoDependsOn: undefined },
+        "reports/a": { dependsOn: ["reports/c"], autoDependsOn: [] },
         "reports/b": { dependsOn: ["reports/c"], autoDependsOn: ["reports/c"] },
         "reports/c": { dependsOn: [], autoDependsOn: undefined },
       });
       const peer = await fs.readFile(peerPath, "utf8");
-      expect(peer).not.toContain("autoDependsOn:");
+      expect(peer).toContain("autoDependsOn: []");
       if (mode === "split")
         expect(parseFrontmatterMarkdown(peer).content).toBe(
           parseFrontmatterMarkdown(edited).content,
@@ -228,6 +229,149 @@ it("removes generated edges when an appended document makes the reference a hub"
     for (const links of Object.values(await dependencyState(root))) {
       expect(links).toEqual({ dependsOn: [], autoDependsOn: undefined });
     }
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+it.each(["legacyDirect", "legacyRefresh", "migrate", "prune"])(
+  "upgrades an unattributed wiki via %s",
+  async (mode) => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "olw-provenance-"));
+    try {
+      const docs = ["alpha", "beta", "manual", "peer"].map((sceneId) => ({
+        sceneId,
+        title: sceneId,
+        file: `${sceneId}.txt`,
+      }));
+      await fs.writeFile(path.join(root, "wiki.config.yaml"), "name: test\ndomainsDir: domains\n");
+      for (const [i, d] of docs.entries())
+        await fs.writeFile(path.join(root, d.file), i < 2 ? "Record QA-123." : "Separate record.");
+      const manifest = path.join(root, "manifest.json");
+      async function ingest(list: typeof docs) {
+        await fs.writeFile(manifest, JSON.stringify({ documents: list }));
+        expect(
+          (await invoke(root, "ingest-docs", manifest, "--domain", "reports", "--force")).code,
+        ).toBe(0);
+      }
+      await ingest(docs);
+      const wiki = await loadWiki(root);
+      for (const s of wiki.scenes.values()) {
+        const { data, content } = parseFrontmatterMarkdown(s.raw);
+        delete data.autoDependsOn;
+        if (s.sceneId === "manual") data.dependsOn = ["reports/alpha"];
+        await fs.writeFile(
+          s.filePath,
+          ["---", stringifySafeYaml(data).trimEnd(), "---", content].join("\n"),
+        );
+      }
+      const unchanged = wiki.scenes.get("reports/peer")!.filePath;
+      await fs.utimes(unchanged, 1, 1);
+      const digest = async () =>
+        createHash("sha256")
+          .update(await fs.readFile(unchanged))
+          .digest("hex");
+      const initial = await digest();
+      expect((await invoke(root, "refs", "audit")).data.summary).toMatchObject({
+        unattributedDerivedCount: 1,
+        legacyUnattributedCount: 1,
+      });
+      if (mode === "prune" || mode === "migrate") {
+        const flags = mode === "prune" ? ["--prune-unattributed"] : [];
+        const preview = await invoke(root, "refs", "migrate", ...flags);
+        expect(preview.data.applied).toBe(false);
+        expect(preview.data.updates).toHaveLength(2);
+        expect((await invoke(root, "refs", "audit")).data.summary.legacyUnattributedCount).toBe(1);
+        expect((await invoke(root, "refs", "migrate", "--apply", ...flags)).data).toEqual({
+          ...preview.data,
+          applied: true,
+        });
+        expect((await invoke(root, "refs", "migrate", "--apply", ...flags)).data.updates).toEqual(
+          [],
+        );
+        expect((await invoke(root, "refs", "audit")).data.summary).toMatchObject({
+          legacyUnattributedCount: 0,
+          unattributedDerivedCount: 0,
+          attributedManualCount: mode === "prune" ? 0 : 1,
+        });
+        expect((await dependencyState(root))["reports/manual"]!.dependsOn).toEqual(
+          mode === "prune" ? [] : ["reports/alpha"],
+        );
+      } else {
+        if (mode === "legacyRefresh") {
+          await ingest([docs[1]!]);
+          expect((await dependencyState(root))["reports/alpha"]!.autoDependsOn).toEqual([
+            "reports/beta",
+          ]);
+        }
+        await fs.writeFile(path.join(root, "beta.txt"), "New accession QB-456.");
+        await ingest([docs[1]!]);
+        const state = await dependencyState(root);
+        expect(state["reports/alpha"]!.dependsOn).toEqual([]);
+        expect(state["reports/manual"]!.dependsOn).toEqual(["reports/alpha"]);
+        await ingest([docs[1]!]);
+        expect(await dependencyState(root)).toEqual(state);
+      }
+      expect(await digest()).toBe(initial);
+      expect((await fs.stat(unchanged)).mtimeMs).toBe(1000);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+it("traces an unlinked chain and verifies citations through the CLI", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "olw-trace-"));
+  try {
+    await fs.writeFile(path.join(root, "wiki.config.yaml"), "name: test\ndomainsDir: domains\n");
+    const documents = ["QA-123", "QA-123 QB-456", "QB-456"].map((summary, i) => ({
+      file: `part-${i}.txt`,
+      title: `Part ${i}`,
+      sceneId: `p-00${i + 1}`,
+      summary,
+    }));
+    for (const d of documents) await fs.writeFile(path.join(root, d.file), d.summary);
+    const manifest = path.join(root, "manifest.json");
+    await fs.writeFile(manifest, JSON.stringify({ documents }));
+    expect(
+      (await invoke(root, "ingest-docs", manifest, "--domain", "reports", "--no-link-refs")).code,
+    ).toBe(0);
+    const ids = documents.map((d) => `reports/${d.sceneId}`);
+    expect(
+      (await invoke(root, "refs", "trace", "--seed", ids[0]!)).data.scenes.map(
+        (s: { id: string }) => s.id,
+      ),
+    ).toEqual(ids);
+    const evidence = [
+      { ref: "reports:1", quote: "QA-123" },
+      { ref: ids[1], quote: "QB-456" },
+    ];
+    const file = path.join(root, "quotes.json");
+    await fs.writeFile(file, JSON.stringify({ evidence }));
+    expect(
+      await invoke(root, "verify-citations", "-c", file, "--allowed", ids[0]!, "reports:2"),
+    ).toMatchObject({ code: 0, data: { valid: true, verifiedCount: 2 } });
+    expect(
+      await invoke(
+        root,
+        "verify-citations",
+        "-c",
+        JSON.stringify([
+          { ref: "part-0.txt", quote: "QA-123" },
+          { ref: ids[1], quote: "missing words" },
+        ]),
+        "--allowed",
+        "reports:1",
+      ),
+    ).toMatchObject({
+      code: 1,
+      data: {
+        results: [
+          { issues: ["filename_only_citation"] },
+          { issues: ["undelivered_scene", "unverified_quote"] },
+        ],
+      },
+    });
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

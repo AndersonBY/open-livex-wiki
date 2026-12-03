@@ -472,3 +472,45 @@ export interface BuildGraphDataOptions {
   staleReasons?: Record<string, string>;
   verifiedAgainstRepos?: boolean;
 }
+
+export interface EvidenceCitationInput {
+  ref?: string;
+  sceneId?: string;
+  handle?: string;
+  quote?: string;
+}
+export type CitationIssueCode =
+  | "filename_only_citation"
+  | "unknown_reference"
+  | "undelivered_scene"
+  | "missing_quote"
+  | "unverified_quote";
+export interface CitationVerificationItem {
+  index: number;
+  input: EvidenceCitationInput;
+  valid: boolean;
+  resolvedSceneId?: string;
+  normalizedPageRef?: string;
+  matchedHandle?: string;
+  issues: CitationIssueCode[];
+  message?: string;
+  candidateSceneIds?: string[];
+}
+export interface VerifyEvidenceCitationsOptions {
+  /** Handles delivered by this coverage request take precedence over the wiki-wide index. */
+  evidenceHandles?: ReadonlyArray<EvidenceHandleItem>;
+  allowedSceneIds?: Iterable<string>;
+  requiredSceneGroups?: ReadonlyArray<ReadonlyArray<string>>;
+  normalizeWhitespace?: boolean;
+  requireQuote?: boolean;
+}
+export interface VerifyEvidenceCitationsResult {
+  valid: boolean;
+  totalCitations: number;
+  verifiedCount: number;
+  invalidCount: number;
+  coveredSceneIds: string[];
+  coveredPageRefs: string[];
+  missingRequiredGroups: string[][];
+  results: CitationVerificationItem[];
+}
