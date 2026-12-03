@@ -1,3 +1,4 @@
+import { escapeRegExp } from "./utils/regexp.js";
 import { discoverScenes, inspectSceneCoverageData } from "./discover.js";
 import {
   aligns,
@@ -491,6 +492,25 @@ export function evaluateRouteCoverage(
       sourcesByScene.set(scene.id, list);
     }
 
+  const request = options.queries?.length ? options.queries.join("\n") : options.query;
+  const lower = request.toLowerCase();
+  const targetOrderMap = new Map(
+    resolvedTargets.map((target, idx) => {
+      let positions: number[];
+      if (target.sourceYear) {
+        const [prefix, year] = target.label.split(/\s+/);
+        const edition = new RegExp(
+          `(?<![a-z0-9])${escapeRegExp(prefix!)}[ \\t_-]*(?:年[ \\t]*)?(?:fy)?${year}(?![0-9])`,
+          "i",
+        );
+        const literal = new RegExp(`(?<![a-z0-9])${escapeRegExp(target.label)}(?![a-z0-9])`, "i");
+        positions = [request.search(edition), request.search(literal)];
+      } else if (target.literalDesignator) positions = [request.search(target.literalDesignator)];
+      else positions = target.normalizedTerms.map((term) => lower.indexOf(term));
+      const found = positions.filter((p) => p >= 0);
+      return [target.label, found.length ? Math.min(...found) : 1_000_000 + idx];
+    }),
+  );
   const evidenceHandles = buildEvidenceHandles(
     wiki,
     matchedScenes,
@@ -502,6 +522,7 @@ export function evaluateRouteCoverage(
       : coveringSceneIds,
     targetVisualQueries,
     sourcesByScene,
+    targetOrderMap,
   );
 
   return {

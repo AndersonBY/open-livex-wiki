@@ -1,3 +1,4 @@
+import { containsDate, explicitInstants } from "./timestamps.js";
 import type { Anchor, MatchedAnchorSummary, SceneDoc } from "../types.js";
 import { toPosixPath } from "../utils/paths.js";
 import { normalizeDesignatorToken, scanDesignators } from "./designators.js";
@@ -223,6 +224,12 @@ export class SceneSearchRow {
     const support = other.length ? `${summary}\n${other.join("\n").toLowerCase()}` : summary;
     this.structured = `${this.identity}\n${support}`;
     this.body = scene.content.toLowerCase();
+    if (containsDate(this.structured) || this.rawSources.some(containsDate)) {
+      const keys = new Set<string>();
+      for (const source of [this.structured, ...this.rawSources])
+        for (const { key } of explicitInstants(source)) keys.add(key);
+      if (keys.size) this.body = [this.body, ...keys].join("\n");
+    }
   }
 
   get text(): string {

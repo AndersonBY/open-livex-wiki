@@ -320,6 +320,153 @@ it.each(["legacyDirect", "legacyRefresh", "migrate", "prune"])(
   },
 );
 
+it.each([
+  "reverse-direct",
+  "reverse-migrate",
+  "canonical-migrate",
+  "canonical-keep",
+  "canonical-ingest",
+])(
+  "preserves a hand-written coincident dependency through %s and a source change",
+  async (mode) => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "olw-directed-"));
+    try {
+      await fs.writeFile(path.join(root, "wiki.config.yaml"), "name: test\ndomainsDir: domains\n");
+      const docs = ["alpha", "beta"].map((id) => ({
+        sceneId: id,
+        file: `${id}.txt`,
+        title: id,
+        summary: "Shared QA-123.",
+      }));
+      const manifest = path.join(root, "manifest.json");
+      const ingest = async (...flags: string[]) => {
+        for (const d of docs) await fs.writeFile(path.join(root, d.file), d.summary);
+        await fs.writeFile(manifest, JSON.stringify({ documents: docs }));
+        expect(
+          await invoke(root, "ingest-docs", manifest, "--domain", "reports", "--force", ...flags),
+        ).toMatchObject({ code: 0 });
+      };
+      await ingest("--no-link-refs");
+      const reverse = mode.startsWith("reverse");
+      const from = reverse ? "reports/beta" : "reports/alpha",
+        to = reverse ? "reports/alpha" : "reports/beta";
+      const doc = (await loadWiki(root)).scenes.get(from)!;
+      const { data, content } = parseFrontmatterMarkdown(doc.raw);
+      data.dependsOn = [to];
+      expect(data.autoDependsOn).toBeUndefined();
+      await fs.writeFile(
+        doc.filePath,
+        ["---", stringifySafeYaml(data).trimEnd(), "---", content].join("\n"),
+      );
+      if (mode.includes("migrate") || mode.endsWith("keep")) {
+        const flags = reverse
+          ? []
+          : mode.endsWith("keep")
+            ? ["--keep-edge", `${from} -> ${to}`]
+            : ["--preserve-unmarked-derived"];
+        const preview = await invoke(root, "refs", "migrate", ...flags);
+        expect(preview.data.unattributedDerivedEdges).toHaveLength(reverse ? 0 : 1);
+        expect((await invoke(root, "refs", "migrate", "--apply", ...flags)).data).toEqual({
+          ...preview.data,
+          applied: true,
+        });
+        expect((await invoke(root, "refs", "migrate", "--apply", ...flags)).data).toMatchObject({
+          updates: [],
+          unattributedDerivedEdges: [],
+        });
+      } else if (mode === "canonical-ingest") {
+        await ingest("--preserve-unmarked-derived");
+        expect((await dependencyState(root))[from]?.autoDependsOn).toEqual([]);
+      }
+      docs[1]!.summary = "Changed QB-789.";
+      await ingest();
+      const state = await dependencyState(root);
+      expect(state[from]?.dependsOn).toEqual([to]);
+      expect(state[to]?.dependsOn).toEqual([]);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+it("checks page attribution in a file-level scene through ingest and verify-citations", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "olw-page-grounding-"));
+  try {
+    await fs.writeFile(path.join(root, "wiki.config.yaml"), "name: test\ndomainsDir: domains\n");
+    const manifest = path.join(root, "manifest.json");
+    const file = "ledger.txt";
+    await fs.writeFile(path.join(root, file), "Notes.");
+    await fs.writeFile(
+      manifest,
+      JSON.stringify({
+        documents: [
+          {
+            file,
+            title: "Ledger",
+            sceneId: "ledger",
+            summary: "Unpaginated observation.",
+            pageCount: 9,
+            sections: [
+              {
+                title: "Measurements",
+                summary: "Reading confirmed.",
+                pageRange: [2, 2],
+                figures: [
+                  {
+                    assetId: "sample-2",
+                    handle: "PLOT-2",
+                    caption: "Opening totals.",
+                    pageRange: [2, 2],
+                  },
+                  {
+                    assetId: "sample-9",
+                    handle: "PLOT-9",
+                    caption: "Closing totals.",
+                    pageRange: [9, 9],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect((await invoke(root, "ingest-docs", manifest, "--domain", "reports")).code).toBe(0);
+    const evidence = [
+      { ref: "reports:2", quote: "Reading confirmed." },
+      { ref: "reports:2", quote: "Closing totals." },
+      { ref: "reports:2", quote: "Unpaginated observation." },
+      { handle: "PLOT-2", ref: "reports:9", quote: "Opening totals." },
+    ];
+    expect(
+      await invoke(
+        root,
+        "verify-citations",
+        "-c",
+        JSON.stringify(evidence),
+        "--required-group",
+        "reports:2",
+        "--required-group",
+        "reports:9",
+      ),
+    ).toMatchObject({
+      code: 1,
+      data: {
+        verifiedCount: 1,
+        missingRequiredGroups: [["reports:9"]],
+        results: [
+          { pageVerified: true, issues: [] },
+          { issues: ["unverified_quote"] },
+          { sceneVerified: true, pageVerified: false, issues: ["page_unverified"] },
+          { issues: ["conflicting_reference"] },
+        ],
+      },
+    });
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 it("traces an unlinked chain and verifies citations through the CLI", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "olw-trace-"));
   try {
@@ -347,6 +494,36 @@ it("traces an unlinked chain and verifies citations through the CLI", async () =
       { ref: ids[1], quote: "QB-456" },
     ];
     const file = path.join(root, "quotes.json");
+    await fs.writeFile(
+      file,
+      JSON.stringify({
+        evidence,
+        allowedSceneIds: ["reports:1"],
+        requiredSceneGroups: [["reports:1", "reports:2"], ["reports:3"]],
+      }),
+    );
+    expect(await invoke(root, "verify-citations", "-c", file)).toMatchObject({
+      code: 1,
+      data: {
+        results: [{ issues: [] }, { issues: ["undelivered_scene"] }],
+        missingRequiredGroups: [["reports:3"]],
+      },
+    });
+    expect(
+      await invoke(
+        root,
+        "verify-citations",
+        "-c",
+        file,
+        "--allowed",
+        "reports:1",
+        "reports:2",
+        "--required-group",
+        "reports:3,reports:2",
+        "--required-group",
+        "reports:1",
+      ),
+    ).toMatchObject({ code: 0 });
     await fs.writeFile(file, JSON.stringify({ evidence }));
     expect(
       await invoke(root, "verify-citations", "-c", file, "--allowed", ids[0]!, "reports:2"),

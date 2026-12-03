@@ -24,9 +24,15 @@ export function buildEvidenceHandles(
   coveringSceneIds: ReadonlySet<string>,
   targetQueries: ReadonlyMap<ResolvedCoverageTarget, VisualQuery>,
   sourcesByScene: ReadonlyMap<string, ResolvedCoverageTarget[]>,
+  targetOrderMap: ReadonlyMap<string, number>,
 ): EvidenceHandleItem[] {
-  const items: { item: EvidenceHandleItem; score: number; priority: number; sceneOrder: number }[] =
-    [];
+  const items: {
+    item: EvidenceHandleItem;
+    score: number;
+    priority: number;
+    witnessOrder: number;
+    sceneOrder: number;
+  }[] = [];
   const kinds = ["figure", "table"] as const;
   const requested = kinds.filter((mod) => required.includes(mod));
   const visuals = requested.length ? requested : kinds;
@@ -34,12 +40,19 @@ export function buildEvidenceHandles(
     matchedScenes.flatMap(({ id }) => wiki.scenes.get(id)?.frontmatter.anchors ?? []),
   );
   const seenSceneAnchorKeys = new Set<string>();
-  const representatives = new Map<string, { candidate: (typeof items)[number]; score: number }>();
+  const representatives = new Map<
+    string,
+    { candidate: (typeof items)[number]; score: number; order: number }
+  >();
   for (const [sceneOrder, item] of matchedScenes.entries()) {
     const scene = wiki.scenes.get(item.id);
     if (!scene) {
       continue;
     }
+    const sourceOrders = (sourcesByScene.get(scene.id) ?? []).map(
+      (t) => targetOrderMap.get(t.label) ?? sceneOrder,
+    );
+    const sourceOrder = sourceOrders.length ? Math.min(...sourceOrders) : sceneOrder;
     const allAnchors = scene.frontmatter.anchors ?? [];
     if (allAnchors.length === 0) {
       continue;
@@ -82,6 +95,9 @@ export function buildEvidenceHandles(
         const vq = (target && targetQueries.get(target)) ?? query;
         return {
           key: scopes.size && target ? `${scene.id}\0${target.label}` : (target?.label ?? scene.id),
+          order:
+            (scopes.size ? sourceOrder * 10_000 : 0) +
+            (targetOrderMap.get(target?.label ?? "") ?? sceneOrder),
           score: visualRelevance(vq, anchor),
           ok:
             eligibleScene &&
@@ -106,6 +122,7 @@ export function buildEvidenceHandles(
         ...(anchor.repo ? { repo: anchor.repo } : {}),
         ...(anchor.source ? { source: anchor.source } : {}),
         file: anchor.file,
+        ...(anchor.symbol ? { symbol: anchor.symbol } : {}),
         ...(anchor.pageRange
           ? { pageRange: [anchor.pageRange[0], anchor.pageRange[1]] as [number, number] }
           : {}),
@@ -114,19 +131,28 @@ export function buildEvidenceHandles(
         ...(anchor.assetId ? { assetId: anchor.assetId } : {}),
         ...(anchor.scopeNote ? { scopeNote: anchor.scopeNote } : {}),
       };
-      const candidate = { item, score, priority, sceneOrder };
+      const candidate = { item, score, priority, sceneOrder, witnessOrder: Infinity };
       items.push(candidate);
       if (requested.length || aligned.length)
         for (const e of qualifying) {
           const prior = representatives.get(e.key);
           if (!prior || e.score > prior.score)
-            representatives.set(e.key, { candidate, score: e.score });
+            representatives.set(e.key, { candidate, score: e.score, order: e.order });
         }
     }
   }
-  for (const { candidate } of representatives.values()) candidate.priority = 0;
+  for (const { candidate, order } of representatives.values()) {
+    candidate.priority = 0;
+    candidate.witnessOrder = Math.min(candidate.witnessOrder, order);
+  }
 
   return items
-    .sort((a, b) => a.priority - b.priority || b.score - a.score || a.sceneOrder - b.sceneOrder)
+    .sort(
+      (a, b) =>
+        a.priority - b.priority ||
+        (a.priority === 0 ? a.witnessOrder - b.witnessOrder : 0) ||
+        b.score - a.score ||
+        a.sceneOrder - b.sceneOrder,
+    )
     .map((entry) => entry.item);
 }

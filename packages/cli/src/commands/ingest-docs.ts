@@ -67,6 +67,7 @@ export interface IngestDocsCommandOptions {
   confidence?: string;
   force?: boolean;
   linkRefs?: boolean;
+  preserveUnmarkedDerived?: boolean;
   refScope?: string;
   json?: boolean;
 }
@@ -558,7 +559,9 @@ export async function ingestDocs(
   }
 
   const links =
-    options.linkRefs === false ? undefined : await syncReferences(existingWiki, pending, refScope);
+    options.linkRefs === false
+      ? undefined
+      : await syncReferences(existingWiki, pending, refScope, options.preserveUnmarkedDerived);
   for (const [id, { targetPath, frontmatter, body }] of pending) {
     const content = ["---", stringifySafeYaml(frontmatter).trimEnd(), "---", "", body].join("\n");
     if (content !== existingWiki.scenes.get(id)?.raw)

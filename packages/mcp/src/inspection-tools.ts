@@ -55,6 +55,7 @@ export function registerInspectionTools(
         ),
         allowedSceneIds: strings.optional(),
         requiredSceneGroups: z.array(strings).optional(),
+        requireQuote: z.boolean().optional(),
         normalizeWhitespace: z.boolean().optional(),
       },
       annotations: READ_ONLY_ANNOTATIONS,

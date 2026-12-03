@@ -1,3 +1,4 @@
+import { isPureCjk, tokenizeDiscoveryQuery } from "./discover/tokenizer.js";
 import { discoverScenes, sceneItem } from "./discover.js";
 import {
   normalizeReferenceCode,
@@ -98,6 +99,33 @@ export function lookupScenesByReference(
     .map((m) => ({ ...m }));
 }
 
+const traversalWords = new Set(
+  "the and for with from into through under trace return cite page pages step steps exact quote quotes each both every show find give".split(
+    " ",
+  ),
+);
+function substantiveTokens(options: TraceReferencesOptions) {
+  const text = [options.query, ...(options.queries ?? [])].join("\n").toLowerCase();
+  return [
+    ...new Set([
+      ...(text.match(/[a-z]{3,}/g) ?? []).filter((t) => !traversalWords.has(t)),
+      ...tokenizeDiscoveryQuery(text)
+        .groups.map((g) => g.primary)
+        .filter((t) => t.length >= 2 && isPureCjk(t)),
+    ]),
+  ];
+}
+interface TraceCandidate {
+  match: ReferenceSceneMatch;
+  novel: ScopedCode[];
+  count: number;
+  domain: string;
+  tokens: string[];
+  discriminative: number;
+}
+const byQuery = (a: TraceCandidate, b: TraceCandidate) =>
+  b.tokens.length - a.tokens.length || compareMatches(a.match, b.match);
+
 export function traceReferences(
   wiki: LoadedWiki,
   options: TraceReferencesOptions = {},
@@ -134,6 +162,8 @@ export function traceReferences(
   const steps: TraceReferenceStep[] = [];
   const key = (r: ScopedCode) => `${r.code}\0${r.namespace ?? ""}`;
   const unseen = (r: ScopedCode) => !searched.has(key(r)) && !searched.has(key({ code: r.code }));
+  const tokens = substantiveTokens(options);
+  const deferred: { candidate: TraceCandidate; stepIndex: number; step: number }[] = [];
   let truncated = false;
   for (let step = 1; step <= maxSteps && frontier.length && accepted.size < limit; step++) {
     const next: ScopedCode[] = [];
@@ -154,12 +184,57 @@ export function traceReferences(
           const novel = (index.byScene.get(match.id) ?? []).filter(
             (r) => r.code !== ref.code && unseen(r),
           );
-          return { match, novel, count: new Set(novel.map((r) => r.code)).size };
+          const scene = wiki.scenes.get(match.id)!;
+          const text = tokens.length
+            ? [scene.frontmatter.title, scene.frontmatter.summary, scene.content]
+                .join("\n")
+                .toLowerCase()
+            : "";
+          return {
+            match,
+            novel,
+            count: new Set(novel.map((r) => r.code)).size,
+            domain: scene.domainId,
+            tokens: tokens.filter((t) => text.includes(t)),
+            discriminative: 0,
+          };
         });
       const bridges = candidates
         .filter((c) => c.count)
-        .sort((a, b) => b.count - a.count || compareMatches(a.match, b.match));
-      const retained = bridges.length ? bridges : candidates;
+        .sort(
+          (a, b) =>
+            b.tokens.length - a.tokens.length ||
+            b.count - a.count ||
+            compareMatches(a.match, b.match),
+        );
+      const terminals = candidates.filter((c) => !c.count);
+      const domainCounts = new Map<string, number>(),
+        tokenCounts = new Map<string, number>();
+      for (const t of terminals) {
+        domainCounts.set(t.domain, (domainCounts.get(t.domain) ?? 0) + 1);
+        for (const token of t.tokens) tokenCounts.set(token, (tokenCounts.get(token) ?? 0) + 1);
+      }
+      for (const t of terminals)
+        t.discriminative = t.tokens.filter((token) => tokenCounts.get(token)! <= 2).length;
+      const nonBlast = (t: TraceCandidate) =>
+        terminals.length <= 2 || (domainCounts.get(t.domain)! <= 2 && t.discriminative > 0);
+      let retained: TraceCandidate[];
+      if (bridges.length) {
+        const promoted = [];
+        for (const t of terminals.filter(nonBlast)) {
+          if (t.discriminative >= 2 && t.discriminative > bridges[0]!.tokens.length)
+            promoted.push(t);
+          else deferred.push({ candidate: t, stepIndex: steps.length, step });
+        }
+        promoted.sort((a, b) => b.discriminative - a.discriminative || byQuery(a, b));
+        retained =
+          limit - accepted.size <= bridges.length
+            ? [...promoted, ...bridges]
+            : [...bridges, ...promoted];
+      } else
+        retained = terminals.sort(
+          (a, b) => Number(nonBlast(b)) - Number(nonBlast(a)) || byQuery(a, b),
+        );
       const chosen = retained.slice(0, limit - accepted.size);
       truncated ||= chosen.length < retained.length;
       for (const { match, novel } of chosen) {
@@ -175,6 +250,23 @@ export function traceReferences(
       });
     }
     frontier = next.filter(unseen);
+  }
+  deferred.sort(
+    (a, b) =>
+      b.candidate.discriminative - a.candidate.discriminative ||
+      b.candidate.tokens.length - a.candidate.tokens.length ||
+      a.step - b.step ||
+      compareMatches(a.candidate.match, b.candidate.match),
+  );
+  for (const { candidate, stepIndex } of deferred) {
+    const id = candidate.match.id;
+    if (accepted.has(id)) continue;
+    if (accepted.size >= limit) {
+      truncated = true;
+      break;
+    }
+    accepted.set(id, sceneItem(wiki.scenes.get(id)!));
+    steps[stepIndex]!.retainedSceneIds.push(id);
   }
   return {
     seeds,

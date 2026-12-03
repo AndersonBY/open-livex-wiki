@@ -152,6 +152,7 @@ export {
 export {
   auditReferenceProvenance,
   planReferenceUpdates,
+  type PlanReferenceUpdatesOptions,
   type ReferenceProvenanceEdge,
 } from "./reference-provenance.js";
 export { normalizeReferenceCode, referenceCandidate } from "./reference-groups.js";

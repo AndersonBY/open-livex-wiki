@@ -4,6 +4,7 @@ import {
   type ReferenceLinkCandidateScene,
   type ReferenceScopeMode,
   type SceneFrontmatter,
+  auditReferenceProvenance,
   referenceCandidate,
   planReferenceUpdates,
   type SceneDoc,
@@ -51,8 +52,10 @@ export async function migrateReferences(
   scopeMode: ReferenceScopeMode,
   pruneUnattributed: boolean,
   apply: boolean,
+  preservation: { preserveUnmarkedDerived?: boolean; keepEdges?: string[] } = {},
 ) {
-  const { updates } = planReferenceUpdates(wiki, { scopeMode, pruneUnattributed });
+  const { unattributedDerivedEdges } = auditReferenceProvenance(wiki, { scopeMode });
+  const { updates } = planReferenceUpdates(wiki, { scopeMode, pruneUnattributed, ...preservation });
   const changes = [];
   for (const { id, dependsOn, autoDependsOn } of updates) {
     const scene = wiki.scenes.get(id)!;
@@ -66,13 +69,14 @@ export async function migrateReferences(
     changes.push({ id, dependsOn, autoDependsOn });
     if (apply) await writeDependencies(wiki, scene, dependsOn, autoDependsOn);
   }
-  return { applied: apply, updates: changes };
+  return { applied: apply, updates: changes, unattributedDerivedEdges };
 }
 
 export async function syncReferences(
   wiki: LoadedWiki,
   pending: Map<string, PendingScene>,
   scopeMode: ReferenceScopeMode,
+  preserveUnmarkedDerived?: boolean,
 ) {
   const replacements = new Map<string, ReferenceLinkCandidateScene>();
   for (const [id, scene] of pending)
@@ -86,19 +90,26 @@ export async function syncReferences(
         wiki.scenes.get(id)?.details ?? [],
       ),
     );
-  const { links, updates } = planReferenceUpdates(wiki, { scopeMode }, replacements);
+  const { links, updates } = planReferenceUpdates(
+    wiki,
+    { scopeMode, preserveUnmarkedDerived },
+    replacements,
+  );
   for (const { id, dependsOn, autoDependsOn } of updates) {
     const planned = pending.get(id);
     const scene = wiki.scenes.get(id);
     const prev = scene?.frontmatter.autoDependsOn;
     const auto =
-      autoDependsOn.length || (prev !== undefined && dependsOn.length) ? autoDependsOn : undefined;
+      autoDependsOn.length || ((prev !== undefined || preserveUnmarkedDerived) && dependsOn.length)
+        ? autoDependsOn
+        : undefined;
     if (planned) {
       planned.frontmatter.dependsOn = dependsOn;
       if (auto) planned.frontmatter.autoDependsOn = auto;
     } else if (
       scene &&
-      !(sameIds(dependsOn, scene.frontmatter.dependsOn) && sameIds(autoDependsOn, prev ?? []))
+      (!(sameIds(dependsOn, scene.frontmatter.dependsOn) && sameIds(autoDependsOn, prev ?? [])) ||
+        (auto !== undefined && prev === undefined))
     ) {
       await writeDependencies(wiki, scene, dependsOn, auto);
     }

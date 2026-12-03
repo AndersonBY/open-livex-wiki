@@ -251,6 +251,7 @@ export interface RouteCoverageOptions {
 
 export interface EvidenceHandleItem {
   handle: string;
+  symbol?: string;
   sceneId: string;
   kind?: AnchorKind;
   repo?: string;
@@ -482,9 +483,12 @@ export interface EvidenceCitationInput {
 export type CitationIssueCode =
   | "filename_only_citation"
   | "unknown_reference"
+  | "ambiguous_reference"
+  | "conflicting_reference"
   | "undelivered_scene"
   | "missing_quote"
-  | "unverified_quote";
+  | "unverified_quote"
+  | "page_unverified";
 export interface CitationVerificationItem {
   index: number;
   input: EvidenceCitationInput;
@@ -492,6 +496,8 @@ export interface CitationVerificationItem {
   resolvedSceneId?: string;
   normalizedPageRef?: string;
   matchedHandle?: string;
+  sceneVerified?: boolean;
+  pageVerified?: boolean;
   issues: CitationIssueCode[];
   message?: string;
   candidateSceneIds?: string[];
