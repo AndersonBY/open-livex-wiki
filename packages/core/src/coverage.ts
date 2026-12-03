@@ -9,7 +9,12 @@ import {
   type ResolvedCoverageTarget,
 } from "./coverage/targets.js";
 import { buildEvidenceHandles } from "./coverage/handles.js";
-import { prepareVisualQuery, missingVisualRequirements, visualAnchor } from "./coverage/visuals.js";
+import {
+  identifies,
+  prepareVisualQuery,
+  missingVisualRequirements,
+  visualAnchor,
+} from "./coverage/visuals.js";
 import type {
   Anchor,
   LoadedWiki,
@@ -185,9 +190,13 @@ export function evaluateRouteCoverage(
   const minConfidence = options.minConfidence ?? 0.7;
   const queryTexts = [options.query, ...(options.queries ?? [])];
 
-  const resolvedTargets = extractResolvedTargets(wiki, queryTexts, options.targets);
-  const visualQuery = prepareVisualQuery(queryTexts);
   const requiredModalities = detectRequiredModalities(queryTexts, options.requireModality);
+  const needsVisual = requiredModalities.includes("figure") || requiredModalities.includes("table");
+  const resolvedTargets = extractResolvedTargets(wiki, queryTexts, options.targets, needsVisual);
+  const visualQuery = prepareVisualQuery(
+    queryTexts,
+    resolvedTargets.map((target) => target.label),
+  );
 
   for (const spec of visualQuery.names)
     if (!requiredModalities.includes(spec.kind)) requiredModalities.push(spec.kind);
@@ -223,15 +232,15 @@ export function evaluateRouteCoverage(
   const coveredTargets: string[] = [];
   const missingTargets: string[] = [];
   const coveringSceneIds = new Set<string>();
-  const sourceScenes = new Set<SceneDoc>();
   const covering = new Map<ResolvedCoverageTarget, SceneDoc[]>();
   const scopes = new Map<string, SectionScope[]>();
   const targetsWithOnlyUnverifiedScenes: string[] = [];
-  const needsVisual = requiredModalities.includes("figure") || requiredModalities.includes("table");
 
   for (const target of resolvedTargets) {
     const matchingDocs: SceneDoc[] = [];
     const locatedDocs: SceneDoc[] = [];
+    const sectionMatches = new Map<string, Anchor[]>();
+    let matchedSource = false;
     for (const item of matchedScenes) {
       const scene = wiki.scenes.get(item.id)!;
       const meta = scene.frontmatter;
@@ -239,7 +248,7 @@ export function evaluateRouteCoverage(
       const sourceMatch = matchesTarget(sourceIdentity(scene), target);
       const data = inspectSceneCoverageData(wiki, item.id)!;
       if (!sourceMatch && !matchesTarget(data.allTextLower, target, data.designators)) continue;
-      if (sourceMatch) sourceScenes.add(scene);
+      if (sourceMatch) matchedSource = true;
       const sections = sourceMatch
         ? []
         : anchors.filter(
@@ -251,12 +260,16 @@ export function evaluateRouteCoverage(
       // A body citation alone cannot establish which edition supplied an illustration.
       if (needsVisual && target.sourceYear && !sourceMatch && !sections.length) continue;
       matchingDocs.push(scene);
-      if (sections.length) {
-        const existing = scopes.get(scene.id) ?? [];
-        existing.push({ target, sections });
-        scopes.set(scene.id, existing);
-      }
+      if (sections.length) sectionMatches.set(scene.id, sections);
       if (sourceMatch || sections.length) locatedDocs.push(scene);
+    }
+    // A source mentioned in another scene's section is still a source target.
+    if (!matchedSource) {
+      for (const [sceneId, sections] of sectionMatches) {
+        const existing = scopes.get(sceneId) ?? [];
+        existing.push({ target, sections });
+        scopes.set(sceneId, existing);
+      }
     }
     const evidenceDocs = locatedDocs.length ? locatedDocs : matchingDocs;
     covering.set(target, evidenceDocs);
@@ -301,52 +314,82 @@ export function evaluateRouteCoverage(
   const satisfiedModalities: string[] = [];
   const missingModalities: string[] = [];
   const modalityReasons: string[] = [];
+  const covered = resolvedTargets.filter((target) => covering.get(target)?.length);
+  const scoped = new Set([...scopes.values()].flatMap((list) => list.map((s) => s.target)));
+  const scopeTargets = covered.filter((target) => scoped.has(target));
+  const sourceTargets = covered.filter((target) => !scoped.has(target));
+
   for (const mod of requiredModalities) {
-    let satisfied = modalityCandidateScenes.some((s) => sceneSatisfiesModality(s, mod));
+    let satisfied: boolean;
     if (mod === "figure" || mod === "table") {
       const gaps: string[] = [];
       const visualsFor = (scene: SceneDoc) =>
         (scene.frontmatter.anchors ?? []).filter((anchor) => visualAnchor(anchor, mod));
-      const addVisualGaps = (label: string, visuals: Anchor[], aligned = visuals) => {
-        for (const name of missingVisualRequirements(visualQuery, mod, visuals, aligned))
-          gaps.push(`${label} (${name})`);
+      const evaluateVisuals = (label: string, visuals: Anchor[], aligned: Anchor[]) => {
+        const missing = missingVisualRequirements(visualQuery, mod, visuals, aligned);
+        return { ok: !missing.length, gaps: missing.map((reason) => `${label} (${reason})`) };
       };
-      for (const scene of sourceScenes)
-        if (!sceneSatisfiesModality(scene, mod)) gaps.push(scene.id);
-      if (!sourceScenes.size)
-        for (const [target, scenes] of covering)
-          if (!scenes.some((scene) => sceneSatisfiesModality(scene, mod))) gaps.push(target.label);
-
-      for (const [sceneId, sceneScopes] of scopes) {
-        const visuals = visualsFor(wiki.scenes.get(sceneId)!);
-        for (const scope of sceneScopes) {
-          const label = `${sceneId}: ${scope.target.label}`;
-          const aligned = visuals.filter((anchor) => aligns(anchor, scope));
-          if (!aligned.length) gaps.push(label);
-          else addVisualGaps(label, visuals, aligned);
-        }
-      }
-      if (
-        visualQuery.names.length ||
-        visualQuery.requiredUnits.length ||
-        visualQuery.excludedUnits.length ||
-        visualQuery.metricConcepts.length
-      ) {
-        if (covering.size) {
-          for (const scene of sourceScenes.size ? sourceScenes : modalityCandidateScenes)
-            if (!scopes.has(scene.id)) addVisualGaps(scene.id, visualsFor(scene));
-        } else {
-          addVisualGaps(
-            modalityCandidateScenes.map((scene) => scene.id).join(", "),
-            modalityCandidateScenes.flatMap(visualsFor),
+      const sceneQualifiesUnscoped = (scene: SceneDoc) => {
+        if (!sceneSatisfiesModality(scene, mod)) return { ok: false, gaps: [scene.id] };
+        if (!visualQuery.hasVisualIntent) return { ok: true, gaps: [] };
+        const visuals = visualsFor(scene);
+        if (!visuals.length) return { ok: false, gaps: [scene.id] };
+        return evaluateVisuals(scene.id, visuals, visuals);
+      };
+      const sceneQualifiesForScope = (scene: SceneDoc, target: ResolvedCoverageTarget) => {
+        const label = `${scene.id}: ${target.label}`;
+        const scope = scopes.get(scene.id)?.find((s) => s.target === target);
+        if (!scope) return { ok: false, gaps: [label] };
+        const visuals = visualsFor(scene);
+        const aligned = visuals.filter((anchor) => aligns(anchor, scope));
+        if (!aligned.length) return { ok: false, gaps: [label] };
+        return evaluateVisuals(label, visuals, aligned);
+      };
+      const requireWitness = (
+        scenes: SceneDoc[],
+        target?: ResolvedCoverageTarget,
+        source?: ResolvedCoverageTarget,
+      ) => {
+        let bestRank = -1;
+        let bestGaps = source ? [source.label] : [];
+        for (const scene of scenes) {
+          const result = target
+            ? sceneQualifiesForScope(scene, target)
+            : sceneQualifiesUnscoped(scene);
+          if (result.ok) return;
+          const visuals = visualsFor(scene);
+          const hasTitle = visualQuery.names.some(
+            (name) => name.kind === mod && visuals.some((anchor) => identifies(anchor, name)),
           );
+          const hasScope = target && scopes.get(scene.id)?.some((s) => s.target === target);
+          const rank = (hasScope ? 4 : 0) + (hasTitle ? 2 : 0) + (visuals.length ? 1 : 0);
+          if (rank > bestRank && (scenes.length === 1 || target || !source || hasTitle)) {
+            bestRank = rank;
+            bestGaps = result.gaps;
+          }
         }
+        gaps.push(...bestGaps);
+      };
+
+      if (sourceTargets.length) {
+        for (const source of sourceTargets) {
+          const scenes = covering.get(source)!;
+          if (scopeTargets.length) {
+            for (const target of scopeTargets) requireWitness(scenes, target, source);
+          } else requireWitness(scenes, undefined, source);
+        }
+      } else if (scopeTargets.length) {
+        for (const target of scopeTargets) requireWitness(covering.get(target)!, target);
+      } else if (!resolvedTargets.length) {
+        requireWitness(modalityCandidateScenes);
+      } else {
+        gaps.push(...missingTargets);
       }
+      satisfied = modalityCandidateScenes.length > 0 && gaps.length === 0;
       if (gaps.length) {
-        satisfied = false;
         modalityReasons.push(`Missing ${mod} evidence for ${gaps.join(", ")}`);
       }
-    }
+    } else satisfied = modalityCandidateScenes.some((s) => sceneSatisfiesModality(s, mod));
     if (satisfied) {
       satisfiedModalities.push(mod);
     } else {
@@ -423,7 +466,9 @@ export function evaluateRouteCoverage(
     scopes,
     requiredModalities,
     visualQuery,
-    coveringSceneIds,
+    sourceTargets.length
+      ? new Set(sourceTargets.flatMap((t) => covering.get(t)!.map((s) => s.id)))
+      : coveringSceneIds,
   );
 
   return {

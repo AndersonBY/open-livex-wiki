@@ -521,12 +521,21 @@ export function discoverScenesWithRelations(
   const distances = new Map<string, number>();
   for (const seed of seeds) {
     for (const edge of getRelations(wiki, seed.id, { direction, depth: relationDepth }).edges) {
-      const id = edge.direction === "deps" ? edge.to : edge.from;
-      if (!edge.missingTarget && !merged.has(id))
-        distances.set(id, Math.min(distances.get(id) ?? Infinity, edge.depth));
+      if (edge.missingTarget) continue;
+      const candidates =
+        direction === "deps"
+          ? [edge.to]
+          : direction === "dependents"
+            ? [edge.from]
+            : [edge.from, edge.to];
+      for (const id of candidates) {
+        if (!merged.has(id)) distances.set(id, Math.min(distances.get(id) ?? Infinity, edge.depth));
+      }
     }
   }
-  for (const [id] of [...distances].sort(([a, x], [b, y]) => x - y || a.localeCompare(b))) {
+  for (const [id] of [...distances].sort(
+    ([a, x], [b, y]) => x - y || (a < b ? -1 : a > b ? 1 : 0),
+  )) {
     const scene = wiki.scenes.get(id);
     if (scene && (!options.kind || options.kind === "all" || options.kind === scene.kind))
       merged.set(id, byId.get(id) ?? { ...sceneItem(scene), matchedFields: ["relation"] });

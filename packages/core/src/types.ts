@@ -206,11 +206,16 @@ export interface ComputeCrossSceneReferenceLinksOptions {
   mutableSceneIds?: ReadonlySet<string>;
 }
 
+export interface SkippedHubCode {
+  code: string;
+  sceneCount: number;
+}
+
 export interface CrossSceneReferenceLinksResult {
   dependsOnByScene: Map<string, string[]>;
   edgeCount: number;
   ambiguousCodes: string[];
-  skippedHubCodes: string[];
+  skippedHubCodes: SkippedHubCode[];
 }
 
 export type ExpandRelationsOption =
@@ -273,7 +278,7 @@ export interface RouteCoverageResult {
   evidenceHandles: EvidenceHandleItem[];
 }
 
-export type RelationsDirection = "both" | "deps" | "dependents";
+export type RelationsDirection = "both" | "deps" | "dependents" | "undirected";
 
 export interface RelationEdge {
   from: string;

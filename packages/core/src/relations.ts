@@ -8,19 +8,47 @@ import type {
 } from "./types.js";
 import { toPosixPath } from "./utils.js";
 
+interface SortedNeighbors {
+  owner: string;
+  direction: RelationEdge["direction"];
+  original: string[];
+  entries: { id: string; edgeKey: string }[];
+}
+
+// Repeated seed queries share adjacency lists. Check their contents because SDK callers can edit them.
+const sortedNeighbors = new WeakMap<string[], SortedNeighbors>();
+
+function neighbors(owner: string, ids: string[] | undefined, direction: RelationEdge["direction"]) {
+  if (!ids?.length) return [];
+  const cached = sortedNeighbors.get(ids);
+  if (
+    cached?.owner === owner &&
+    cached.direction === direction &&
+    cached.original.length === ids.length &&
+    ids.every((id, i) => id === cached.original[i])
+  ) {
+    return cached.entries;
+  }
+  const entries = [...new Set(ids)].sort().map((id) => ({
+    id,
+    edgeKey: direction === "deps" ? `${owner}\0${id}` : `${id}\0${owner}`,
+  }));
+  sortedNeighbors.set(ids, { owner, direction, original: [...ids], entries });
+  return entries;
+}
+
 function toNodeSummary(scene: SceneDoc): RelationsNodeSummary {
-  return {
+  const node: RelationsNodeSummary = {
     id: scene.id,
     domainId: scene.domainId,
     sceneId: scene.sceneId,
     kind: scene.kind,
     title: scene.frontmatter.title,
     summary: scene.frontmatter.summary,
-    ...(scene.frontmatter.confidence !== undefined
-      ? { confidence: scene.frontmatter.confidence }
-      : {}),
     relativePath: scene.relativePath,
   };
+  if (scene.frontmatter.confidence !== undefined) node.confidence = scene.frontmatter.confidence;
+  return node;
 }
 
 function canonicalCycleRotationKey(ring: string[]): string {
@@ -29,7 +57,7 @@ function canonicalCycleRotationKey(ring: string[]): string {
   }
   let minIdx = 0;
   for (let i = 1; i < ring.length; i++) {
-    if (ring[i]!.localeCompare(ring[minIdx]!) < 0) {
+    if (ring[i]! < ring[minIdx]!) {
       minIdx = i;
     }
   }
@@ -41,27 +69,23 @@ function detectSubgraphCyclesThreeColor(
   rootTarget: string,
   cyclesSet: Set<string>,
 ): void {
+  // A strict ordering of every edge is already a topological ordering.
+  if (edges.every((e) => e.from < e.to) || edges.every((e) => e.from > e.to)) return;
   const adjacency = new Map<string, string[]>();
-  const allNodes = new Set<string>();
-
   for (const edge of edges) {
     if (edge.missingTarget) {
       continue;
     }
-    allNodes.add(edge.from);
-    allNodes.add(edge.to);
     const list = adjacency.get(edge.from);
     if (list) {
-      if (!list.includes(edge.to)) {
-        list.push(edge.to);
-      }
+      list.push(edge.to);
     } else {
       adjacency.set(edge.from, [edge.to]);
     }
   }
 
   for (const neighbors of adjacency.values()) {
-    neighbors.sort((a, b) => a.localeCompare(b));
+    neighbors.sort();
   }
 
   const seenCanonicalKeys = new Set<string>();
@@ -93,7 +117,7 @@ function detectSubgraphCyclesThreeColor(
             cyclesSet.add([...ring, nextId].join(" -> "));
           }
         }
-      } else if (nextColor === 0) {
+      } else if (nextColor === 0 && adjacency.has(nextId)) {
         dfs(nextId);
       }
     }
@@ -102,14 +126,8 @@ function detectSubgraphCyclesThreeColor(
     color.set(nodeId, 2);
   }
 
-  const orderedNodes = [
-    ...(allNodes.has(rootTarget) ? [rootTarget] : []),
-    ...Array.from(allNodes)
-      .filter((id) => id !== rootTarget)
-      .sort((a, b) => a.localeCompare(b)),
-  ];
-
-  for (const nodeId of orderedNodes) {
+  if (adjacency.has(rootTarget)) dfs(rootTarget);
+  for (const nodeId of [...adjacency.keys()].sort()) {
     if ((color.get(nodeId) ?? 0) === 0) {
       dfs(nodeId);
     }
@@ -160,7 +178,58 @@ export function getRelations(
   const cyclesSet = new Set<string>();
   const danglingSet = new Set<string>();
 
-  if ((direction === "both" || direction === "deps") && maxDepth > 0) {
+  if ((direction === "both" || direction === "undirected") && maxDepth > 0) {
+    const seenDirectedEdges = new Set<string>();
+    let frontier = [normalizedTarget];
+    for (let depth = 1; depth <= maxDepth && frontier.length; depth++) {
+      const next = new Set<string>();
+      for (const current of frontier) {
+        for (const { id: depId, edgeKey } of neighbors(
+          current,
+          wiki.scenes.get(current)!.frontmatter.dependsOn,
+          "deps",
+        )) {
+          const doc = wiki.scenes.get(depId);
+          if (!seenDirectedEdges.has(edgeKey)) {
+            seenDirectedEdges.add(edgeKey);
+            edges.push({
+              from: current,
+              to: depId,
+              depth,
+              direction: "deps",
+              ...(!doc ? { missingTarget: true } : {}),
+            });
+          }
+          if (!doc) {
+            danglingSet.add(depId);
+            continue;
+          }
+          if (depId !== normalizedTarget && !dependenciesMap.has(depId))
+            dependenciesMap.set(depId, toNodeSummary(doc));
+          if (!visitedSet.has(depId)) next.add(depId);
+        }
+        for (const { id: dependentId, edgeKey } of neighbors(
+          current,
+          reverseMap.get(current),
+          "dependents",
+        )) {
+          if (!seenDirectedEdges.has(edgeKey)) {
+            seenDirectedEdges.add(edgeKey);
+            edges.push({ from: dependentId, to: current, depth, direction: "dependents" });
+          }
+          const doc = wiki.scenes.get(dependentId);
+          if (!doc) continue;
+          if (dependentId !== normalizedTarget && !dependentsMap.has(dependentId))
+            dependentsMap.set(dependentId, toNodeSummary(doc));
+          if (!visitedSet.has(dependentId)) next.add(dependentId);
+        }
+      }
+      frontier = [...next].sort();
+      for (const id of frontier) visitedSet.add(id);
+    }
+  }
+
+  if (direction === "deps" && maxDepth > 0) {
     const visitedDeps = new Set<string>(initialVisited);
     visitedDeps.add(normalizedTarget);
 
@@ -218,7 +287,7 @@ export function getRelations(
     }
   }
 
-  if ((direction === "both" || direction === "dependents") && maxDepth > 0) {
+  if (direction === "dependents" && maxDepth > 0) {
     const visitedRev = new Set<string>(initialVisited);
     visitedRev.add(normalizedTarget);
 

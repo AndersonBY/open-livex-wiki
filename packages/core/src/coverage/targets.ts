@@ -4,6 +4,10 @@ import {
   sourceYearMentions,
 } from "../discover/designators.js";
 import type { Anchor, LoadedWiki, SceneDoc } from "../types.js";
+import { percentilePattern } from "./qualifiers.js";
+import { stripUnitTerms } from "./units.js";
+
+const standalonePercentile = new RegExp(`(?<![-_/])(?:${percentilePattern.source})(?![-_/])`, "gi");
 
 export interface ResolvedCoverageTarget {
   label: string;
@@ -17,6 +21,7 @@ export function extractResolvedTargets(
   wiki: LoadedWiki,
   texts: readonly string[],
   explicitTargets?: readonly string[],
+  visual = false,
 ): ResolvedCoverageTarget[] {
   const targets: ResolvedCoverageTarget[] = [];
   const seenVariantKeys = new Set<string>();
@@ -87,7 +92,10 @@ export function extractResolvedTargets(
     if (!text) {
       continue;
     }
-    for (const mention of extractDesignatorMentions(text)) {
+    // Percentiles and compound units can have the same alphanumeric shape as report IDs.
+    const prose = visual ? text.replace(standalonePercentile, " ") : text;
+    for (const mention of extractDesignatorMentions(prose)) {
+      if (visual && !stripUnitTerms(mention.raw).trim()) continue;
       const lower = mention.raw.toLowerCase();
       registerTarget(mention.raw, mention.variants, [lower]);
     }

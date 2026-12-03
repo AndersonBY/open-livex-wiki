@@ -24,9 +24,9 @@ export function registerInspectionTools(
       inputSchema: {
         sceneId: z.string().min(1).describe("Canonical scene ID (<domainId>/<sceneId>)"),
         direction: z
-          .enum(["both", "deps", "dependents"])
+          .enum(["both", "deps", "dependents", "undirected"])
           .optional()
-          .describe("Traversal direction: both, deps, or dependents (default: both)"),
+          .describe("Traversal direction: both, deps, dependents, or undirected (default: both)"),
         depth: z
           .number()
           .int()

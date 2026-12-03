@@ -1,10 +1,19 @@
 import type { Anchor } from "../types.js";
+import { extractDesignatorMentions, sourceYearMentions } from "../discover/designators.js";
 import { escapeRegExp } from "../utils/regexp.js";
-
+import {
+  describeFacet,
+  extractVisualFacets,
+  facetCategories,
+  hasAnyFacet,
+  parseVisualFacets,
+  type VisualFacets,
+} from "./qualifiers.js";
 import {
   extractCanonicalUnits,
   extractMetricConcepts,
   parseUnitConstraints,
+  stripMetricTerms,
   stripUnitTerms,
 } from "./units.js";
 
@@ -32,6 +41,9 @@ export interface VisualQuery {
   requiredUnits: string[];
   excludedUnits: string[];
   metricConcepts: string[];
+  facets: VisualFacets;
+  scopeTokens: string[];
+  hasVisualIntent: boolean;
   chart: boolean;
 }
 
@@ -49,7 +61,58 @@ const titleBefore =
 const genericTitle =
   /^(?:(?:the|show|find|compare|original|bar|line|pie|scatter|figure|chart|table|graph)\s+)+|^(?:the|show|find|compare|original|bar|line|pie|scatter|figure|chart|table|graph)$/i;
 
-export function prepareVisualQuery(texts: readonly string[]): VisualQuery {
+const scopeStopwords = new Set(
+  (
+    "in on at for of by to from with into over across within under between per as the a an and or " +
+    "not only all each both this that these those it its their show showing shown find give provide " +
+    "display list use using uses verify check me measured reported expressed recorded stated denominated " +
+    "figure figures fig chart charts graph graphs table tables plot plots original official published " +
+    "report reports edition section page pages unit units value values data number numbers bar line pie scatter"
+  ).split(" "),
+);
+
+function withoutLabels(text: string, labels: readonly string[]): string {
+  for (const label of labels) {
+    if (label)
+      text = text.replace(new RegExp(`(?<![a-z0-9])${escapeRegExp(label)}(?![a-z0-9])`, "gi"), " ");
+  }
+  return text;
+}
+
+function postMarkerTokens(
+  texts: readonly string[],
+  names: readonly VisualName[],
+  labels: readonly string[],
+): string[] {
+  const tokens = new Set<string>();
+  for (const text of texts) {
+    // Remove whole expressions first so periods in quoted titles and unit abbreviations stay internal.
+    let prose = withoutLabels(text.replace(/["“«‘][^"“”«»‘’\n]+["”»’]/g, " "), [
+      ...labels,
+      ...sourceYearMentions(text).map((m) => m[0]),
+    ]);
+    for (const name of names)
+      if (!name.numbered) prose = prose.replace(new RegExp(name.pattern, "gi"), " ");
+    prose = stripMetricTerms(stripUnitTerms(parseVisualFacets(prose).remainder));
+    prose = withoutLabels(
+      prose,
+      extractDesignatorMentions(prose).map((m) => m.raw),
+    );
+    for (const sentence of prose.replace(/\bfig\.(?=\s*\d)/gi, "fig").split(/[.!?;。！？；\n]/)) {
+      const marker = sentence.matchAll(markers).next().value;
+      if (!marker) continue;
+      const rest = sentence.slice(marker.index + marker[0].length);
+      for (const token of rest.toLowerCase().match(/\b[a-z]{3,}\b/g) ?? [])
+        if (!scopeStopwords.has(token)) tokens.add(token);
+    }
+  }
+  return [...tokens];
+}
+
+export function prepareVisualQuery(
+  texts: readonly string[],
+  knownTargetLabels: readonly string[] = [],
+): VisualQuery {
   const names = new Map<string, VisualName>();
   for (const text of texts) {
     for (const match of text.matchAll(markers)) {
@@ -100,11 +163,25 @@ export function prepareVisualQuery(texts: readonly string[]): VisualQuery {
   });
   const { requiredUnits, excludedUnits, cleanedTexts } = parseUnitConstraints(visualTexts);
   const text = cleanedTexts.join("\n");
+  const visualNames = [...names.values()];
+  const scopeTokens = postMarkerTokens(cleanedTexts, visualNames, knownTargetLabels);
+  const { facets, remainder } = parseVisualFacets(withoutLabels(text, knownTargetLabels));
+  const metricConcepts = extractMetricConcepts(stripUnitTerms(remainder));
   return {
-    names: [...names.values()],
+    names: visualNames,
     requiredUnits,
     excludedUnits,
-    metricConcepts: extractMetricConcepts(text),
+    metricConcepts,
+    facets,
+    scopeTokens,
+    hasVisualIntent: !!(
+      names.size ||
+      requiredUnits.length ||
+      excludedUnits.length ||
+      metricConcepts.length ||
+      hasAnyFacet(facets) ||
+      scopeTokens.length
+    ),
     terms: [
       ...new Set(
         stripUnitTerms(text)
@@ -116,7 +193,7 @@ export function prepareVisualQuery(texts: readonly string[]): VisualQuery {
   };
 }
 
-function identifies(anchor: Anchor, name: VisualName): boolean {
+export function identifies(anchor: Anchor, name: VisualName): boolean {
   return [anchor.caption, anchor.sectionTitle, anchor.scopeNote].some(
     (field) => field && name.pattern.test(field),
   );
@@ -124,6 +201,10 @@ function identifies(anchor: Anchor, name: VisualName): boolean {
 
 function metricText(anchor: Anchor): string {
   return [anchor.caption, anchor.scopeNote, anchor.sectionTitle].filter(Boolean).join(" ");
+}
+
+function scopeMatches(text: string, token: string): boolean {
+  return new RegExp(`(?<![a-z0-9])${escapeRegExp(token)}(?![a-z0-9])`, "i").test(text);
 }
 
 function enforceName(name: VisualName, visuals: readonly Anchor[]): boolean {
@@ -145,6 +226,17 @@ export function anchorSatisfiesVisualQuery(
   for (const unit of query.excludedUnits)
     if (units.includes(unit)) reasons.push(`excluded unit ${unit.toUpperCase()}`);
   if (sceneVisuals.some((a) => a.caption)) {
+    const facets = extractVisualFacets(text, true);
+    for (const category of facetCategories)
+      for (const value of query.facets[category])
+        if (!facets[category].includes(value))
+          reasons.push(`missing ${describeFacet(category, value)}`);
+    for (const token of query.scopeTokens)
+      if (
+        !query.facets.directions.includes(token) &&
+        !scopeMatches(`${text} ${anchor.symbol ?? ""}`, token)
+      )
+        reasons.push(`missing qualifier ${token}`);
     for (const unit of query.requiredUnits)
       if (!units.includes(unit)) reasons.push(`missing unit ${unit.toUpperCase()}`);
     const concepts = extractMetricConcepts(text);
@@ -181,6 +273,12 @@ export function missingVisualRequirements(
     ...query.requiredUnits.map((unit) => `unit ${unit.toUpperCase()}`),
     ...query.excludedUnits.map((unit) => `excluding ${unit.toUpperCase()}`),
     ...query.metricConcepts.map((concept) => concept.replaceAll("_", " ")),
+    ...facetCategories.flatMap((category) =>
+      query.facets[category].map((value) => describeFacet(category, value)),
+    ),
+    ...query.scopeTokens
+      .filter((token) => !query.facets.directions.includes(token))
+      .map((token) => `qualifier ${token}`),
   ].join(", ");
   const qualifier = constraints ? ` matching ${constraints}` : "";
   if (names.length)
@@ -207,6 +305,17 @@ export function visualRelevance(query: VisualQuery, anchor: Anchor): number {
     if (pattern.test(details)) score++;
   }
   const text = metricText(anchor);
+  const facets = extractVisualFacets(text, true);
+  for (const category of facetCategories)
+    for (const value of query.facets[category])
+      score += facets[category].includes(value) ? 50 : facets[category].length ? -60 : 0;
+  for (const token of query.scopeTokens)
+    score +=
+      scopeMatches(`${text} ${anchor.symbol ?? ""}`, token) || facets.directions.includes(token)
+        ? 25
+        : anchor.caption
+          ? -40
+          : 0;
   const units = extractCanonicalUnits(text);
   for (const unit of query.requiredUnits)
     score += units.includes(unit) ? 80 : units.length ? -80 : 0;

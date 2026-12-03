@@ -64,6 +64,7 @@ export type {
   MatchedAnchorSummary,
   ComputeCrossSceneReferenceLinksOptions,
   CrossSceneReferenceLinksResult,
+  SkippedHubCode,
   ExpandRelationsOption,
   ReferenceLinkCandidateScene,
   ReferenceNamespaceMeta,

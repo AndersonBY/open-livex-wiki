@@ -379,7 +379,11 @@ export function createProgram(ctx?: CliContext): Command {
     .command("relations")
     .description("Inspect direct or transitive dependencies and dependents for a scene")
     .argument("<sceneId>", "Canonical scene ID (<domainId>/<sceneId>)")
-    .option("--direction <dir>", "Traversal direction: both, deps, or dependents", "both")
+    .option(
+      "--direction <dir>",
+      "Traversal direction: both, deps, dependents, or undirected",
+      "both",
+    )
     .option("--depth <n>", "Maximum traversal depth", "1")
     .option(
       "--wiki <dir>",
