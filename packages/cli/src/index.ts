@@ -1,4 +1,4 @@
-﻿import process from "node:process";
+import process from "node:process";
 import { getGraphUiDistDir } from "@open-livex-wiki/graph-ui";
 import { Command, CommanderError } from "commander";
 import pc from "picocolors";
@@ -73,7 +73,7 @@ import {
   yamlQuote,
 } from "./repo-utils.js";
 
-export const CLI_VERSION = "0.2.4";
+export const CLI_VERSION = "0.2.5";
 
 export interface RunCliOptions {
   io?: CliIo;
@@ -129,7 +129,7 @@ export function createProgram(ctx?: CliContext): Command {
   const program = new Command();
   program
     .name("olw")
-    .description("Open LiveX Wiki 鈥?Git-native, OKF-compatible Agent Knowledge Base toolkit")
+    .description("Open LiveX Wiki — Git-native, OKF-compatible Agent Knowledge Base toolkit")
     .version(CLI_VERSION)
     .configureOutput({
       writeOut: (str) => context.io.stdout(str),
@@ -613,4 +613,3 @@ export {
   type SceneNewResult,
   type StartGraphServerOptions,
 };
-
