@@ -59,7 +59,7 @@ const quotedAfter = /^\s*[:：]?\s*["“«‘]([^"“”«»‘’\n]+)["”»�
 const titleBefore =
   /(?:^|[^A-Za-z0-9_-])([A-Z][a-z]+(?:[ \t]+(?:(?:of|and|in|by|for|the)[ \t]+)?[A-Z][a-z]+)*)[ \t]*$/;
 const genericTitle =
-  /^(?:(?:the|show|find|compare|original|bar|line|pie|scatter|figure|chart|table|graph)\s+)+|^(?:the|show|find|compare|original|bar|line|pie|scatter|figure|chart|table|graph)$/i;
+  /^(?:(?:the|show|find|compare|provide|original|bar|line|pie|scatter|figure|chart|table|graph)(?:\s+|$))+/i;
 
 const scopeStopwords = new Set(
   (
@@ -101,7 +101,9 @@ function postMarkerTokens(
     for (const sentence of prose.replace(/\bfig\.(?=\s*\d)/gi, "fig").split(/[.!?;。！？；\n]/)) {
       const marker = sentence.matchAll(markers).next().value;
       if (!marker) continue;
-      const rest = sentence.slice(marker.index + marker[0].length);
+      let rest = sentence.slice(marker.index + marker[0].length);
+      // A trailing "for both <groups>" refers back to the requested targets.
+      if (labels.length > 1) rest = rest.replace(/\bfor\s+both\s+[a-z]+s\s*$/i, "");
       for (const token of rest.toLowerCase().match(/\b[a-z]{3,}\b/g) ?? [])
         if (!scopeStopwords.has(token)) tokens.add(token);
     }
@@ -136,7 +138,7 @@ export function prepareVisualQuery(
         const title =
           quotedBefore.exec(before)?.[1] ??
           quotedAfter.exec(after)?.[1] ??
-          titleBefore.exec(before)?.[1]?.replace(genericTitle, "");
+          titleBefore.exec(before.replace(/\boriginal\s*$/i, ""))?.[1]?.replace(genericTitle, "");
         if (!title?.trim()) continue;
         label = title.trim();
         const words = label.split(/\s+/).map(escapeRegExp).join("\\s+");

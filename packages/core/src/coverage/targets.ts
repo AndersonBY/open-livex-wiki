@@ -107,7 +107,17 @@ export function extractResolvedTargets(
       .map((t) => /^[a-z]+/i.exec(t.label)?.[0]?.toLowerCase()),
   );
   for (const text of texts) {
-    for (const match of sourceYearMentions(text)) {
+    const editions = sourceYearMentions(text);
+    if (visual)
+      for (const m of text.matchAll(/\b(report)\s+(?:19[7-9]\d|20[0-4]\d)\b/gi)) {
+        if (
+          [...wiki.scenes.values()].some((s) =>
+            sourceIdentity(s).toLowerCase().includes(m[0].toLowerCase()),
+          )
+        )
+          editions.push(m);
+      }
+    for (const match of editions) {
       const prefix = match[1]!;
       if (modelPrefixes.has(prefix.toLowerCase())) continue;
       if (prefix === prefix.toLowerCase()) {

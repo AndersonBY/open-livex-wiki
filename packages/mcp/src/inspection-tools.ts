@@ -1,6 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   analyzeDiffImpact,
+  traceReferences,
+  verifyEvidenceCitations,
   getRelations,
   type LoadedWiki,
   validateWiki,
@@ -14,6 +16,53 @@ export function registerInspectionTools(
   resolveWiki: () => Promise<LoadedWiki>,
   resolveEffectiveReposDir: (reposDir?: string) => string | undefined,
 ): void {
+  const strings = z.array(z.string());
+  server.registerTool(
+    "trace_references",
+    {
+      title: "Trace document references",
+      description:
+        "Follow scoped reference codes across documents, including groups omitted from the dependency graph. Domain filters seed discovery only.",
+      inputSchema: {
+        query: z.string().optional(),
+        queries: strings.optional(),
+        domainId: z.string().optional(),
+        seedSceneIds: strings.optional(),
+        codes: strings.optional(),
+        seedTopK: z.number().int().positive().optional(),
+        maxSteps: z.number().int().nonnegative().optional(),
+        limit: z.number().int().positive().optional(),
+        scopeMode: z.enum(["auto", "series-year", "global"]).optional(),
+      },
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async (opts) => textResult(JSON.stringify(traceReferences(await resolveWiki(), opts))),
+  );
+  server.registerTool(
+    "verify_citations",
+    {
+      title: "Verify evidence citations",
+      description:
+        "Check scene IDs, page references or anchor handles and contiguous verbatim quotes against delivered scenes.",
+      inputSchema: {
+        citations: z.array(
+          z.object({
+            ref: z.string().optional(),
+            sceneId: z.string().optional(),
+            handle: z.string().optional(),
+            quote: z.string().optional(),
+          }),
+        ),
+        allowedSceneIds: strings.optional(),
+        requiredSceneGroups: z.array(strings).optional(),
+        normalizeWhitespace: z.boolean().optional(),
+      },
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async ({ citations, ...options }) =>
+      textResult(JSON.stringify(verifyEvidenceCitations(await resolveWiki(), citations, options))),
+  );
+
   // 6. get_relations
   server.registerTool(
     "get_relations",

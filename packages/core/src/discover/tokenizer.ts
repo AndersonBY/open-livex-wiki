@@ -10,7 +10,13 @@ const QUERY_PUNCT_SPLIT_REGEX = /[\s,;，；、。？?！!|\\()（）[\]【】<>
 const NUMBERED_LABEL =
   /\b(?:figures?|fig|tables?|tab|tbl|section|sec|chapter|chap|appendix|part|exhibit|chart)[ \t]+(?:\d{1,4}[a-z]?|[ivxlcdm]{1,5}|[a-d])\b/i;
 
-const LABEL_SEGMENTS = new RegExp(`(${NUMBERED_LABEL.source})`, "gi");
+const COMPOUND_TIMESTAMP =
+  /\b\d{4}-\d{2}-\d{2}[T \t]+\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?\b/i;
+const CLOCK_TIME = /\b(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\b/;
+const LABEL_SEGMENTS = new RegExp(
+  `(${COMPOUND_TIMESTAMP.source}|${CLOCK_TIME.source}|${NUMBERED_LABEL.source})`,
+  "gi",
+);
 
 export const WHOLE_LABEL = new RegExp(`^${NUMBERED_LABEL.source}$`, "i");
 
@@ -79,6 +85,7 @@ export interface TokenizedQueryGroup {
   /** Decomposed identifier sub-tokens for snake_case / kebab-case / camelCase / filename queries (e.g. "settings_api.py" -> ["settings", "api"]) */
   subTokens?: string[];
   isTechnicalIdentifier?: boolean;
+  isCompoundTimestamp?: boolean;
   /** Canonical alphanumeric designator variants (e.g. "AX-12" -> ["ax12"], "ORG-R12345" -> ["orgr12345", "r12345"]) */
   designators?: string[];
 }
@@ -235,6 +242,22 @@ export function tokenizeDiscoveryQuery(query: string): TokenizedDiscoveryQuery {
   const groups: TokenizedQueryGroup[] = [];
 
   function addToken(rawTok: string, rawCjkRun?: string): void {
+    if (CLOCK_TIME.test(rawTok) || COMPOUND_TIMESTAMP.test(rawTok)) {
+      const primary = rawTok.toLowerCase();
+      if (seenPrimary.has(primary)) return;
+      seenPrimary.add(primary);
+      const compound = COMPOUND_TIMESTAMP.test(rawTok);
+      groups.push({
+        primary,
+        threeGrams: [],
+        twoGrams: [],
+        isTechnicalIdentifier: true,
+        ...(compound
+          ? { isCompoundTimestamp: true, subTokens: [primary.slice(0, 10), primary.slice(11)] }
+          : {}),
+      });
+      return;
+    }
     if (rawTok.includes(" ")) {
       const primary = rawTok.toLowerCase();
       if (!seenPrimary.has(primary)) groups.push({ primary, threeGrams: [], twoGrams: [] });

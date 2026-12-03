@@ -51,6 +51,12 @@ npx -y open-livex-wiki graph serve --wiki ./olw-demo --port 4173
 
 ---
 
+## Reference tracing and citations
+
+Use `olw refs audit` to inspect legacy `dependsOn` provenance. Preview `olw refs migrate` before adding `--apply` to record `autoDependsOn`. Migration preserves unattributed edges unless you select `--prune-unattributed`.
+
+Use `olw refs trace --code QA-123` or MCP `trace_references` to follow reference codes across documents, including large groups omitted from the dependency graph. For multi-report visuals, supply each target’s title and qualifiers together. Cite a delivered `<domain>/<scene>`, `<domain>:<page>`, or `[handle]` with a contiguous verbatim quote. Bare source filenames such as `Foo.md` are insufficient. Check the result with `olw verify-citations --citations evidence.json` or MCP `verify_citations`.
+
 ## Why Open LiveX Wiki?
 
 When Coding Agents work on complex, multi-repository business systems, raw coding ability is rarely the bottleneck — **business context completeness and factual freshness** are. Traditional Vector RAG pipelines retrieve semantically similar text chunks, yet leave the agent to reconstruct scene boundaries, cross-repository call chains, shared SDK constraints, and whether a retrieved snippet still matches `HEAD`.
@@ -82,7 +88,7 @@ flowchart TB
   subgraph Engine["Deterministic Toolkit (@open-livex-wiki/*)"]
     CORE["@open-livex-wiki/core (Zod Schemas, Discovery/RRF, Coverage Router, Validator, Diff-Impact, Gate)"]
     CLI["olw CLI (--json, Authoring, Coverage, Ingest-Docs, Linker, Graph Server)"]
-    MCP["@open-livex-wiki/mcp (9 Read-Only Stdio Tools)"]
+    MCP["@open-livex-wiki/mcp (11 Read-Only Stdio Tools)"]
     UI["@open-livex-wiki/graph-ui (Organic + Dependency Hierarchy SPA)"]
     EVAL["@open-livex-wiki/eval (4D Routing F1, All-Scenes Hit Rate, Escalation Calibration)"]
   end
@@ -171,7 +177,7 @@ open-livex-wiki/
 | --- | --- |
 | [`@open-livex-wiki/core`](./packages/core) | Sole authoritative implementation of OKF schemas (`domain-index/v1`, `scene-index/v1`, `infrastructure-index/v1`, `livex-graph/v1`), parallel sub-second `loadWiki`, designator-normalized & Corpus-IDF discovery with Multi-Query RRF, Tier-0 `evaluateRouteCoverage`, cycle-safe dependency traversal, Git & content-addressed `sources` (`sha256`) validation, `analyzeDiffImpact`, and `evaluateGovernanceGate`. |
 | [`open-livex-wiki`](./packages/cli) | `olw` CLI providing authoring scaffolds (`init --bare`, `domain new`, `scene new`, `ingest-docs`, `schema`), Tier-0 routing (`olw coverage`), cross-repo linking (`olw link`), human-readable reports, and deterministic `--json` outputs. |
-| [`@open-livex-wiki/mcp`](./packages/mcp) | Model Context Protocol server exposing 9 read-only tools (including `evaluate_route_coverage`, `detailName` reads, batch `read_scenes`, and a stat-fingerprinted wiki cache) with embedded progressive consumption prompts. |
+| [`@open-livex-wiki/mcp`](./packages/mcp) | Model Context Protocol server exposing 11 read-only tools (including `evaluate_route_coverage`, `detailName` reads, batch `read_scenes`, and a stat-fingerprinted wiki cache) with embedded progressive consumption prompts. |
 | [`@open-livex-wiki/graph-ui`](./packages/graph-ui) | Interactive light-theme knowledge graph SPA supporting **Organic** and **Dependency Hierarchy** layouts, `⌘K`/`Ctrl+K` search, health and staleness filters, and a Markdown detail drawer. |
 | [`@open-livex-wiki/eval`](./packages/eval) | Offline and CI evaluation suite computing 4-dimension (`domain`, `scene`, `repo`, `chain`) Precision/Recall/F1, **Normalized F1** across `fully_covered` vs. `partially_uncovered` task groups, strict `allExpectedScenesHitRate`, `escalationCalibration`, and consumption telemetry metrics. |
 
@@ -313,7 +319,7 @@ olw eval logs --file examples/demo-wiki/eval/consumption-logs.json
 
 > **Fastest Setup for Business Code / QA Repos**: Run `olw link /path/to/your-app-repo --wiki /absolute/path/to/your-wiki [--repos-dir /path/to/repos]` to automatically configure `.codex/config.toml`, `.mcp.json`, `.agents/skills/wiki-consume/SKILL.md`, and an idempotent `<!-- open-livex-wiki:start -->` section inside your project's `AGENTS.md` without overwriting existing instructions.
 
-`olw mcp --wiki <path>` (or `packages/mcp/dist/stdio.js`) exposes **9 read-only, token-efficient tools** backed by a fast stat-fingerprinted wiki cache, annotated with `readOnlyHint: true` and embedded 5-step Progressive Consumption prompts:
+`olw mcp --wiki <path>` (or `packages/mcp/dist/stdio.js`) exposes **11 read-only, token-efficient tools** backed by a fast stat-fingerprinted wiki cache, annotated with `readOnlyHint: true` and embedded 5-step Progressive Consumption prompts:
 
 1. `discover_domains` — Compact one-line-per-domain catalog with aliases, scene counts, relevance scores, optional multi-query RRF (`queries`) & `limit`, match snippets, and automatic full-catalog fallback on zero-hit queries.
 2. `discover_scenes` — High-recall, sub-25ms inverted-index scene and infrastructure discovery supporting `domainId`, `query`, claim-decomposed multi-query RRF `queries`, `limit`, `kind`, CJK & alphanumeric designator normalization (`FFG-62` ↔ `FFG 62`), domain-local IDF weighting, numbered figure/table phrase preservation, and sub-scene pinpointing (`matchedChains`, `matchedDetails`, `matchedAnchors`).
@@ -324,6 +330,8 @@ olw eval logs --file examples/demo-wiki/eval/consumption-logs.json
 7. `get_relations` — Cycle-safe dependency and dependent lookup with `direction`, bounded `depth` (`1..5`), and `visited` set tracking.
 8. `validate_wiki` — Run structural, schema, section, graph, Git anchor, and content-addressed `sources` (`sha256`) checks (honoring `OLW_REPOS_DIR`).
 9. `analyze_diff_impact` — Detect stale scenes (from Git commit drift or corpus `sha256` drift), broken anchors, remote-tracking drift, and 1-hop reverse dependents against local source checkouts (honoring `OLW_REPOS_DIR`).
+10. `trace_references` — Follow shared reference codes across documents with a bounded hop and scene budget.
+11. `verify_citations` — Check delivered scene, page, or anchor citations and their verbatim quotes.
 
 ### Claude Code (`.mcp.json` or CLI)
 

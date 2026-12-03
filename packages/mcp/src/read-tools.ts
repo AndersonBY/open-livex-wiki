@@ -250,6 +250,7 @@ export function registerReadTools(
       });
       const resolvedSourcePaths = resolveSceneSourceLocalPaths(wiki);
       const untrustedLines = buildSceneUntrustedLines({
+        wiki,
         scene,
         effectiveDetailLevel,
         includeDetails,
@@ -371,6 +372,7 @@ export function registerReadTools(
           `Schema: ${fm.schema} | Path: ${scene.relativePath} | Confidence: ${fm.confidence !== undefined ? fm.confidence : "n/a"} | DependsOn (${fm.dependsOn.length}): ${fm.dependsOn.join(", ") || "none"} | Pending: ${scene.hasPendingConfirmations ? `ACTIVE (${scene.pendingItems.length})` : "clean (none)"}`,
         ];
         const body = buildSceneUntrustedLines({
+          wiki,
           scene,
           effectiveDetailLevel,
           includeDetails,

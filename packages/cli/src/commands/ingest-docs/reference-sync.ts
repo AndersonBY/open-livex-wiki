@@ -4,7 +4,9 @@ import {
   type ReferenceLinkCandidateScene,
   type ReferenceScopeMode,
   type SceneFrontmatter,
-  computeCrossSceneReferenceLinks,
+  referenceCandidate,
+  planReferenceUpdates,
+  type SceneDoc,
   parseFrontmatterMarkdown,
   stringifySafeYaml,
 } from "@open-livex-wiki/core";
@@ -23,7 +25,48 @@ export function manualDependencies(meta?: AnySceneFrontmatter): string[] {
 }
 
 function sameIds(left: string[], right: string[]): boolean {
-  return left.length === right.length && left.every((id, index) => id === right[index]);
+  const ids = new Set(right);
+  return left.length === right.length && left.every((id) => ids.has(id));
+}
+
+export async function writeDependencies(
+  wiki: LoadedWiki,
+  scene: SceneDoc,
+  dependsOn: string[],
+  auto: string[] | undefined,
+) {
+  const { data, content } = parseFrontmatterMarkdown(scene.raw);
+  data.dependsOn = dependsOn;
+  if (auto !== undefined) data.autoDependsOn = auto;
+  else delete data.autoDependsOn;
+  await writeFileAtomic(
+    scene.filePath,
+    ["---", stringifySafeYaml(data).trimEnd(), "---", content].join("\n"),
+    wiki.rootDir,
+  );
+}
+
+export async function migrateReferences(
+  wiki: LoadedWiki,
+  scopeMode: ReferenceScopeMode,
+  pruneUnattributed: boolean,
+  apply: boolean,
+) {
+  const { updates } = planReferenceUpdates(wiki, { scopeMode, pruneUnattributed });
+  const changes = [];
+  for (const { id, dependsOn, autoDependsOn } of updates) {
+    const scene = wiki.scenes.get(id)!;
+    const meta = scene.frontmatter;
+    if (
+      sameIds(dependsOn, meta.dependsOn) &&
+      sameIds(autoDependsOn, meta.autoDependsOn ?? []) &&
+      !(dependsOn.length && meta.autoDependsOn === undefined)
+    )
+      continue;
+    changes.push({ id, dependsOn, autoDependsOn });
+    if (apply) await writeDependencies(wiki, scene, dependsOn, autoDependsOn);
+  }
+  return { applied: apply, updates: changes };
 }
 
 export async function syncReferences(
@@ -31,59 +74,34 @@ export async function syncReferences(
   pending: Map<string, PendingScene>,
   scopeMode: ReferenceScopeMode,
 ) {
-  const candidates: ReferenceLinkCandidateScene[] = [];
-  function addCandidate(id: string, domainId: string, meta: AnySceneFrontmatter, body: string) {
-    const source = meta.sources?.[0];
-    const document = meta.anchors?.find((anchor) => anchor.kind === "document");
-    const details = wiki.scenes.get(id)?.details ?? [];
-    candidates.push({
-      id,
-      domainId,
-      title: meta.title,
-      source: source?.source ?? document?.source,
-      file: source?.path ?? document?.file,
-      text: [meta.title, meta.summary, body, ...details.map((detail) => detail.content)].join("\n"),
-      existingDependsOn: manualDependencies(meta),
-    });
-  }
+  const replacements = new Map<string, ReferenceLinkCandidateScene>();
   for (const [id, scene] of pending)
-    addCandidate(id, scene.domainId, scene.frontmatter, scene.body);
-  for (const scene of wiki.scenes.values()) {
-    if (!pending.has(scene.id))
-      addCandidate(scene.id, scene.domainId, scene.frontmatter, scene.content);
-  }
-
-  const links = computeCrossSceneReferenceLinks(candidates, { scopeMode });
-  for (const { id, existingDependsOn } of candidates) {
-    const manual = new Set(existingDependsOn);
-    const auto = (links.dependsOnByScene.get(id) ?? []).filter((dep) => !manual.has(dep)).sort();
-    const dependsOn = [...new Set([...manual, ...auto])].sort();
+    replacements.set(
+      id,
+      referenceCandidate(
+        id,
+        scene.domainId,
+        scene.frontmatter,
+        scene.body,
+        wiki.scenes.get(id)?.details ?? [],
+      ),
+    );
+  const { links, updates } = planReferenceUpdates(wiki, { scopeMode }, replacements);
+  for (const { id, dependsOn, autoDependsOn } of updates) {
     const planned = pending.get(id);
+    const scene = wiki.scenes.get(id);
+    const prev = scene?.frontmatter.autoDependsOn;
+    const auto =
+      autoDependsOn.length || (prev !== undefined && dependsOn.length) ? autoDependsOn : undefined;
     if (planned) {
       planned.frontmatter.dependsOn = dependsOn;
-      if (auto.length) planned.frontmatter.autoDependsOn = auto;
-      else delete planned.frontmatter.autoDependsOn;
-      continue;
+      if (auto) planned.frontmatter.autoDependsOn = auto;
+    } else if (
+      scene &&
+      !(sameIds(dependsOn, scene.frontmatter.dependsOn) && sameIds(autoDependsOn, prev ?? []))
+    ) {
+      await writeDependencies(wiki, scene, dependsOn, auto);
     }
-    const scene = wiki.scenes.get(id)!;
-    if (
-      sameIds(dependsOn, scene.frontmatter.dependsOn) &&
-      sameIds(auto, scene.frontmatter.autoDependsOn ?? [])
-    )
-      continue;
-    // Keep extension fields and the original body when only the dependency lists change.
-    const updated = {
-      ...parseFrontmatterMarkdown(scene.raw).data,
-      ...scene.frontmatter,
-      dependsOn,
-    };
-    if (auto.length) updated.autoDependsOn = auto;
-    else delete updated.autoDependsOn;
-    await writeFileAtomic(
-      scene.filePath,
-      ["---", stringifySafeYaml(updated).trimEnd(), "---", scene.content].join("\n"),
-      wiki.rootDir,
-    );
   }
   return links;
 }

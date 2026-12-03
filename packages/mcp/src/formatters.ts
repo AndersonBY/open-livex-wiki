@@ -5,6 +5,7 @@ import {
   type DomainDiscoveryItem,
   type EvidenceHandleItem,
   type LoadedWiki,
+  indexAnchorHandles,
   type MatchedAnchorSummary,
   type RouteCoverageResult,
   type SceneDiscoveryItem,
@@ -93,8 +94,6 @@ const MAX_DISCOVERY_ANCHORS_PER_SCENE = 6;
 
 const MAX_COVERAGE_EVIDENCE_HANDLES = 30;
 
-const IMAGE_FILE_EXT_REGEX = /\.(?:png|jpg|jpeg|webp|svg|gif)$/i;
-
 type AnchorQualifierFields = Pick<
   Anchor,
   "caption" | "kind" | "pageRange" | "sectionTitle" | "assetId" | "scopeNote"
@@ -139,42 +138,7 @@ function formatMatchedAnchor(a: MatchedAnchorSummary): string {
   return `${handle}${formatAnchorLocation(a)}${formatAnchorQualifiers(a)}`;
 }
 
-/**
- * Allocates deterministic per-scene short citation handles: explicit `anchor.handle` when unique,
- * otherwise `FIG-n` (figures / image files), `SEC-n` (sections, documents, page ranges), or `ANC-n`.
- */
-export function allocateSceneAnchorHandles(anchors: readonly Anchor[]): string[] {
-  const used = new Set<string>();
-  for (const a of anchors) {
-    if (a.handle) {
-      used.add(a.handle);
-    }
-  }
-  const explicitSeen = new Set<string>();
-  const counters = { FIG: 1, SEC: 1, ANC: 1 };
-  return anchors.map((a) => {
-    if (a.handle && !explicitSeen.has(a.handle)) {
-      explicitSeen.add(a.handle);
-      return a.handle;
-    }
-    const prefix: keyof typeof counters =
-      a.kind === "figure" || IMAGE_FILE_EXT_REGEX.test(a.file)
-        ? "FIG"
-        : a.kind === "section" ||
-            a.kind === "document" ||
-            a.pageRange !== undefined ||
-            a.sectionTitle
-          ? "SEC"
-          : "ANC";
-    while (used.has(`${prefix}-${counters[prefix]}`)) {
-      counters[prefix] += 1;
-    }
-    const handle = `${prefix}-${counters[prefix]}`;
-    counters[prefix] += 1;
-    used.add(handle);
-    return handle;
-  });
-}
+export { allocateSceneAnchorHandles } from "@open-livex-wiki/core";
 
 function formatEvidenceHandle(e: EvidenceHandleItem): string {
   return `[${e.handle}] ${e.sceneId} | ${formatAnchorLocation(e)}${formatAnchorQualifiers(e)}`;
@@ -254,6 +218,7 @@ export function formatRouteCoverageReport(result: RouteCoverageResult): string {
 
 export function buildSceneUntrustedLines(options: {
   scene: SceneDoc;
+  wiki: LoadedWiki;
   effectiveDetailLevel: "frontmatter" | "chains" | "full";
   includeDetails?: boolean;
   matchedChains?: ChainSummary[];
@@ -306,7 +271,7 @@ export function buildSceneUntrustedLines(options: {
   }
 
   if (fm.anchors && fm.anchors.length > 0) {
-    const handles = allocateSceneAnchorHandles(fm.anchors);
+    const handles = indexAnchorHandles(options.wiki).handles.get(scene.id)!;
     untrustedLines.push(`Anchors (${fm.anchors.length}):`);
     fm.anchors.forEach((anchor, idx) => {
       untrustedLines.push(

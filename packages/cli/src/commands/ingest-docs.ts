@@ -525,7 +525,10 @@ export async function ingestDocs(
       summary: oneLine(summary, 600),
       maintainers,
       confidence,
-      dependsOn: manualDependencies(existingWiki.scenes.get(id)?.frontmatter),
+      dependsOn:
+        options.linkRefs === false
+          ? manualDependencies(existingWiki.scenes.get(id)?.frontmatter)
+          : [],
       repositories: [],
       sources: [sourceRef],
       anchors,
@@ -556,12 +559,10 @@ export async function ingestDocs(
 
   const links =
     options.linkRefs === false ? undefined : await syncReferences(existingWiki, pending, refScope);
-  for (const { targetPath, frontmatter, body } of pending.values()) {
-    await writeFileAtomic(
-      targetPath,
-      ["---", stringifySafeYaml(frontmatter).trimEnd(), "---", "", body].join("\n"),
-      wikiDir,
-    );
+  for (const [id, { targetPath, frontmatter, body }] of pending) {
+    const content = ["---", stringifySafeYaml(frontmatter).trimEnd(), "---", "", body].join("\n");
+    if (content !== existingWiki.scenes.get(id)?.raw)
+      await writeFileAtomic(targetPath, content, wikiDir);
   }
 
   if (nextConfig) {

@@ -148,3 +148,22 @@ export {
   resolveSceneSourceLocalPaths,
   validateWiki,
 } from "./validator.js";
+
+export {
+  auditReferenceProvenance,
+  planReferenceUpdates,
+  type ReferenceProvenanceEdge,
+} from "./reference-provenance.js";
+export { normalizeReferenceCode, referenceCandidate } from "./reference-groups.js";
+
+export * from "./reference-tracer.js";
+export { verifyEvidenceCitations } from "./citations.js";
+export type {
+  EvidenceCitationInput,
+  CitationIssueCode,
+  CitationVerificationItem,
+  VerifyEvidenceCitationsOptions,
+  VerifyEvidenceCitationsResult,
+} from "./types.js";
+
+export { indexAnchorHandles, allocateSceneAnchorHandles } from "./coverage/anchor-handles.js";
