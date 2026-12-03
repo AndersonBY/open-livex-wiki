@@ -22,7 +22,8 @@ export function buildEvidenceHandles(
   query: VisualQuery,
   coveringSceneIds?: ReadonlySet<string>,
 ): EvidenceHandleItem[] {
-  const items: { item: EvidenceHandleItem; score: number; priority: number }[] = [];
+  const items: { item: EvidenceHandleItem; score: number; priority: number; sceneOrder: number }[] =
+    [];
   const kinds = ["figure", "table"] as const;
   const requested = kinds.filter((mod) => required.includes(mod));
   const visuals = requested.length ? requested : kinds;
@@ -73,7 +74,7 @@ export function buildEvidenceHandles(
     return h;
   }
 
-  for (const item of matchedScenes) {
+  for (const [sceneOrder, item] of matchedScenes.entries()) {
     const scene = wiki.scenes.get(item.id);
     if (!scene) {
       continue;
@@ -103,6 +104,7 @@ export function buildEvidenceHandles(
         anchor.assetId ?? "",
         anchor.caption ?? "",
         anchor.sectionTitle ?? "",
+        anchor.scopeNote ?? "",
         anchor.pageRange ? `${anchor.pageRange[0]}-${anchor.pageRange[1]}` : "",
       ].join("|");
       if (seenSceneAnchorKeys.has(dedupeKey)) {
@@ -112,11 +114,17 @@ export function buildEvidenceHandles(
 
       const handle = allocateHandle(anchor);
       const aligned = scopes.get(scene.id)?.filter((scope) => aligns(anchor, scope)) ?? [];
-      const isVisual = visuals.some((mod) => visualAnchor(anchor, mod));
+      const visualKinds = visuals.filter((mod) => visualAnchor(anchor, mod));
+      const qualifies = visualKinds.some(
+        (mod) => anchorSatisfiesVisualQuery(anchor, mod, query, byKind[mod]).ok,
+      );
+      const failedVisual =
+        query.hasVisualIntent && visualKinds.length > 0 && (!eligibleScene || !qualifies);
       const score = visualRelevance(query, anchor);
-      const groups = requested.length && !scopes.has(scene.id) ? [scene.id] : aligned;
-      const priority =
-        eligibleScene && isVisual && aligned.length
+      const groups = requested.length && !scopes.size ? [scene.id] : aligned;
+      const priority = failedVisual
+        ? 3
+        : eligibleScene && qualifies && aligned.length
           ? 1
           : matchedLabels.has(formatAnchorSummaryLabel(anchor)) || aligned.length
             ? 2
@@ -136,13 +144,9 @@ export function buildEvidenceHandles(
         ...(anchor.assetId ? { assetId: anchor.assetId } : {}),
         ...(anchor.scopeNote ? { scopeNote: anchor.scopeNote } : {}),
       };
-      const candidate = { item, score, priority };
+      const candidate = { item, score, priority, sceneOrder };
       items.push(candidate);
-      if (
-        eligibleScene &&
-        isVisual &&
-        visuals.some((mod) => anchorSatisfiesVisualQuery(anchor, mod, query, byKind[mod]).ok)
-      )
+      if (eligibleScene && qualifies)
         for (const group of groups) {
           const prior = representatives.get(group);
           if (!prior || score > prior.score) representatives.set(group, candidate);
@@ -152,6 +156,6 @@ export function buildEvidenceHandles(
   }
 
   return items
-    .sort((a, b) => a.priority - b.priority || b.score - a.score)
+    .sort((a, b) => a.priority - b.priority || b.score - a.score || a.sceneOrder - b.sceneOrder)
     .map((entry) => entry.item);
 }

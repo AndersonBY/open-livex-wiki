@@ -10,7 +10,7 @@ export interface RelationsCommandOptions {
   json?: boolean;
 }
 
-const VALID_DIRECTIONS = new Set<RelationsDirection>(["both", "deps", "dependents"]);
+const VALID_DIRECTIONS = new Set<RelationsDirection>(["both", "deps", "dependents", "undirected"]);
 
 export async function runRelationsCommand(
   sceneId: string,
@@ -19,7 +19,7 @@ export async function runRelationsCommand(
 ): Promise<void> {
   const direction = (options.direction ?? "both") as RelationsDirection;
   if (!VALID_DIRECTIONS.has(direction)) {
-    const msg = `Invalid --direction "${options.direction}". Expected one of: both, deps, dependents.`;
+    const msg = `Invalid --direction "${options.direction}". Expected one of: both, deps, dependents, undirected.`;
     if (options.json) {
       writeJson(ctx.io, { ok: false, error: msg });
     } else {

@@ -51,6 +51,7 @@ export {
 export {
   computeCrossSceneReferenceLinks,
   extractReferenceCodes,
+  extractReferenceLabels,
   inferReferenceNamespace,
 } from "./reference-linker.js";
 export type {
@@ -92,6 +93,7 @@ export type {
   MatchedAnchorSummary,
   ComputeCrossSceneReferenceLinksOptions,
   CrossSceneReferenceLinksResult,
+  SkippedHubCode,
   ExpandRelationsOption,
   ReferenceLinkCandidateScene,
   ReferenceNamespaceMeta,

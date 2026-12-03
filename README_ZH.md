@@ -243,7 +243,7 @@ npm install @open-livex-wiki/core
 | `olw repos list` | 列出 `wiki.config.yaml` 与各场景文档声明的全部去重源码仓库清单 | `--wiki <dir>`、`--json` |
 | `olw repos sync` | 将知识库声明的源码仓库克隆或拉取更新至 `--repos-dir`，供 CI 影响分析与锚点校验使用 | `--repos-dir <dir>`（默认 `".repos"` 或 `OLW_REPOS_DIR`）、`--wiki <dir>`、`--json` |
 | `olw discover` | 一级领域发现与二级场景发现 / 关键词与别名路由 | `--domain <id>`、`--query <q>`、`--kind <scene\|infrastructure\|all>`、`--wiki <dir>`、`--json` |
-| `olw relations <sceneId>` | 带防环保护的上游 `dependsOn` 与下游 `dependents` 关系遍历 | `--direction <both\|deps\|dependents>`（默认 `"both"`）、`--depth <n>`（默认 `"1"`）、`--wiki <dir>`、`--json` |
+| `olw relations <sceneId>` | 遍历依赖或反向依赖。`both` 和 `undirected` 在每一跳都沿两个方向查找。 | `--direction <both\|deps\|dependents\|undirected>`（默认 `"both"`）、`--depth <n>`（默认 `"1"`）、`--wiki <dir>`、`--json` |
 | `olw validate` | 校验 Frontmatter Schema、目录与 ID 一致性、必填章节、图谱及锚点 | `--strict`、`--check-anchors`、`--repos-dir <dir>`（或 `OLW_REPOS_DIR`）、`--wiki <dir>`、`--json` |
 | `olw gate` | 评估分级 Git 治理门禁（`auto_merge` \| `maintainer_review` \| `blocked`） | `--base <ref>`（`"HEAD~1"`）、`--head <ref>`（`"HEAD"`）、`--strict`、`--check-anchors`、`--repos-dir <dir>`（或 `OLW_REPOS_DIR`）、`--wiki <dir>`、`--json` |
 | `olw diff-impact` | 对比知识库锁定的 `commitId` 与源码仓 `HEAD`，并扩散 1 跳反向依赖 | `--repos-dir <dir>`（或 `OLW_REPOS_DIR`）、`--target-ref <ref>`（`"HEAD"`）、`--no-dependents`、`--wiki <dir>`、`--json` |

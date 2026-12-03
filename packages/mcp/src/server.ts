@@ -7,6 +7,7 @@ import {
   discoverScenes,
   evaluateRouteCoverage,
   type LoadedWiki,
+  type RelationsDirection,
   toPosixPath,
 } from "@open-livex-wiki/core";
 import { z } from "zod";
@@ -54,16 +55,22 @@ export const PROGRESSIVE_CONSUMPTION_INSTRUCTIONS = [
 
 const relationInputs = {
   expandRelations: z.boolean().optional(),
+  relationDirection: z.enum(["both", "deps", "dependents", "undirected"]).optional(),
   relationDepth: z.number().int().min(1).max(4).optional(),
   relationSeedTopK: z.number().int().min(1).max(5).optional(),
 };
 function expansion(input: {
   expandRelations?: boolean;
   relationDepth?: number;
+  relationDirection?: RelationsDirection;
   relationSeedTopK?: number;
 }) {
   return input.expandRelations
-    ? { depth: input.relationDepth ?? 2, seedTopK: input.relationSeedTopK }
+    ? {
+        depth: input.relationDepth ?? 2,
+        seedTopK: input.relationSeedTopK,
+        direction: input.relationDirection,
+      }
     : undefined;
 }
 

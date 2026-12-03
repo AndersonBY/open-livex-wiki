@@ -141,6 +141,14 @@ export const DomainFrontmatterSchema = z.object({
 
 export type DomainFrontmatter = z.infer<typeof DomainFrontmatterSchema>;
 
+const autoDependsOn = z
+  .array(
+    z
+      .string()
+      .regex(SCENE_REF_REGEX, "autoDependsOn entry must match <domainId>/<sceneId> in kebab-case"),
+  )
+  .optional();
+
 export const SceneFrontmatterSchema = z
   .object({
     schema: z.literal("scene-index/v1"),
@@ -151,6 +159,7 @@ export const SceneFrontmatterSchema = z
     maintainers: z.array(z.string().min(1)).min(1, "maintainers must contain at least one entry"),
     confidence: z.number().min(0).max(1),
     confidenceBreakdown: ConfidenceBreakdownSchema.optional(),
+    autoDependsOn,
     dependsOn: z.array(
       z
         .string()
@@ -183,6 +192,7 @@ export const InfrastructureFrontmatterSchema = z
     aliases: z.array(z.string().min(1)),
     summary: z.string().min(1),
     maintainers: z.array(z.string().min(1)).min(1, "maintainers must contain at least one entry"),
+    autoDependsOn,
     dependsOn: z
       .array(
         z

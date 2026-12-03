@@ -409,6 +409,31 @@ export async function validateWiki(
       }
     }
 
+    if (scene.frontmatter.autoDependsOn) {
+      const seenAuto = new Set<string>();
+      const location = { path: scene.relativePath, entityId: scene.id, field: "autoDependsOn" };
+      for (const depId of scene.frontmatter.autoDependsOn) {
+        if (seenAuto.has(depId)) {
+          issues.push({
+            ...location,
+            code: "DUPLICATE_DEPENDENCY",
+            severity: "warning",
+            message: `Scene "${scene.id}" lists duplicate dependency "${depId}" in autoDependsOn`,
+          });
+          continue;
+        }
+        seenAuto.add(depId);
+        if (!seenDeps.has(depId)) {
+          issues.push({
+            ...location,
+            code: "ORPHAN_AUTO_DEPENDENCY",
+            severity: "error",
+            message: `Scene "${scene.id}" lists "${depId}" in autoDependsOn, which is not present in dependsOn`,
+          });
+        }
+      }
+    }
+
     for (const alias of scene.frontmatter.aliases) {
       const key = alias.trim().toLowerCase();
       if (!key) {

@@ -297,6 +297,23 @@ describe("@open-livex-wiki/mcp", () => {
       expect(scenesText).toContain("demo-growth/flash-coupon");
       expect(scenesText).toContain("[PENDING_ITEMS]");
 
+      for (const relationDirection of ["undirected", "dependents"]) {
+        const expanded = await client.callTool({
+          name: "discover_scenes",
+          arguments: {
+            query: "coupon",
+            expandRelations: true,
+            relationDepth: 2,
+            relationSeedTopK: 1,
+            relationDirection,
+          },
+        });
+        expect(expanded.isError).toBeFalsy();
+        expect(extractText(expanded).includes("business-infrastructure/demo-config-sdk")).toBe(
+          relationDirection === "undirected",
+        );
+      }
+
       const domainRes = await client.callTool({
         name: "read_domain",
         arguments: { domainId: "demo-growth" },
@@ -344,7 +361,7 @@ describe("@open-livex-wiki/mcp", () => {
         name: "get_relations",
         arguments: {
           sceneId: "demo-growth/daily-check-in",
-          direction: "both",
+          direction: "undirected",
           depth: 1,
           visited: ["demo-growth/daily-check-in"],
         },

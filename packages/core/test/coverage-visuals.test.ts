@@ -5,7 +5,9 @@ import {
   extractCanonicalUnits,
   extractMetricConcepts,
   parseUnitConstraints,
+  stripUnitTerms,
 } from "../src/coverage/units.js";
+import { extractVisualFacets } from "../src/coverage/qualifiers.js";
 import {
   anchorSatisfiesVisualQuery,
   missingVisualRequirements,
@@ -156,4 +158,246 @@ describe("visual constraints", () => {
       visualRelevance(prepareVisualQuery([query]), correct),
     );
   });
+});
+
+describe("measurement and reporting qualifiers", () => {
+  it.each([
+    ["percentage points, percentage-point, pct. pts., pp, 百分点", ["percentage_points"]],
+    ["percent, percentage, pct., % and 百分比", ["percent"]],
+    ["cubic–metres, cu. m, m³, square metres, sq. m, m²", ["m3", "m2"]],
+    [
+      "GBP £ 英镑 JPY ¥ 日元 litres liters 公升 minutes 小时 days trips 人次",
+      ["gbp", "jpy", "liter", "minute", "hour", "day", "trip"],
+    ],
+    [
+      "m³∕hr, m3 per hour, 立方米每小时; EUR per each visit; 欧元每居民",
+      ["m3/h", "eur/visit", "eur/resident"],
+    ],
+    [
+      "GBP per capita USD/people EUR per MWh EUR/tonnes km ⁄ h",
+      ["gbp/capita", "usd/capita", "eur/mwh", "eur/tonne", "km/h"],
+    ],
+    [
+      "EUR/day EUR per seconds EUR / yr EUR per minutes EUR/units EUR/trips",
+      ["eur/d", "eur/s", "eur/yr", "eur/min", "eur/unit", "eur/trip"],
+    ],
+    ["EUR per Appendix B, EUR per Table 1, EUR / Appendix", ["eur"]],
+    [
+      "EUR/customers EUR per customer GBP per an operation; USD per bus; USD per class",
+      ["eur/customer", "gbp/operation", "usd/bus", "usd/class"],
+    ],
+  ] as const)("canonicalizes %s", (text, expected) =>
+    expect(extractCanonicalUnits(text)).toEqual(expected),
+  );
+
+  it("consumes negated rate expressions while retaining the reporting basis", () => {
+    const text = "excluding VAT, in EUR per visit, not EUR per resident";
+    expect(parseUnitConstraints([text])).toEqual({
+      requiredUnits: ["eur/visit"],
+      excludedUnits: ["eur/resident"],
+      cleanedTexts: ["excluding VAT, in EUR per visit,  "],
+    });
+    expect(stripUnitTerms(text).trim()).toBe("excluding VAT, in  ,");
+  });
+
+  it("extracts period, statistic, status, polarity, and segment aliases", () => {
+    expect(
+      extractVisualFacets(
+        "实际值 预计 不含税 含税 exclude nothing net of VAT gross of VAT 第二季度 1H 下半年 按季 月度 全年 95分位 平均数 median Northern weekdays weekends",
+        true,
+      ),
+    ).toEqual({
+      statuses: ["actual", "forecast"],
+      inclusions: ["exclude:tax", "include:tax", "exclude:vat", "include:vat"],
+      periods: ["q2", "h1", "h2", "monthly", "quarterly", "full_year"],
+      statistics: ["p95", "median", "mean"],
+      directions: ["north", "weekday", "weekend"],
+    });
+    expect(
+      extractVisualFacets("Capital Budget: Annual Output 全年 excluding EUR including the").periods,
+    ).toEqual([]);
+    expect(
+      extractVisualFacets("Capital Budget: Annual Output 全年 excluding EUR including the")
+        .inclusions,
+    ).toEqual([]);
+    expect(extractVisualFacets("Capital Budget").statuses).toEqual([]);
+  });
+
+  it("takes residual specifiers only from the visual request sentence", () => {
+    const q = prepareVisualQuery([
+      'Journal: ORG "Volume" figure for West District in cubic metres. Summarize other findings.',
+    ]);
+    expect(q.scopeTokens).toEqual(["west", "district"]);
+    expect(prepareVisualQuery(["Journal: ORG Sales Forecast 原图"]).scopeTokens).toEqual([]);
+    expect(
+      prepareVisualQuery(
+        ["Show figure “Annual Output” in AST 2024 (MWh) for Amber Leaf and KX-81"],
+        ["Amber Leaf"],
+      ).scopeTokens,
+    ).toEqual([]);
+    expect(prepareVisualQuery(["show the figure"])).toMatchObject({
+      hasVisualIntent: false,
+      scopeTokens: [],
+    });
+  });
+
+  it("keeps abbreviations, unit objects, document identifiers and sentence boundaries out of residuals", () => {
+    const q = prepareVisualQuery([
+      "Show figure for West District incl. VAT in cu. m and AX-12.3. Average other findings.",
+    ]);
+    expect(q.scopeTokens).toEqual(["west", "district"]);
+    expect(q.facets.inclusions).toEqual(["include:vat"]);
+    const unitObject = prepareVisualQuery(["Show figure including EUR for each district"]);
+    expect(unitObject.facets.inclusions).toEqual([]);
+    expect(unitObject.scopeTokens).toEqual(["district"]);
+  });
+
+  it.each([
+    ["p95", "95th percentile"],
+    ["m3/h", "m³ per hour"],
+  ])("treats %s as a visual measurement across source editions", (qualifier, caption) => {
+    const doc = scene("series-2025", "SERIES 2025");
+    doc.frontmatter.anchors = [figure("FIG-2", `Recorded Levels (${caption})`)];
+    const result = evaluateRouteCoverage(corpus(doc), {
+      query: `SERIES 2025 "Recorded Levels" figure in ${qualifier}`,
+    });
+    expect(result.coveredTargets).toEqual(["SERIES 2025"]);
+    expect(result.missingTargets).toEqual([]);
+    expect(result.decision).toBe("fast_path");
+  });
+});
+
+const qualifierPairs = [
+  ["Service Cost", "in EUR per visit", "EUR per resident"],
+  ["Storage Volume", "for West District in cubic metres", "East District in cubic metres"],
+  ["Capital Budget", "audited actuals", "budget forecast"],
+  ["Index Shift", "in percentage points", "percent change"],
+  ["Hourly Flow", "in m³/h", "in m³"],
+  ["Invoice Total", "excluding VAT", "including VAT"],
+  ["Activity Summary", "Q4 only", "full year"],
+  ["Waiting Time", "95th percentile in minutes", "median in minutes"],
+] as const;
+
+it("checks residual words at word boundaries in anchor metadata", () => {
+  const q = prepareVisualQuery(["Show the figure for West District in cubic metres"]);
+  const wrong = figure("FIG-1", "Western districts (m³)");
+  const right = { ...wrong, symbol: "district" };
+  expect(anchorSatisfiesVisualQuery(wrong, "figure", q, [wrong]).reasons).toEqual([
+    "missing qualifier district",
+  ]);
+  expect(anchorSatisfiesVisualQuery(right, "figure", q, [right]).ok).toBe(true);
+  expect(visualRelevance(q, right)).toBeGreaterThan(visualRelevance(q, wrong));
+});
+
+it("ranks a qualified scope note above its section and the otherwise identical decoy", () => {
+  const doc = scene("archive", "Monthly review");
+  const section: Anchor = {
+    kind: "section",
+    handle: "SEC-1",
+    sectionTitle: "AX-12",
+    file: "report.pdf",
+    pageRange: [8, 8],
+  };
+  const asset = { ...section, kind: "figure" as const, caption: "Balance" };
+  doc.frontmatter.anchors = [
+    section,
+    { ...asset, handle: "FIG-1", scopeNote: "forecast" },
+    { ...asset, handle: "FIG-2", scopeNote: "actual" },
+  ];
+  const result = evaluateRouteCoverage(corpus(doc), {
+    query: 'AX-12 "Balance" figure for audited actuals',
+  });
+  expect(result.decision).toBe("fast_path");
+  expect(result.evidenceHandles.map((h) => h.handle)).toEqual(["FIG-2", "SEC-1", "FIG-1"]);
+});
+
+it("requires one scene to supply all named figures when no source is specified", () => {
+  const docs = ["Figure 1", "Figure 2"].map((caption, i) => {
+    const doc = scene(`part-${i}`, "Catalog");
+    doc.frontmatter.anchors = [figure(`FIG-${i + 1}`, caption)];
+    return doc;
+  });
+  const result = evaluateRouteCoverage(corpus(...docs), {
+    query: "Catalog: Figure 1 and Figure 2",
+  });
+  expect(result.matchedScenes).toHaveLength(2);
+  expect(result.coveredTargets).toEqual([]);
+  expect(result.missingModalities).toEqual(["figure"]);
+});
+
+describe.each(qualifierPairs)("%s visual evidence", (title, qualifier, decoyBasis) => {
+  const correct = figure("FIG-2", `${title} — ${qualifier}`);
+  const decoy = figure("FIG-1", `${title} — ${decoyBasis}`);
+  for (const size of [1, 8]) {
+    describe.each(["explicit target", "inferred target", "no target"] as const)(
+      `${size} scene(s), %s`,
+      (mode) => {
+        it.each(["both", "target", "decoy"] as const)("%s", (state) => {
+          const edition = "SERIES 2025";
+          const docs = Array.from({ length: size }, (_, i) =>
+            scene(`report-${i}`, `${edition} ${title} part ${i}`),
+          );
+          if (size > 1) docs[0]!.frontmatter.anchors = [figure("cover", "Publication cover")];
+          // The relevant scene is last. Siblings without this visual still cover the edition.
+          docs.at(-1)!.frontmatter.anchors =
+            state === "both" ? [decoy, correct] : [state === "target" ? correct : decoy];
+          const query = `Show the "${title}" figure ${qualifier}${mode === "inferred target" ? ` in ${edition}` : ""}.`;
+          const result = evaluateRouteCoverage(corpus(...docs), {
+            query,
+            ...(mode === "explicit target" ? { targets: [edition] } : {}),
+          });
+          expect(result.matchedScenes).toHaveLength(size);
+          expect(result.coveredTargets).toEqual(mode === "no target" ? [] : [edition]);
+          expect(result.missingTargets).toEqual([]);
+          if (state === "decoy") {
+            expect(result.decision).toBe("escalate_to_agent");
+            expect(result.missingModalities).toEqual(["figure"]);
+            expect(result.reasons.join(" ")).toContain(
+              `${docs.at(-1)!.id} (missing "${title}" matching`,
+            );
+          } else {
+            expect(result.decision, result.reasons.join(" ")).toBe("fast_path");
+            expect(result.evidenceHandles[0]).toMatchObject({
+              handle: "FIG-2",
+              sceneId: docs.at(-1)!.id,
+            });
+          }
+        });
+      },
+    );
+  }
+});
+
+it("requires a section-aligned witness for each edition × entity, across sibling scenes", () => {
+  const docs = ["SERIES 2024", "SERIES 2025"].flatMap((edition, year) =>
+    ["AX-12", "BX-24"].map((entity, i) => {
+      const doc = scene(`report-${year}-${i}`, edition);
+      const section: Anchor = {
+        kind: "section",
+        file: "report.pdf",
+        sectionTitle: entity,
+        pageRange: [8, 8],
+      };
+      doc.frontmatter.anchors = [
+        section,
+        { ...figure(`FIG-${year}-${i}`, "Revenue Trend"), file: section.file, pageRange: [8, 8] },
+      ];
+      return doc;
+    }),
+  );
+  const run = () =>
+    evaluateRouteCoverage(corpus(...docs), {
+      query: 'SERIES 2024 and SERIES 2025, AX-12 and BX-24: "Revenue Trend" figure',
+    });
+  expect(run().decision).toBe("fast_path");
+  for (const doc of docs) {
+    const asset = doc.frontmatter.anchors![1]!;
+    asset.pageRange = [1, 1];
+    const result = run();
+    expect(result.decision).toBe("escalate_to_agent");
+    expect(result.reasons.join(" ")).toContain(
+      `${doc.id}: ${doc.frontmatter.anchors![0]!.sectionTitle}`,
+    );
+    asset.pageRange = [8, 8];
+  }
 });

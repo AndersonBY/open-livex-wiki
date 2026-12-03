@@ -1,5 +1,3 @@
-import { escapeRegExp } from "../utils/regexp.js";
-
 // One left-to-right scan consumes the longest unit at each position in either language.
 const units: Record<string, string> = {
   mwh: "mwh|megawatt[- ]hours?|兆瓦时",
@@ -11,7 +9,8 @@ const units: Record<string, string> = {
   kw: "kw|kilowatts?|千瓦",
   gw: "gw|gigawatts?|吉瓦",
   tw: "tw|terawatts?|太瓦",
-  percent: "%|percent(?:age)?|百分比",
+  percentage_points: "percentage[- ]points?|pct\\.?\\s*pts?\\.?|pp|百分点",
+  percent: "%|percent(?:age)?(?!\\s*[- ]?points?)|pct\\.?(?!\\s*pts?)|百分比",
   usd: "usd|us\\$|美元",
   eur: "eur|€|欧元",
   cny: "cny|rmb|人民币",
@@ -22,6 +21,16 @@ const units: Record<string, string> = {
   khz: "khz",
   mhz: "mhz",
   ghz: "ghz",
+  gbp: "gbp|£|英镑",
+  jpy: "jpy|¥|日元",
+  m3: "m3|cubic[- ](?:metre|meter)s?|cu\\.?\\s*m|立方米",
+  m2: "m2|square[- ](?:metre|meter)s?|sq\\.?\\s*m|平方米",
+  liter: "lit(?:re|er)s?|公升",
+  second: "seconds?|secs?|秒",
+  minute: "minutes?|mins?|分钟",
+  hour: "hours?|hrs?|小时",
+  day: "days?",
+  trip: "trips?|人次|趟次|乘次",
 };
 
 const concepts: Record<string, string> = {
@@ -37,13 +46,11 @@ const concepts: Record<string, string> = {
   budget: "budget|预算",
 };
 
-function vocabularyPattern(entries: Record<string, string>, literal = false) {
+function vocabularyPattern(entries: Record<string, string>) {
   return Object.entries(entries)
     .map(([key, values]) => {
-      const forms = values.split("|").map((value) => {
-        if (/\p{Script=Han}/u.test(value)) return value;
-        return `(?<![a-z0-9])(?:${literal ? escapeRegExp(value) : value})(?![a-z0-9])`;
-      });
+      const [latin, ...forms] = values.split(/\|(?=\p{Script=Han})/u);
+      forms.unshift(`(?<![a-z0-9])(?:${latin})(?![a-z0-9])`);
       return `(?<${key}>${forms.join("|")})`;
     })
     .join("|");
@@ -51,9 +58,8 @@ function vocabularyPattern(entries: Record<string, string>, literal = false) {
 
 const negation = String.raw`(?:\b(?:not|excluding|except|without|rather\s+than|instead\s+of)\s+(?:in\s+)?|(?:而不是|而非|不是|不含|非)\s*)`;
 const unitPattern = vocabularyPattern(units);
-const metricPattern = vocabularyPattern(concepts, true);
-const unitRegex = new RegExp(unitPattern, "gi");
-const excludedRegex = new RegExp(`${negation}(?:${unitPattern})`, "gi");
+const metricPattern = vocabularyPattern(concepts);
+const unitRegex = new RegExp(`(?<negated>${negation})?(?:${unitPattern})`, "gi");
 const metricRegex = new RegExp(metricPattern, "gi");
 const excludedMetricRegex = new RegExp(`${negation}(?:${metricPattern})`, "gi");
 
@@ -65,26 +71,112 @@ function keys(text: string, regex: RegExp): string[] {
   return [...found];
 }
 
-export function extractCanonicalUnits(text: string): string[] {
-  return keys(text, unitRegex);
+function normalizeUnitText(text: string): string {
+  return text
+    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, (digit) => String("⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(digit)))
+    .replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g, "-")
+    .replace(/[⁄∕]/g, "/");
 }
 
-export function stripUnitTerms(text: string): string {
-  return text.replace(unitRegex, " ");
+const denominatorAliases = {
+  h: "h hr hrs hour hours 小时",
+  s: "s sec secs second seconds 秒",
+  min: "min mins minute minutes 分钟",
+  d: "d day days 天",
+  yr: "yr yrs year years 年",
+  capita: "person persons people capita 人",
+  visit: "visit visits 人次",
+  resident: "resident residents 居民",
+  trip: "trip trips 趟次 乘次",
+  unit: "unit units",
+  km: "km",
+  m2: "m2",
+  m3: "m3",
+  kg: "kg",
+  tonne: "tonne tonnes",
+};
+const denominators = new Map(
+  Object.entries(denominatorAliases).flatMap(([key, forms]) =>
+    forms.split(" ").map((form) => [form, key] as const),
+  ),
+);
+
+function normalizeRateDenominator(raw: string): string {
+  const lower = raw.toLowerCase();
+  return (
+    denominators.get(lower) ??
+    (/^[a-z]{3,}s$/.test(lower) && !/(?:ss|us)$/.test(lower) ? lower.slice(0, -1) : lower)
+  );
+}
+
+const denominatorSymbol =
+  /^(?:h|hrs?|mins?|s|secs?|d|yrs?|km|m[23]|kg|[kmgt]?wh?|[kmg]?hz|usd|eur|cny|gbp|jpy)$/i;
+
+function rateSuffix(text: string): RegExpExecArray | null {
+  const per = /^[ \t]+per[ \t]+(?:(?:a|an|each)[ \t]+)?([a-z][a-z0-9-]{0,18})(?![\w-])/i.exec(text);
+  if (per && (per[1] === per[1]!.toLowerCase() || denominatorSymbol.test(per[1]!))) return per;
+  const slash = /^[ \t]*\/[ \t]*([A-Za-z0-9\u4e00-\u9fff]{1,18})(?![A-Za-z0-9_])/.exec(text);
+  if (slash && (!/\s/.test(slash[0]) || denominators.has(normalizeRateDenominator(slash[1]!))))
+    return slash;
+  return /^[ \t]*每[ \t]*(人次|居民|人|户|小时|分钟|秒|天|年|公里|千米|平方米|立方米)/.exec(text);
+}
+
+function* scanUnits(text: string) {
+  const scanner = new RegExp(unitRegex);
+  for (let match = scanner.exec(text); match; match = scanner.exec(text)) {
+    const base = Object.keys(units).find((key) => match.groups![key] !== undefined)!;
+    const suffix = rateSuffix(text.slice(scanner.lastIndex));
+    scanner.lastIndex += suffix?.[0].length ?? 0;
+    yield {
+      key: suffix ? `${base}/${normalizeRateDenominator(suffix[1]!)}` : base,
+      start: match.index,
+      end: scanner.lastIndex,
+      excluded: !!match.groups!.negated,
+    };
+  }
+}
+
+export function extractCanonicalUnits(text: string): string[] {
+  return [...new Set(Array.from(scanUnits(normalizeUnitText(text)), (unit) => unit.key))];
+}
+
+export function stripUnitTerms(input: string): string {
+  const text = normalizeUnitText(input);
+  let cleaned = "";
+  let end = 0;
+  for (const unit of scanUnits(text)) {
+    cleaned += `${text.slice(end, unit.start)} `;
+    end = unit.end;
+  }
+  return cleaned + text.slice(end);
 }
 
 export function parseUnitConstraints(texts: readonly string[]) {
+  const positive = new Set<string>();
   const excludedUnits = new Set<string>();
-  const cleanedTexts = texts.map((text) => {
-    for (const key of keys(text, excludedRegex)) excludedUnits.add(key);
-    return text.replace(excludedRegex, " ").replace(excludedMetricRegex, " ");
+  const cleanedTexts = texts.map((input) => {
+    const text = normalizeUnitText(input);
+    let cleaned = "";
+    let end = 0;
+    for (const unit of scanUnits(text)) {
+      if (!unit.excluded) {
+        positive.add(unit.key);
+        continue;
+      }
+      excludedUnits.add(unit.key);
+      cleaned += `${text.slice(end, unit.start)} `;
+      end = unit.end;
+    }
+    return (cleaned + text.slice(end)).replace(excludedMetricRegex, " ");
   });
-  const requiredUnits = extractCanonicalUnits(cleanedTexts.join("\n")).filter(
-    (unit) => !excludedUnits.has(unit),
-  );
+  const requiredUnits = [...positive].filter((unit) => !excludedUnits.has(unit));
   return { requiredUnits, excludedUnits: [...excludedUnits], cleanedTexts };
 }
 
 export function extractMetricConcepts(text: string): string[] {
   return keys(text.replace(excludedMetricRegex, " "), metricRegex);
+}
+
+export function stripMetricTerms(text: string): string {
+  return text.replace(metricRegex, " ");
 }

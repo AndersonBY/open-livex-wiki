@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { loadWiki, parseFrontmatterMarkdown } from "@open-livex-wiki/core";
 import { expect, it } from "vitest";
 import { runCli } from "../src/index.js";
 
@@ -26,7 +27,7 @@ it.each([
   { flags: [], edges: 1, ambiguous: true },
   { flags: ["--link-refs", "--ref-scope", "series-year"], edges: 1, ambiguous: true },
   { flags: ["--no-link-refs"], edges: 0, ambiguous: false },
-  { flags: ["--ref-scope", "global"], edges: 3, ambiguous: false },
+  { flags: ["--ref-scope", "global"], edges: 2, ambiguous: false },
 ])("ingests a multi-document wiki with $flags", async ({ flags, edges, ambiguous }) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "olw-link-"));
   try {
@@ -47,7 +48,11 @@ it.each([
     const ingested = await invoke(root, ...command, ...flags);
     expect(ingested).toMatchObject({
       code: 0,
-      data: { linkedEdgeCount: edges, ambiguousReferenceCodes: ambiguous ? ["QA-123"] : [] },
+      data: {
+        linkedEdgeCount: edges,
+        ambiguousReferenceCodes: ambiguous ? ["QA-123"] : [],
+        skippedHubCodes: [],
+      },
     });
     const validated = await invoke(root, "validate", "--strict");
     expect(validated.code, JSON.stringify(validated.data)).toBe(0);
@@ -64,11 +69,23 @@ it.each([
         "reports/ledger",
       ]);
     }
-    const existing = path.join(root, "domains", "reports", "ledger", "index.md");
+    const existing = path.join(root, "domains", "reports", "appendix", "index.md");
     const before = await fs.readFile(existing, "utf8");
+    await fs.utimes(existing, 1, 1);
     await fs.writeFile(path.join(docs, "2024-d.md"), "# Memo\n\nNotes\n\nAlso see QA-123.\n");
     expect(await invoke(root, ...command)).toMatchObject({ code: 0, data: { linkedEdgeCount: 2 } });
     expect(await fs.readFile(existing, "utf8")).toBe(before);
+    expect((await fs.stat(existing)).mtimeMs).toBe(1000);
+    const ledger = (await loadWiki(root)).scenes.get("reports/ledger")!;
+    expect(ledger.frontmatter).toMatchObject({
+      dependsOn: ["reports/memo", "reports/zirconium"],
+      autoDependsOn: ["reports/memo", "reports/zirconium"],
+    });
+    const rebuilt = path.join(root, "rebuilt");
+    await fs.mkdir(rebuilt);
+    await fs.writeFile(path.join(rebuilt, "wiki.config.yaml"), "name: test\ndomainsDir: domains\n");
+    expect((await invoke(rebuilt, ...command)).code).toBe(0);
+    expect(await dependencyState(root)).toEqual(await dependencyState(rebuilt));
     expect((await invoke(root, ...command, "--ref-scope", "invalid")).code).toBe(1);
     for (const args of [
       ["discover", "--expand-relations", "0"],
@@ -82,6 +99,90 @@ it.each([
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+async function dependencyState(root: string) {
+  const { scenes } = await loadWiki(root);
+  return Object.fromEntries(
+    [...scenes].map(([id, { frontmatter }]) => [
+      id,
+      {
+        dependsOn: frontmatter.dependsOn,
+        autoDependsOn: frontmatter.autoDependsOn,
+      },
+    ]),
+  );
+}
+
+it.each(["batch", "split"])(
+  "reconciles generated and manual links through %s force updates",
+  async (mode) => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "olw-link-lifecycle-"));
+    try {
+      const manifest = path.join(root, "manifest.json");
+      await fs.writeFile(path.join(root, "wiki.config.yaml"), "name: test\ndomainsDir: domains\n");
+      const docs = [
+        { file: "Alpha-2024-first.txt", sceneId: "a", title: "First" },
+        { file: "Alpha-2025-second.txt", sceneId: "b", title: "Second" },
+        { file: "Alpha-2025-third.txt", sceneId: "c", title: "Third" },
+      ];
+      async function ingest(selected: typeof docs, force = false) {
+        await fs.writeFile(manifest, JSON.stringify({ documents: selected }));
+        expect(
+          await invoke(
+            root,
+            "ingest-docs",
+            manifest,
+            "--domain",
+            "reports",
+            ...(force ? ["--force"] : []),
+          ),
+        ).toMatchObject({ code: 0 });
+      }
+      await fs.writeFile(path.join(root, docs[0]!.file), "Accession QA-123.");
+      await fs.writeFile(path.join(root, docs[1]!.file), "Correction to 2024 accession QA-123.");
+      await fs.writeFile(path.join(root, docs[2]!.file), "Accession XY-321.");
+      if (mode === "batch") await ingest(docs);
+      else for (const doc of docs) await ingest([doc]);
+      const initial = await dependencyState(root);
+      expect(initial).toEqual({
+        "reports/a": { dependsOn: ["reports/b"], autoDependsOn: ["reports/b"] },
+        "reports/b": { dependsOn: [], autoDependsOn: undefined },
+        "reports/c": { dependsOn: [], autoDependsOn: undefined },
+      });
+      await ingest(docs);
+      expect(await dependencyState(root)).toEqual(initial);
+      await ingest(docs, true);
+      expect(await dependencyState(root)).toEqual(initial);
+
+      const peerPath = path.join(root, "domains", "reports", "a", "index.md");
+      const raw = await fs.readFile(peerPath, "utf8");
+      const edited = `${raw.replace("dependsOn:\n", "dependsOn:\n  - reports/c\n")}\nHand-written note.  \r\n`;
+      await fs.writeFile(peerPath, edited);
+      await fs.writeFile(path.join(root, docs[1]!.file), "Revised accession XY-321.");
+      await ingest(mode === "batch" ? docs : [docs[1]!], true);
+      const revised = await dependencyState(root);
+      expect(revised).toEqual({
+        "reports/a": { dependsOn: ["reports/c"], autoDependsOn: undefined },
+        "reports/b": { dependsOn: ["reports/c"], autoDependsOn: ["reports/c"] },
+        "reports/c": { dependsOn: [], autoDependsOn: undefined },
+      });
+      const peer = await fs.readFile(peerPath, "utf8");
+      expect(peer).not.toContain("autoDependsOn:");
+      if (mode === "split")
+        expect(parseFrontmatterMarkdown(peer).content).toBe(
+          parseFrontmatterMarkdown(edited).content,
+        );
+      await ingest(docs, true);
+      expect(await dependencyState(root)).toEqual(revised);
+      expect(
+        (await invoke(root, "relations", "reports/a", "--depth", "2", "--direction", "undirected"))
+          .data.visited,
+      ).toEqual(["reports/a", "reports/c", "reports/b"]);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  },
+);
 
 it("links reference codes found only in manifest source files", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "olw-manifest-link-"));
@@ -97,6 +198,36 @@ it("links reference codes found only in manifest source files", async () => {
       code: 0,
       data: { linkedEdgeCount: 1 },
     });
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+it("removes generated edges when an appended document makes the reference a hub", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "olw-hub-"));
+  try {
+    await fs.writeFile(path.join(root, "wiki.config.yaml"), "name: test\ndomainsDir: domains\n");
+    const docs = path.join(root, "inputs");
+    await fs.mkdir(docs);
+    const add = (id: number) =>
+      fs.writeFile(path.join(docs, `record-${id}.md`), `# Record ${id}\n\nQA-123.\n`);
+    for (let id = 1; id <= 8; id++) await add(id);
+    const args = ["ingest-docs", docs, "--domain", "reports"];
+    expect(await invoke(root, ...args)).toMatchObject({
+      code: 0,
+      data: { linkedEdgeCount: 7, skippedHubCodes: [] },
+    });
+    await add(9);
+    expect(await invoke(root, ...args)).toMatchObject({
+      code: 0,
+      data: {
+        linkedEdgeCount: 0,
+        skippedHubCodes: [{ code: "QA-123", sceneCount: 9 }],
+      },
+    });
+    for (const links of Object.values(await dependencyState(root))) {
+      expect(links).toEqual({ dependsOn: [], autoDependsOn: undefined });
+    }
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
