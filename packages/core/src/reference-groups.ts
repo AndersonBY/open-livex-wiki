@@ -26,11 +26,11 @@ const precedingYear =
   /(?:^|[^\d])(?:fy\s*)?(19[7-9]\d|20[0-4]\d)(?:\s*(?:年度|年|版))?(?:\s+[A-Za-z\u4e00-\u9fff-]{1,20}){0,3}\s*$/i;
 const followingYear = /^\s*\(\s*(?:fy\s*)?(19[7-9]\d|20[0-4]\d)\s*\)/i;
 
-function extractReferenceOccurrences(text: string): Array<{ code: string; citedYear?: string }> {
+function extractReferenceOccurrences(text: string) {
   const clean = normalizeReferenceDashes(text).replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, (url) =>
     " ".repeat(url.length),
   );
-  const occurrences: Array<{ code: string; citedYear?: string }> = [];
+  const occurrences: Array<{ code: string; citedYear?: string; start: number; end: number }> = [];
   let previousEnd = 0;
   for (const match of clean.matchAll(codePattern)) {
     const [, prefix, number, separator, suffix] = match;
@@ -47,10 +47,20 @@ function extractReferenceOccurrences(text: string): Array<{ code: string; citedY
       .pop()!;
     const citedYear = followingYear.exec(clean.slice(end))?.[1] ?? precedingYear.exec(clause)?.[1];
     const code = [prefix, number, ...(suffix ? [suffix] : [])].join("-").toUpperCase();
-    occurrences.push({ code, citedYear });
+    occurrences.push({ code, citedYear, start, end });
     previousEnd = end;
   }
   return occurrences;
+}
+
+export function stripReferenceCodes(text: string): string {
+  let cursor = 0;
+  const parts: string[] = [];
+  for (const { start, end } of extractReferenceOccurrences(text)) {
+    parts.push(text.slice(cursor, start), " ");
+    cursor = end;
+  }
+  return parts.join("") + text.slice(cursor);
 }
 
 export function extractReferenceCodes(text: string): string[] {
@@ -76,6 +86,15 @@ function isDateLabel(label: string): boolean {
   return /\d/.test(label) && /^[\d\s,./:年月至日–—-]+$/.test(label.replace(monthName, ""));
 }
 
+function isValidIssuerLabel(label: string): boolean {
+  return (
+    /\p{L}/u.test(label) &&
+    !isDateLabel(label) &&
+    normalizeReferenceCode(label) === undefined &&
+    /\p{L}/u.test(stripReferenceCodes(label))
+  );
+}
+
 function namespaceParts(meta: ReferenceNamespaceMeta) {
   const title = normalizeReferenceDashes(meta.title ?? "");
   const basename = normalizeReferenceDashes(
@@ -93,7 +112,7 @@ function namespaceParts(meta: ReferenceNamespaceMeta) {
   const yearAt = basename.search(yearPattern);
   const titlePrefix = title.includes("|") ? title.split("|")[0]!.trim() : "";
   let issuer = "";
-  if (titlePrefix && !isDateLabel(titlePrefix)) issuer = titlePrefix;
+  if (isValidIssuerLabel(titlePrefix)) issuer = titlePrefix;
   if (!issuer && !datePrefix && yearAt > 0)
     issuer = basename.slice(0, yearAt).replace(/[\s_-]+$/, "");
   if (!issuer && datePrefix) {
@@ -102,7 +121,7 @@ function namespaceParts(meta: ReferenceNamespaceMeta) {
   }
   if (!issuer && !datePrefix && basename.includes("_")) {
     const prefix = basename.split("_")[0]!.trim();
-    if (!isDateLabel(prefix)) issuer = prefix;
+    if (isValidIssuerLabel(prefix)) issuer = prefix;
   }
   if (
     !issuer &&
@@ -180,6 +199,7 @@ export interface ReferenceGroup {
 export function scopedReferenceGroups(
   scenes: Iterable<ReferenceLinkCandidateScene>,
   scopeMode: ReferenceScopeMode,
+  options: { excludeDocBoilerplate?: boolean } = {},
 ) {
   const counts = new Map<string, number>();
   const occurrences = new Map<string, Occurrence[]>();
@@ -211,17 +231,20 @@ export function scopedReferenceGroups(
       scoped.push({ code, namespace, members: entries });
       continue;
     }
-    const frequency = new Map<string, number>();
-    const countedScenes = new Set<string>();
-    for (const { id, docKey } of entries) {
-      if (countedScenes.has(id)) continue;
-      countedScenes.add(id);
-      frequency.set(docKey, (frequency.get(docKey) ?? 0) + 1);
+    let usable = entries;
+    if (options.excludeDocBoilerplate) {
+      const frequency = new Map<string, number>();
+      const countedScenes = new Set<string>();
+      for (const { id, docKey } of entries) {
+        if (countedScenes.has(id)) continue;
+        countedScenes.add(id);
+        frequency.set(docKey, (frequency.get(docKey) ?? 0) + 1);
+      }
+      usable = entries.filter(({ docKey }) => {
+        const count = counts.get(docKey)!;
+        return count < 3 || frequency.get(docKey)! <= count / 2;
+      });
     }
-    const usable = entries.filter(({ docKey }) => {
-      const count = counts.get(docKey)!;
-      return count < 3 || frequency.get(docKey)! <= count / 2;
-    });
     const namespaces = new Map(usable.map(({ parts }) => [namespaceKey(parts), parts]));
     const dated = [...namespaces].filter(([, parts]) => parts.year);
     const groups = new Map<string, Occurrence[]>();

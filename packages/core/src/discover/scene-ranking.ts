@@ -37,6 +37,23 @@ export function filterWeakBodyOnlyHits<T extends { score?: number; matchedFields
   });
 }
 
+function domainRoutingBonuses(plan: PreparedQueryPlan, index: PrecomputedWikiIndex) {
+  const bonus = new Map<number, number>();
+  const maxSize = Math.max(4, Math.floor(index.sceneCount * 0.12));
+  const terms = new Set(plan.tokenized.groups.flatMap((g) => [g.primary, ...(g.subTokens ?? [])]));
+  for (const term of terms) {
+    const domains = index.domainIdentityMap.get(term);
+    if (!domains || domains.length > 2) continue;
+    for (const id of domains) {
+      const rows = index.domainRows.get(id);
+      if (rows && rows.length <= maxSize)
+        for (const row of rows)
+          bonus.set(row, Math.min(56, (bonus.get(row) ?? 0) + (domains.length === 1 ? 40 : 22)));
+    }
+  }
+  return bonus;
+}
+
 export function rankSceneCandidates(
   q: string,
   plan: PreparedQueryPlan,
@@ -175,6 +192,9 @@ export function rankSceneCandidates(
   const wantsChart = /\b(?:performance|charts?|figures?)\b|原图|图表/i.test(q);
   for (const row of phraseRows)
     if (!groupCounts[row] && (!scope || scope.has(row))) ordered.push(row);
+  const routing = !scope && index.domainCount >= 3 ? domainRoutingBonuses(plan, index) : undefined;
+  for (const row of routing?.keys() ?? [])
+    if (!groupCounts[row] && !phraseRows.has(row)) ordered.push(row);
   if (prune) {
     for (const row of ordered) {
       const matched = groupCounts[row]!,
@@ -196,6 +216,7 @@ export function rankSceneCandidates(
         ceilings[row]! += Math.round(
           (phraseForward.has(row) ? 120 : 58) * plan.phraseIdfMultiplier,
         );
+      ceilings[row]! += routing?.get(row) ?? 0;
       if (wantsChart) ceilings[row]! += 24;
       for (const phrase of plan.selectiveBigrams)
         if (phrase.rows.has(row)) ceilings[row]! += phrase.highBoost;
@@ -209,6 +230,11 @@ export function rankSceneCandidates(
     const groups: number[] = [];
     for (let idx = 0; idx < groupRows.length; idx++) if (groupRows[idx]!.has(row)) groups.push(idx);
     const evalRes = evaluatePreparedQuery(plan, doc, true, groups, phraseRows.has(row), row);
+    const bonus = routing?.get(row);
+    if (bonus) {
+      evalRes.score += bonus;
+      if (!evalRes.matchedFields.includes("source")) evalRes.matchedFields.push("source");
+    }
     if (evalRes.score <= 0) {
       continue;
     }

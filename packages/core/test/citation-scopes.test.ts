@@ -197,3 +197,95 @@ it("prefers canonical pages then specific anchors and reports ties within a tier
     }).valid,
   ).toBe(true);
 });
+
+it("intersects scene and handle identity with page candidates across and within tiers", () => {
+  const alpha = report(),
+    beta = scene("beta", "Beta", "Independent observation.");
+  beta.frontmatter.sources = [{ source: "archive", path: "beta.txt", pageCount: 9 }];
+  beta.frontmatter.anchors = [
+    {
+      kind: "figure",
+      file: "beta.txt",
+      pageRange: [2, 2],
+      caption: "Independent observation.",
+      handle: "FIG-301",
+    },
+  ];
+  const inputs = [
+    { ref: "library:2", sceneId: alpha.id, quote: "Opening totals." },
+    { ref: "library:2", handle: "FIG-301", quote: "Independent observation." },
+    { ref: "library:2", quote: "Independent observation." },
+    { ref: "library:2", sceneId: beta.id, handle: "FIG-2" },
+  ];
+  const check = (...extra: (typeof alpha)[]) =>
+    verifyEvidenceCitations(corpus(alpha, beta, ...extra), inputs, { requireQuote: false }).results;
+  expect(check()).toMatchObject([
+    { valid: true, resolvedSceneId: alpha.id, pageVerified: true },
+    { valid: true, resolvedSceneId: beta.id, pageVerified: true },
+    { issues: ["ambiguous_reference"] },
+    { issues: ["conflicting_reference"] },
+  ]);
+  expect(check(scene("p-002", "Page"))[0]).toMatchObject({
+    valid: true,
+    resolvedSceneId: alpha.id,
+  });
+});
+
+it("grounds nested detail prose in the nearest explicitly paged section", () => {
+  const doc = report();
+  const content = "## Notes (p.4)\n### Balance\nFirst reading.\n### Check (p.7)\nSecond reading.";
+  doc.details = [
+    {
+      name: "notes",
+      title: "Notes",
+      content,
+      raw: content,
+      filePath: "",
+      relativePath: "",
+      frontmatter: {},
+    },
+  ];
+  const results = verifyEvidenceCitations(corpus(doc), [
+    { ref: "library:4", quote: "First reading." },
+    { ref: "library:4", quote: "Second reading." },
+    { ref: "library:7", quote: "Second reading." },
+  ]).results;
+  expect(results.map((r) => r.issues)).toEqual([[], ["unverified_quote"], []]);
+});
+
+it("requires exact page prose for spanning figures and rejects sibling-only captions", () => {
+  const doc = report();
+  doc.frontmatter.anchors!.push({
+    kind: "figure",
+    file: "Ledger.pdf",
+    handle: "FIG-303",
+    pageRange: [2, 7],
+    caption: "Span caption.",
+  });
+  doc.chains[0]!.markdown += "\n- **Figure**: [FIG-2] `alpha` (p.2) — Opening totals.";
+  const verify = (input: { handle?: string; ref?: string; quote: string }) =>
+    verifyEvidenceCitations(corpus(doc), [input]).results[0];
+  expect(verify({ handle: "FIG-303", quote: "Span caption." })).toMatchObject({
+    valid: true,
+    sceneVerified: true,
+    pageVerified: false,
+  });
+  for (const handle of ["FIG-303", undefined])
+    expect(verify({ handle, ref: "library:4", quote: "Span caption." })).toMatchObject({
+      issues: ["page_unverified"],
+      sceneVerified: true,
+      pageVerified: false,
+    });
+  expect(verify({ handle: "FIG-303", ref: "library:2", quote: "Opening totals." })).toMatchObject({
+    issues: ["unverified_quote"],
+    sceneVerified: false,
+  });
+  expect(verify({ handle: "FIG-303", ref: "library:2", quote: "Local passage." })).toMatchObject({
+    valid: true,
+    pageVerified: true,
+  });
+  expect(verify({ handle: "DOC-1", ref: "library:2", quote: "Opening totals." })).toMatchObject({
+    valid: true,
+    pageVerified: true,
+  });
+});

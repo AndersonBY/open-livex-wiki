@@ -361,6 +361,12 @@ export function createProgram(ctx?: CliContext): Command {
       "Ingest a document corpus (JSON bookmark-outline manifest or directory of .md/.txt files) into sha256-pinned scene-index/v1 scenes with section/figure anchors",
     )
     .option("--preserve-unmarked-derived", "Keep unmarked legacy dependencies as manual")
+    .option(
+      "--keep-edge <edge>",
+      "Keep a specific directed dependency (from->to) as manual (repeatable)",
+      collectRepeatable,
+      [],
+    )
     .option("--link-refs", "Link documents sharing scoped references")
     .option("--no-link-refs", "Disable cross-document reference linking")
     .option("--ref-scope <mode>", "Reference scope: auto, series-year, or global", "auto")

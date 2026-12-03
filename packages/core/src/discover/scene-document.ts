@@ -1,5 +1,5 @@
 import { containsDate, explicitInstants } from "./timestamps.js";
-import type { Anchor, MatchedAnchorSummary, SceneDoc } from "../types.js";
+import type { Anchor, DomainDoc, MatchedAnchorSummary, SceneDoc } from "../types.js";
 import { toPosixPath } from "../utils/paths.js";
 import { normalizeDesignatorToken, scanDesignators } from "./designators.js";
 import type {
@@ -145,6 +145,7 @@ function chainTerms(chain: SceneDoc["chains"][number]): string[] {
 
 export class SceneSearchRow {
   readonly identity: string;
+  private readonly domainPrefixLength: number;
   readonly structured: string;
   private joined?: string;
   readonly body: string;
@@ -168,6 +169,7 @@ export class SceneSearchRow {
   constructor(
     readonly scene: SceneDoc,
     readonly normalize: typeof normalizeDesignatorToken,
+    parentDomain?: DomainDoc,
   ) {
     const meta = scene.frontmatter;
     this.id = scene.id.toLowerCase();
@@ -190,8 +192,16 @@ export class SceneSearchRow {
       if (anchor.repo) this.repoRaw.push(anchor.repo);
       if (anchor.source) this.sourceRaw.push(anchor.source);
     }
+    const domainLexicalTerms = parentDomain
+      ? [
+          ...(parentDomain.frontmatter.title.toLowerCase() === scene.domainId.toLowerCase()
+            ? []
+            : [parentDomain.frontmatter.title]),
+          ...parentDomain.frontmatter.aliases,
+        ]
+      : EMPTY_LIST;
     this.paths =
-      anchors.length || this.repoRaw.length || this.sourceRaw.length
+      anchors.length || this.repoRaw.length || this.sourceRaw.length || domainLexicalTerms.length
         ? [
             anchors.flatMap(collectAnchorSearchStrings).map(toPathTerm),
             [...new Set(this.repoRaw)].map(toPathTerm),
@@ -209,7 +219,16 @@ export class SceneSearchRow {
         identity.push(path.lower);
         if (path.base.length >= 3) this.reverse.push(path.base);
       }
-    this.identity = identity.join("\n");
+    const domainPaths = domainLexicalTerms.map(toPathTerm);
+    const prefix = domainPaths.map((term) => `${term.lower}\n`).join("");
+    if (domainPaths.length) {
+      this.paths[2]!.push(...domainPaths);
+      this.reverse.push(
+        ...domainPaths.map((term) => term.lower).filter((term) => term.length >= 2),
+      );
+    }
+    this.identity = prefix + identity.join("\n");
+    this.domainPrefixLength = prefix.length;
     this.details = scene.details.length
       ? scene.details.map((detail) => detail.content.toLowerCase())
       : EMPTY_LIST;
@@ -224,9 +243,10 @@ export class SceneSearchRow {
     const support = other.length ? `${summary}\n${other.join("\n").toLowerCase()}` : summary;
     this.structured = `${this.identity}\n${support}`;
     this.body = scene.content.toLowerCase();
-    if (containsDate(this.structured) || this.rawSources.some(containsDate)) {
+    const sceneStructured = this.structured.slice(this.domainPrefixLength);
+    if (containsDate(sceneStructured) || this.rawSources.some(containsDate)) {
       const keys = new Set<string>();
-      for (const source of [this.structured, ...this.rawSources])
+      for (const source of [sceneStructured, ...this.rawSources])
         for (const { key } of explicitInstants(source)) keys.add(key);
       if (keys.size) this.body = [this.body, ...keys].join("\n");
     }
@@ -240,6 +260,11 @@ export class SceneSearchRow {
       ...this.details,
     ].join("\n");
     return this.joined;
+  }
+
+  // Domain metadata routes discovery but is not evidence supplied by this scene.
+  get coverageText(): string {
+    return this.text.slice(this.domainPrefixLength);
   }
 
   contains(term: string): boolean {

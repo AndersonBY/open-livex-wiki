@@ -326,6 +326,7 @@ it.each([
   "canonical-migrate",
   "canonical-keep",
   "canonical-ingest",
+  "canonical-ingest-edge",
 ])(
   "preserves a hand-written coincident dependency through %s and a source change",
   async (mode) => {
@@ -343,7 +344,7 @@ it.each([
         for (const d of docs) await fs.writeFile(path.join(root, d.file), d.summary);
         await fs.writeFile(manifest, JSON.stringify({ documents: docs }));
         expect(
-          await invoke(root, "ingest-docs", manifest, "--domain", "reports", "--force", ...flags),
+          await invoke(root, "ingest-docs", ...flags, manifest, "--domain", "reports", "--force"),
         ).toMatchObject({ code: 0 });
       };
       await ingest("--no-link-refs");
@@ -377,6 +378,15 @@ it.each([
       } else if (mode === "canonical-ingest") {
         await ingest("--preserve-unmarked-derived");
         expect((await dependencyState(root))[from]?.autoDependsOn).toEqual([]);
+      }
+      if (mode === "canonical-ingest-edge") {
+        await ingest("--keep-edge", `${from} -> ${to}`, "--keep-edge", `${to}->${from}`);
+        expect((await dependencyState(root))[from]?.autoDependsOn).toEqual([]);
+        expect((await dependencyState(root))[to]?.autoDependsOn).toBeUndefined();
+        await ingest();
+        expect((await invoke(root, "refs", "audit")).data.edges).toMatchObject([
+          { from, to, status: "attributed_manual" },
+        ]);
       }
       docs[1]!.summary = "Changed QB-789.";
       await ingest();
@@ -553,3 +563,107 @@ it("traces an unlinked chain and verifies citations through the CLI", async () =
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+it.each(["manifest", "directory"])(
+  "preserves exact form-feed page evidence during %s ingestion",
+  async (mode) => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "olw-pagination-"));
+    try {
+      await fs.writeFile(path.join(root, "wiki.config.yaml"), "name: test\ndomainsDir: domains\n");
+      const docs = path.join(root, "inputs");
+      await fs.mkdir(docs);
+      const file = "ledger.txt",
+        source = path.join(docs, file);
+      const manifest = path.join(root, "manifest.json");
+      const quote = "The balance was confirmed.";
+      await fs.writeFile(
+        manifest,
+        JSON.stringify({
+          localPath: "inputs",
+          documents: [
+            {
+              sceneId: "ledger",
+              file,
+              sections: [
+                {
+                  title: "Panel",
+                  pageRange: [4, 7],
+                  figures: [
+                    { assetId: "panel", handle: "FIG-303", pageRange: [4, 7], caption: quote },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+      );
+      const command = [
+        "ingest-docs",
+        mode === "manifest" ? manifest : docs,
+        "--domain",
+        "board",
+        "--no-link-refs",
+        "--force",
+      ];
+      const plain = "# Ledger\r\n\r\nOpening.";
+      await fs.writeFile(source, plain);
+      const ingest = async () => expect((await invoke(root, ...command)).code).toBe(0);
+      await ingest();
+      const index = path.join(root, "domains/board/ledger/index.md");
+      const pages = path.join(path.dirname(index), "pages.md");
+      const initial = await fs.readFile(index);
+      await expect(fs.stat(pages)).rejects.toMatchObject({ code: "ENOENT" });
+      const bodies = [
+        plain,
+        "",
+        "Third.",
+        "Fourth.",
+        "Fifth.",
+        "Sixth.",
+        `## Reading\n\n${quote}`,
+        "Eighth.",
+        "Ninth.",
+      ];
+      await fs.writeFile(source, bodies.join("\f"));
+      await ingest();
+      const detail = await fs.readFile(pages, "utf8");
+      expect(detail.match(/^## Page \d+ \(p\.\d+\)$/gm)).toHaveLength(9);
+      expect(detail).toContain(`## Page 7 (p.7)\n\n## Reading\n\n${quote}`);
+      await fs.utimes(pages, 1, 1);
+      await ingest();
+      expect((await fs.stat(pages)).mtimeMs).toBe(1000);
+      const evidence = (mode === "manifest" ? [undefined, "FIG-303"] : [undefined]).flatMap(
+        (handle) => [4, 5, 6, 7].map((p) => ({ ref: "board:" + p, handle, quote })),
+      );
+      const results = (await invoke(root, "verify-citations", "-c", JSON.stringify(evidence))).data
+        .results;
+      for (const [i, input] of evidence.entries())
+        expect(results[i]).toMatchObject(
+          input.ref === "board:7"
+            ? { valid: true, pageVerified: true }
+            : { issues: ["unverified_quote"], sceneVerified: true, pageVerified: false },
+        );
+      if (mode === "manifest")
+        expect(
+          (
+            await invoke(
+              root,
+              "verify-citations",
+              "-c",
+              JSON.stringify([{ handle: "FIG-303", quote }]),
+            )
+          ).data.results[0],
+        ).toMatchObject({ valid: true, sceneVerified: true, pageVerified: false });
+      await fs.writeFile(source, plain);
+      await ingest();
+      await expect(fs.stat(pages)).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await fs.readFile(index)).toEqual(initial);
+      const manualPages = "# Ledger annotations\n\nReviewed by the panel.\n";
+      await fs.writeFile(pages, manualPages);
+      await ingest();
+      expect(await fs.readFile(pages, "utf8")).toBe(manualPages);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  },
+);

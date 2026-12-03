@@ -29,6 +29,7 @@ export function registerInspectionTools(
         domainId: z.string().optional(),
         seedSceneIds: strings.optional(),
         codes: strings.optional(),
+        includeAllTerminals: z.boolean().optional(),
         seedTopK: z.number().int().positive().optional(),
         maxSteps: z.number().int().nonnegative().optional(),
         limit: z.number().int().positive().optional(),

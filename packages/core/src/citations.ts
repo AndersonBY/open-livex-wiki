@@ -50,7 +50,15 @@ function indexPages(scenes: Iterable<SceneDoc>) {
     for (const s of scene.frontmatter.sources ?? [])
       if (s.pageCount) range(documents, 1, s.pageCount, 5000);
   }
-  return (key: string) => canonical.get(key) ?? specific.get(key) ?? documents.get(key);
+  return {
+    tiered: (key: string) => canonical.get(key) ?? specific.get(key) ?? documents.get(key),
+    all: (key: string) =>
+      new Set([
+        ...(canonical.get(key) ?? []),
+        ...(specific.get(key) ?? []),
+        ...(documents.get(key) ?? []),
+      ]),
+  };
 }
 
 export function verifyEvidenceCitations(
@@ -92,7 +100,7 @@ export function verifyEvidenceCitations(
     if (/^[a-zA-Z][\w-]*:\d+$/.test(entry)) {
       const key = extractPageTokens(entry)[0];
       if (key === item.normalizedPageRef) return true;
-      const ids = key && pageOwners(key);
+      const ids = key && pageOwners.tiered(key);
       const scene = item.resolvedSceneId && scenes.get(item.resolvedSceneId);
       return !!(
         scene &&
@@ -112,10 +120,11 @@ export function verifyEvidenceCitations(
       if (!item.issues.includes(code)) item.issues.push(code);
     };
     let anchor: Anchor | undefined;
+    const constraints: Set<string>[] = [];
+    let pageKey: string | undefined;
     function identify(id: string | undefined) {
       if (!id || !scenes.has(id)) issue("unknown_reference");
-      else if (item.resolvedSceneId && item.resolvedSceneId !== id) issue("conflicting_reference");
-      else item.resolvedSceneId = id;
+      else constraints.push(new Set([id]));
     }
     function resolveHandle(h: string) {
       const metadata = delivered.get(h);
@@ -125,15 +134,13 @@ export function verifyEvidenceCitations(
       item.matchedHandle = h;
       anchor = metadata ?? anchors.get(h);
     }
-    function resolvePage(key: string) {
-      const ids = pageOwners(key);
+    function resolvePage(key: string, constrained = false) {
+      const ids = constrained ? pageOwners.all(key) : pageOwners.tiered(key);
       if (!ids?.size) issue("unknown_reference");
-      else if (ids.size > 1) issue("ambiguous_reference");
       else {
-        identify(ids.values().next().value);
-        if (item.normalizedPageRef && item.normalizedPageRef !== key)
-          issue("conflicting_reference");
-        item.normalizedPageRef = key;
+        if (pageKey && pageKey !== key) issue("conflicting_reference");
+        pageKey = key;
+        constraints.push(ids);
       }
     }
     const quote = input.quote?.trim() ? normalize(input.quote) : undefined;
@@ -169,12 +176,12 @@ export function verifyEvidenceCitations(
         issue("ambiguous_reference");
       else if (scenes.has(ref)) identify(ref);
       else if (hasHandle(unwrap(ref))) resolveHandle(unwrap(ref));
-      else if (tokens[0]) resolvePage(tokens[0]);
+      else if (tokens[0]) resolvePage(tokens[0], !!handle || (!!sceneId && scenes.has(sceneId)));
       else {
         const candidates = filenameCandidates(ref);
-        if (item.resolvedSceneId) {
-          if (!candidates.some((s) => s.id === item.resolvedSceneId))
-            issue(candidates.length ? "conflicting_reference" : "unknown_reference");
+        if (sceneId || handle) {
+          if (!candidates.length) issue("unknown_reference");
+          else constraints.push(new Set(candidates.map((s) => s.id)));
         } else if (
           candidates.length ||
           (!/\b[\w+.-]+:\/\//.test(ref) && /\.[a-z0-9]{1,6}$/i.test(ref))
@@ -188,6 +195,15 @@ export function verifyEvidenceCitations(
       }
     }
     if (!sceneId && !handle && !ref) issue("unknown_reference");
+    if (!item.issues.length && constraints[0]) {
+      const ids = [...constraints[0]].filter((id) => constraints.every((set) => set.has(id)));
+      if (!ids.length) issue("conflicting_reference");
+      else if (ids.length > 1) issue("ambiguous_reference");
+      else {
+        item.resolvedSceneId = ids[0];
+        if (pageKey) item.normalizedPageRef = pageKey;
+      }
+    }
     const scene = item.resolvedSceneId && scenes.get(item.resolvedSceneId);
     if (scene && !item.issues.length) {
       const sole = soleScenePageRef(scene);
@@ -197,7 +213,11 @@ export function verifyEvidenceCitations(
         if (range ? p < range[0] || p > range[1] : sole && sole !== item.normalizedPageRef)
           issue("conflicting_reference");
       } else if (!item.normalizedPageRef) {
-        const key = range && range[0] === range[1] ? `${scene.domainId}:${range[0]}` : sole;
+        const key = range
+          ? range[0] === range[1]
+            ? `${scene.domainId}:${range[0]}`
+            : undefined
+          : sole;
         if (key) item.normalizedPageRef = key;
       }
       if (!item.issues.length) {

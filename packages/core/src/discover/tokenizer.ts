@@ -8,6 +8,12 @@ import {
 
 const QUERY_PUNCT_SPLIT_REGEX = /[\s,;，；、。？?！!|\\()（）[\]【】<>:："'`]+/;
 
+const FUNCTION_WORDS = new Set(
+  "the and for with from into onto upon within without through across after before between during about what which when where whose whom how many much were was are been being have has had does did can could would should shall there their theirs these those this that than then also both each".split(
+    " ",
+  ),
+);
+
 const NUMBERED_LABEL =
   /\b(?:figures?|fig|tables?|tab|tbl|section|sec|chapter|chap|appendix|part|exhibit|chart)[ \t]+(?:\d{1,4}[a-z]?|[ivxlcdm]{1,5}|[a-d])\b/i;
 
@@ -272,7 +278,7 @@ export function tokenizeDiscoveryQuery(query: string): TokenizedDiscoveryQuery {
     }
     const cleanedOriginal = rawTok.trim().replace(/^[._#-]+|[._#-]+$/g, "");
     const t = cleanedOriginal.toLowerCase();
-    if (!t || seenPrimary.has(t)) {
+    if (!t || seenPrimary.has(t) || (rawSegments.length >= 3 && FUNCTION_WORDS.has(t))) {
       return;
     }
     if (isPureCjk(t)) {

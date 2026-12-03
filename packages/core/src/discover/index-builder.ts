@@ -15,6 +15,8 @@ import { CJK_CHAR_REGEX } from "./tokenizer.js";
 
 export interface PrecomputedWikiIndex {
   domainCount: number;
+  domainIdentityMap: Map<string, string[]>;
+  domainRows: Map<string, number[]>;
   sceneCount: number;
   scenes: SceneSearchRow[];
   sceneById: ReadonlyMap<string, SceneSearchRow>;
@@ -250,6 +252,17 @@ function indexCjk(index: PrecomputedWikiIndex, text: string, row: number): void 
   }
 }
 
+function addIdentityTokens(terms: Set<string>, text: string) {
+  for (const [token] of text
+    .toLowerCase()
+    .matchAll(/[a-z0-9]{3,}|[\u3400-\u9fff\uf900-\ufaff]+/g)) {
+    if (/^(?:19[7-9]\d|20[0-4]\d|pdf|md|txt|json|csv)$/.test(token)) continue;
+    terms.add(token);
+    if (CJK_CHAR_REGEX.test(token))
+      for (let i = 1; i < token.length; i++) terms.add(token.slice(i - 1, i + 1));
+  }
+}
+
 export function getPrecomputedWikiIndex(wiki: LoadedWiki): PrecomputedWikiIndex {
   const cached = WIKI_INDEX_CACHE.get(wiki);
   if (
@@ -267,6 +280,8 @@ export function getPrecomputedWikiIndex(wiki: LoadedWiki): PrecomputedWikiIndex 
     sceneCount: wiki.scenes.size,
     scenes,
     sceneById,
+    domainIdentityMap: new Map(),
+    domainRows: new Map(),
     cjkBigramPostings: new Map(),
     designatorPostings: new Map(),
     reversePostings: new Map(),
@@ -284,9 +299,27 @@ export function getPrecomputedWikiIndex(wiki: LoadedWiki): PrecomputedWikiIndex 
     }
     return canonical.get(raw);
   };
+  const identities = new Map<string, Set<string>>();
+  for (const domain of wiki.domains.values()) {
+    const tokens = new Set<string>();
+    for (const field of [domain.domainId, domain.frontmatter.title, ...domain.frontmatter.aliases])
+      addIdentityTokens(tokens, field);
+    identities.set(domain.domainId, tokens);
+  }
   for (const scene of wiki.scenes.values()) {
     const row = scenes.length;
-    const prep = new SceneSearchRow(scene, normalize);
+    const prep = new SceneSearchRow(scene, normalize, wiki.domains.get(scene.domainId));
+    post(index.domainRows, scene.domainId, row);
+    const path = scene.frontmatter.sources?.[0]?.path;
+    const terms = identities.get(scene.domainId);
+    if (path && terms)
+      addIdentityTokens(
+        terms,
+        toPosixPath(path)
+          .split("/")
+          .at(-1)!
+          .replace(/\.[^.]+$/, ""),
+      );
     scenes.push(prep);
     sceneById.set(scene.id, prep);
     indexCjk(index, prep.structured, row);
@@ -296,6 +329,12 @@ export function getPrecomputedWikiIndex(wiki: LoadedWiki): PrecomputedWikiIndex 
     post(index.collapsedPostings, prep.shortId.replace(/[^a-z0-9]+/g, ""), row);
     post(index.collapsedPostings, prep.title.replace(/[^a-z0-9]+/g, ""), row);
   }
+  for (const [id, tokens] of identities)
+    for (const token of tokens) {
+      const domains = index.domainIdentityMap.get(token);
+      if (domains) domains.push(id);
+      else index.domainIdentityMap.set(token, [id]);
+    }
   for (const key of index.reversePostings.keys()) {
     const first = key.slice(0, 2);
     let lengths = index.reverseLengths.get(first);
@@ -337,7 +376,7 @@ export function inspectSceneCoverageData(
     return undefined;
   }
   return {
-    allTextLower: found.entry.doc.allTextLower,
+    allTextLower: found.coverageText,
     designators: found.entry.doc.designators.all,
   };
 }
