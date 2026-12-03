@@ -69,6 +69,10 @@ export const RepositoryRefSchema = z.object({
 export type RepositoryRef = z.infer<typeof RepositoryRefSchema>;
 
 export const CorpusSourceRefSchema = z.object({
+  ingestDigest: z
+    .string()
+    .regex(SHA256_HEX_REGEX, "ingestDigest must be a 64-character hexadecimal SHA-256 digest")
+    .optional(),
   source: z.string().min(1),
   path: z.string().min(1).optional(),
   sha256: z
@@ -106,6 +110,16 @@ export const AnchorSchema = z
       .refine(([s, e]) => s <= e, "pageRange start must be <= end")
       .optional(),
     caption: z.string().min(1).optional(),
+    mediaPath: z
+      .string()
+      .min(1)
+      .refine(isSafeContainedRelativePath, "mediaPath must be a safe contained relative POSIX path")
+      .refine((value) => !value.includes("\\"), "mediaPath must use POSIX separators")
+      .optional(),
+    mediaSha256: z
+      .string()
+      .regex(SHA256_HEX_REGEX, "mediaSha256 must be a 64-character hexadecimal SHA-256 digest")
+      .optional(),
     sectionTitle: z.string().min(1).optional(),
     assetId: z.string().min(1).optional(),
     handle: z

@@ -1,3 +1,5 @@
+import { soleScenePageRef } from "./citation-grounding.js";
+import { maskRemotes } from "./discover/designators.js";
 import { isPureCjk, tokenizeDiscoveryQuery } from "./discover/tokenizer.js";
 import { discoverScenes, sceneItem } from "./discover.js";
 import {
@@ -40,6 +42,7 @@ export interface TraceReferenceStep {
   code: string;
   candidateCount: number;
   suppressedTerminalCount: number;
+  suppressedSceneIds: string[];
   retainedSceneIds: string[];
   novelCodes: string[];
 }
@@ -49,6 +52,7 @@ export interface TraceReferencesResult {
   steps: TraceReferenceStep[];
   searchedCodes: string[];
   suppressedTerminalCount: number;
+  suppressedSceneIds: string[];
   exhaustedBudget: boolean;
 }
 interface WikiReferenceIndex {
@@ -166,8 +170,12 @@ function extractSubstantiveSceneLines(scene: SceneDoc): string {
 
 function terminalTemplate(substantive: string) {
   const stripped = stripReferenceCodes(substantive);
+  const signed = stripped
+    .replace(/(?<![\p{L}\p{N}])[-−–]\s*(\d+(?:[.,]\d+)?)/gu, " neg_$1 ")
+    .replace(/\(\s*(\d+(?:[.,]\d+)?)\s*\)/g, " neg_$1 ")
+    .replace(/(?<![\p{L}\p{N}])\+\s*(\d+(?:[.,]\d+)?)/gu, " pos_$1 ");
   return {
-    templateKey: (stripped.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" "),
+    templateKey: (signed.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []).join(" "),
     hasQuantity: /\b\d+(?:[.,]\d+)?\b/.test(stripped),
   };
 }
@@ -177,6 +185,28 @@ const terminalPriority = (a: TraceCandidate, b: TraceCandidate) =>
   Number(b.hasQuantity) - Number(a.hasQuantity);
 const byTerminalPriority = (a: TraceCandidate, b: TraceCandidate) =>
   terminalPriority(a, b) || compareMatches(a.match, b.match);
+
+function collectCertifiedSceneIds(wiki: LoadedWiki, sceneIds: Iterable<string>): Set<string> {
+  const byPage = new Map<string, string>();
+  for (const scene of wiki.scenes.values()) {
+    const page = soleScenePageRef(scene);
+    if (page) byPage.set(page, scene.id);
+  }
+  const certified = new Set<string>();
+  for (const id of sceneIds) {
+    const scene = wiki.scenes.get(id)!;
+    const text = maskRemotes(
+      [scene.frontmatter.title, scene.frontmatter.summary, scene.content].join("\n"),
+    );
+    for (const match of text.matchAll(/(?<![\w/-])([a-zA-Z][\w-]*):(\d+)(?![\w/-])/g)) {
+      const target = byPage.get(`${match[1]}:${Number(match[2])}`);
+      if (target) certified.add(target);
+    }
+    for (const [target] of text.matchAll(/\b([a-z0-9-]+)\/([a-z0-9-]+)\b/gi))
+      if (wiki.scenes.has(target)) certified.add(target);
+  }
+  return certified;
+}
 
 export function traceReferences(
   wiki: LoadedWiki,
@@ -216,6 +246,7 @@ export function traceReferences(
   const unseen = (r: ScopedCode) => !searched.has(key(r)) && !searched.has(key({ code: r.code }));
   const tokens = substantiveTokens(options);
   const deferred: { candidate: TraceCandidate; stepIndex: number; step: number }[] = [];
+  const suppressed: typeof deferred = [];
   let truncated = false;
   for (let step = 1; step <= maxSteps && frontier.length && accepted.size < limit; step++) {
     const next: ScopedCode[] = [];
@@ -270,12 +301,22 @@ export function traceReferences(
       }
       for (const t of terminals)
         t.discriminative = t.tokens.filter((token) => tokenCounts.get(token)! <= 2).length;
-      const usableTerminals = terminals.filter(
-        (t) =>
+      const suppressedSceneIds: string[] = [];
+      let certified: Set<string> | undefined;
+      const usableTerminals = terminals.filter((candidate) => {
+        if (
           options.includeAllTerminals ||
-          templateCounts.get(t.templateKey)! < 3 ||
-          t.discriminative > 0,
-      );
+          templateCounts.get(candidate.templateKey)! < 3 ||
+          candidate.discriminative ||
+          candidate.hasQuantity
+        )
+          return true;
+        certified ??= collectCertifiedSceneIds(wiki, accepted.keys());
+        if (certified.has(candidate.match.id)) return true;
+        suppressedSceneIds.push(candidate.match.id);
+        suppressed.push({ candidate, stepIndex: steps.length, step });
+        return false;
+      });
       let retained: TraceCandidate[];
       if (bridges.length) {
         const promoted = [];
@@ -299,13 +340,25 @@ export function traceReferences(
       steps.push({
         step,
         code: ref.code,
-        suppressedTerminalCount: terminals.length - usableTerminals.length,
+        suppressedSceneIds,
+        suppressedTerminalCount: suppressedSceneIds.length,
         candidateCount: candidates.length,
         retainedSceneIds: chosen.map((c) => c.match.id),
         novelCodes: [...new Set(chosen.flatMap((c) => c.novel.map((r) => r.code)))],
       });
     }
     frontier = next.filter(unseen);
+  }
+  if (suppressed.length) {
+    const certified = collectCertifiedSceneIds(wiki, accepted.keys());
+    for (const record of suppressed) {
+      const id = record.candidate.match.id;
+      if (certified.has(id) && !accepted.has(id)) deferred.push(record);
+    }
+    for (const step of steps) {
+      step.suppressedSceneIds = step.suppressedSceneIds.filter((id) => !certified.has(id));
+      step.suppressedTerminalCount = step.suppressedSceneIds.length;
+    }
   }
   deferred.sort(
     (a, b) =>
@@ -328,6 +381,7 @@ export function traceReferences(
     scenes: [...accepted.values()],
     steps,
     searchedCodes: [...searchedCodes],
+    suppressedSceneIds: steps.flatMap((s) => s.suppressedSceneIds),
     suppressedTerminalCount: steps.reduce((sum, s) => sum + s.suppressedTerminalCount, 0),
     exhaustedBudget: truncated || frontier.some(unseen),
   };

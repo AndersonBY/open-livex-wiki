@@ -89,8 +89,58 @@ function framedPages(normalized: string): string[] | undefined {
   if (pages.length) return pages;
 }
 
+function legacyFramedPages(text: string, expectedCount?: number): string[] | undefined {
+  const rest = text.replace(/^# Source Pages\n(?:<!-- olw-page-lengths:[^\n]*-->\n)?\n/, "");
+  const first = /^## Page 1 \(p\.1\)(?:\n\n|\n?$)/.exec(rest);
+  if (!first) return;
+  const heading = /## Page (\d+) \(p\.\1\)(?:\n\n|\n?$)/y;
+  const candidates: { page: number; divider: number; body: number }[] = [];
+  const earliest = [{ page: 1, divider: 0, body: first[0].length }];
+  for (let offset = first[0].length; ; ) {
+    const divider = rest.indexOf("\n\n## Page ", offset);
+    if (divider < 0) break;
+    offset = divider + 2;
+    heading.lastIndex = offset;
+    const match = heading.exec(rest);
+    if (!match) continue;
+    const candidate = { page: Number(match[1]), divider, body: heading.lastIndex };
+    candidates.push(candidate);
+    if (candidate.page === earliest.length + 1 && divider >= earliest.at(-1)!.body)
+      earliest.push(candidate);
+  }
+  const count =
+    expectedCount !== undefined && earliest.length >= expectedCount
+      ? expectedCount
+      : candidates.length && earliest.length === candidates.length + 1
+        ? earliest.length
+        : !candidates.length && (expectedCount === undefined || expectedCount === 1)
+          ? 1
+          : 0;
+  if (!count) return;
+  let next = rest.length;
+  let page = count;
+  for (let index = candidates.length - 1; index >= 0 && page > 1; index--) {
+    const candidate = candidates[index]!;
+    if (candidate.page !== page || candidate.body > next) continue;
+    if (candidate !== earliest[page - 1]) return;
+    next = candidate.divider;
+    page--;
+  }
+  return earliest
+    .slice(0, count)
+    .map(({ body }, index) =>
+      index + 1 < count
+        ? rest.slice(body, earliest[index + 1]!.divider)
+        : rest.slice(body).replace(/\n$/, ""),
+    );
+}
+
 function* attributedPassages(scene: SceneDoc) {
+  const hasSourcePages = scene.details.some(
+    (detail) => detail.name === "pages" && /^# Source Pages\r?\n/.test(detail.content),
+  );
   for (const chain of scene.chains) {
+    if (hasSourcePages && /^Section \d+:/.test(chain.title)) continue;
     const page = singlePageTag(chain.title);
     if (page !== undefined) yield { page, markdown: chain.markdown, chain: true };
   }
@@ -98,15 +148,15 @@ function* attributedPassages(scene: SceneDoc) {
     // Each generated page contains verbatim source Markdown, including its own headings.
     if (detail.name === "pages" && /^# Source Pages\r?\n/.test(detail.content)) {
       const normalized = detail.content.replace(/\r\n/g, "\n");
-      const pages = framedPages(normalized);
+      const expectedCount =
+        scene.frontmatter.sources?.[0]?.pageCount ??
+        scene.frontmatter.anchors?.find((a) => a.kind === "document")?.pageRange?.[1];
+      const pages = framedPages(normalized) ?? legacyFramedPages(normalized, expectedCount);
       if (pages) {
         for (const [i, markdown] of pages.entries())
           yield { page: i + 1, markdown, verbatimPage: true };
         continue;
       }
-      const sections = normalized.split(/^## Page (\d+) \(p\.\1\)\r?$/gm);
-      for (let i = 1; i < sections.length; i += 2)
-        yield { page: Number(sections[i]), markdown: sections[i + 1]!, verbatimPage: true };
       continue;
     }
     const rootPage = singlePageTag(detail.title);

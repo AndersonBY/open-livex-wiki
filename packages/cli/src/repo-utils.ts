@@ -209,7 +209,7 @@ export function assertTargetWithinRoot(
  */
 export async function writeFileAtomic(
   targetPath: string,
-  content: string,
+  content: string | Uint8Array,
   rootDir?: string,
 ): Promise<void> {
   const resolvedTarget = path.resolve(targetPath);

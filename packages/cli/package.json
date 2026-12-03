@@ -42,6 +42,7 @@
     "@open-livex-wiki/graph-ui": "workspace:*",
     "@open-livex-wiki/mcp": "workspace:*",
     "commander": "^13.1.0",
+    "pdfjs-dist": "5.7.284",
     "picocolors": "^1.1.1"
   }
 }

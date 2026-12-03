@@ -25,18 +25,21 @@ const IDF_SCALING_MIN_SCENES = 8;
 interface GroupIdfProfile {
   multiplier: number;
   docRatio: number;
+  rareAnchorBonus: number;
 }
 
 function computeIdfProfileForGroup(
   index: PrecomputedWikiIndex,
   group: TokenizedQueryGroup,
-  scope?: Set<number>,
+  scope: Set<number> | undefined,
+  activeSize: number,
 ): GroupIdfProfile {
   const totalScenes = scope?.size ?? index.sceneCount;
 
   const count = (rows: readonly number[]) =>
     scope ? rows.filter((row) => scope.has(row)).length : rows.length;
-  let effectiveDf = count(termRows(index, group.primary));
+  const primaryRows = termRows(index, group.primary);
+  let effectiveDf = count(primaryRows);
   if (group.canonicalInstant)
     effectiveDf = Math.max(effectiveDf, count(termRows(index, group.canonicalInstant)));
   if (group.designators && group.designators.length > 0) {
@@ -71,9 +74,22 @@ function computeIdfProfileForGroup(
 
   const clampedDf = Math.max(1, effectiveDf);
   const docRatio = clampedDf / totalScenes;
-  if (!scope && totalScenes < IDF_SCALING_MIN_SCENES) return { docRatio, multiplier: 1 };
+  const rawDf = primaryRows.length;
+  const rareAnchorBonus =
+    !scope &&
+    activeSize >= 16 &&
+    !group.isStrippedStem &&
+    group.primary.length >= 4 &&
+    rawDf >= 1 &&
+    rawDf <= 2
+      ? rawDf === 1
+        ? 300
+        : 150
+      : 0;
+  if (!scope && totalScenes < IDF_SCALING_MIN_SCENES)
+    return { docRatio, multiplier: 1, rareAnchorBonus };
   if (scope && (docRatio > 0.55 || docRatio <= 0.2))
-    return { docRatio, multiplier: docRatio > 0.55 ? 0.24 : 2.0 };
+    return { docRatio, multiplier: docRatio > 0.55 ? 0.24 : 2.0, rareAnchorBonus };
   const normIdf = Math.log((totalScenes + 1) / (clampedDf + 0.5)) / Math.log(totalScenes + 1);
 
   let mult: number;
@@ -92,6 +108,7 @@ function computeIdfProfileForGroup(
   return {
     multiplier: Math.max(0.35, Math.min(2.2, mult)),
     docRatio,
+    rareAnchorBonus,
   };
 }
 
@@ -126,6 +143,7 @@ export function buildPreparedQueryPlan(
   query: string,
   index: PrecomputedWikiIndex,
   scope?: Set<number>,
+  activeSize = scope?.size ?? index.sceneCount,
 ): PreparedQueryPlan {
   const tokenized = tokenizeDiscoveryQuery(query);
   collectQueryPostings(index, tokenized.groups);
@@ -135,7 +153,9 @@ export function buildPreparedQueryPlan(
     scope
       ? termRows(index, term).filter((row) => scope.has(row)).length
       : getSceneTermDf(index, term);
-  const groupIdf = tokenized.groups.map((g) => computeIdfProfileForGroup(index, g, scope));
+  const groupIdf = tokenized.groups.map((g) =>
+    computeIdfProfileForGroup(index, g, scope, activeSize),
+  );
 
   const subTokenProfiles = new Map<string, GroupIdfProfile>();
   const subTokenIdfMultipliers = tokenized.groups.map((group) => {
@@ -145,7 +165,12 @@ export function buildPreparedQueryPlan(
       if (!subTokenProfiles.has(primary))
         subTokenProfiles.set(
           primary,
-          computeIdfProfileForGroup(index, { primary, twoGrams: [], threeGrams: [] }, scope),
+          computeIdfProfileForGroup(
+            index,
+            { primary, twoGrams: [], threeGrams: [] },
+            scope,
+            activeSize,
+          ),
         );
       sum += subTokenProfiles.get(primary)!.multiplier;
     }
@@ -303,13 +328,14 @@ export function evaluatePreparedQuery(
   }
 
   const groupScores: number[] = [];
+  let rareAnchorBonusSum = 0;
   let matchedGroupCount = 0;
   let verbatimTechIdCount = 0;
   let specificMatchedGroupCount = 0;
 
   for (const gIdx of relevantGroups ?? tokenized.groups.keys()) {
     const group = tokenized.groups[gIdx]!;
-    const idfProfile = groupIdf[gIdx] ?? { multiplier: 1, docRatio: 0 };
+    const idfProfile = groupIdf[gIdx]!;
     let multiplier = idfProfile.multiplier;
     let isSpecificGroup = !useCorpusIdf || idfProfile.docRatio <= 0.35;
 
@@ -365,6 +391,14 @@ export function evaluatePreparedQuery(
       }
     }
 
+    const matchedLeadingSubject =
+      primaryHit.bestScore > 0 &&
+      (doc.titleLower === effectivePrimaryTerm ||
+        doc.titleLower.startsWith(effectivePrimaryTerm) ||
+        doc.idLower === effectivePrimaryTerm ||
+        doc.shortIdLower === effectivePrimaryTerm ||
+        doc.aliasesLower.includes(effectivePrimaryTerm));
+    if (matchedLeadingSubject) rareAnchorBonusSum += idfProfile.rareAnchorBonus;
     let bestTriScore = 0;
     let secondTriScore = 0;
     const triFields = new Set<string>();
@@ -566,13 +600,15 @@ export function evaluatePreparedQuery(
     bodySnippetTerms.push(sb.phrase);
   }
 
-  const combinedScore = Math.max(
-    weightedPhraseScore,
-    topGroupSum +
-      multiTokenBonus +
-      selectivePhraseBonus +
-      (tokenized.groups.length > 1 ? Math.round(weightedPhraseScore * 0.35) : 0),
-  );
+  const combinedScore =
+    rareAnchorBonusSum +
+    Math.max(
+      weightedPhraseScore,
+      topGroupSum +
+        multiTokenBonus +
+        selectivePhraseBonus +
+        (tokenized.groups.length > 1 ? Math.round(weightedPhraseScore * 0.35) : 0),
+    );
 
   const orderedFields = FIELD_DISPLAY_ORDER.filter((f) => allMatchedFields.has(f));
 

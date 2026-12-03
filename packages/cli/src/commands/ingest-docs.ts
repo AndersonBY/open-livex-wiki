@@ -1,12 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
-  type Anchor,
-  AnchorSchema,
   type CorpusSourceRef,
   type SkippedHubCode,
-  extractReferenceLabels,
-  computeFileSha256,
   DomainFrontmatterSchema,
   extractDesignatorMentions,
   isSafeContainedRelativePath,
@@ -28,10 +24,9 @@ import {
   writeWikiConfigFile,
 } from "../repo-utils.js";
 import {
-  buildPaginatedDetailMarkdown,
   buildSceneMarkdown,
+  buildDocumentAnchors,
   collectTextDocuments,
-  extractDocumentOutline,
   isGeneratedPageDetail,
   isRegularFile,
   oneLine,
@@ -42,7 +37,6 @@ import {
 import {
   IngestError,
   type IngestManifestDocument,
-  sectionAssets,
   parseIngestManifest,
 } from "./ingest-docs/manifest.js";
 
@@ -51,6 +45,9 @@ import {
   type PendingScene,
   syncReferences,
 } from "./ingest-docs/reference-sync.js";
+import { prepareDocument, type PreparedDocument } from "./ingest-docs/prepare.js";
+import { prepareMedia } from "./ingest-docs/media.js";
+import { ingestDigest, isCurrent } from "./ingest-docs/invalidation.js";
 
 export { extractDocumentOutline, slugifyKebab } from "./ingest-docs/documents.js";
 export {
@@ -115,16 +112,11 @@ function fail(ctx: CliContext, json: boolean | undefined, msg: string): undefine
   return undefined;
 }
 
-interface PlannedScene {
+interface PlannedScene extends PreparedDocument {
   doc: IngestManifestDocument;
   sceneId: string;
-  sha256?: string;
 }
 
-/**
- * `olw ingest-docs <inputPath>` — zero-dependency document corpus ingestion.
- * Mode 1: JSON manifest / bookmark outline (`*.json`). Mode 2: directory of `.md` / `.txt` documents.
- */
 export async function runIngestDocsCommand(
   inputPath: string,
   options: IngestDocsCommandOptions,
@@ -190,7 +182,7 @@ export async function ingestDocs(
   const domainId = options.domain?.trim() ?? "";
   if (!KEBAB_CASE_REGEX.test(domainId)) {
     throw new IngestError(
-      `Invalid or missing --domain "${domainId}". Must be lowercase kebab-case (e.g. "defense-reports").`,
+      `Invalid or missing --domain "${domainId}". Must be lowercase kebab-case.`,
     );
   }
   const sourceFlag = options.source?.trim();
@@ -231,13 +223,6 @@ export async function ingestDocs(
   let mode: "manifest" | "directory";
   let sourceDir: string;
   let manifestSource: string | undefined;
-  const sourceReferences = new Map<string, string[]>();
-  const pagination = new Map<string, { count: number; markdown: string }>();
-  function recordPagination(file: string, text: string) {
-    if (!text.includes("\f")) return;
-    const pages = text.replace(/\r\n/g, "\n").split("\f");
-    pagination.set(file, { count: pages.length, markdown: buildPaginatedDetailMarkdown(pages) });
-  }
   let documents: IngestManifestDocument[];
 
   if (inputStat.isFile() && /\.json$/i.test(resolvedInput)) {
@@ -258,25 +243,10 @@ export async function ingestDocs(
     mode = "directory";
     sourceDir = resolvedInput;
     const files = await collectTextDocuments(sourceDir, wikiDir);
-    documents = [];
-    for (const file of files) {
-      const buffer = await fs.readFile(path.join(sourceDir, file));
-      const text = buffer.toString("utf8");
-      if (buffer.length <= 4_000_000) recordPagination(file, text);
-      if (options.linkRefs !== false) sourceReferences.set(file, extractReferenceLabels(text));
-      const outline = extractDocumentOutline(text);
-      documents.push({
-        file,
-        title: outline.title ?? stripFileExt(file),
-        ...(outline.firstParagraph ? { summary: outline.firstParagraph } : {}),
-        ...(outline.sections.length > 0
-          ? { sections: outline.sections.map((title) => ({ title })) }
-          : {}),
-      });
-    }
+    documents = files.map((file) => ({ file }));
   } else {
     throw new IngestError(
-      `Unsupported input "${resolvedInput}": pass a JSON manifest (*.json) or a directory of .md/.txt documents.`,
+      `Unsupported input "${resolvedInput}": pass a JSON manifest (*.json) or a document directory.`,
     );
   }
 
@@ -329,7 +299,13 @@ export async function ingestDocs(
   // Load existing wiki to avoid alias collisions and sceneId clashes
   const existingWiki = await loadWiki(wikiDir, { strict: false });
   const aliasOwners = new Map<string, string>();
+  const managedIds = new Map<string, string>();
   for (const scene of existingWiki.scenes.values()) {
+    if (scene.domainId === domainId)
+      for (const ref of scene.frontmatter.sources ?? []) {
+        if (ref.path && ref.source.toLowerCase() === source.toLowerCase())
+          managedIds.set(ref.path, scene.sceneId);
+      }
     for (const alias of scene.frontmatter.aliases) {
       aliasOwners.set(alias.trim().toLowerCase(), scene.id);
     }
@@ -344,7 +320,14 @@ export async function ingestDocs(
         `documents[${idx}].file "${doc.file}" must be a relative path contained inside the source directory`,
       );
     }
-    let sceneId = doc.sceneId;
+    const prepared = await prepareDocument(
+      doc,
+      sourceDir,
+      mode,
+      options.linkRefs !== false,
+      warnings,
+    );
+    let sceneId = doc.sceneId ?? managedIds.get(doc.file);
     if (sceneId !== undefined && !KEBAB_CASE_REGEX.test(sceneId)) {
       throw new IngestError(`documents[${idx}].sceneId "${sceneId}" must be lowercase kebab-case`);
     }
@@ -364,27 +347,7 @@ export async function ingestDocs(
     }
     usedSceneIds.add(sceneId);
 
-    const absFile = path.resolve(sourceDir, doc.file);
-    let sha256: string | undefined;
-    if (await isRegularFile(absFile)) {
-      sha256 = await computeFileSha256(absFile);
-      if (
-        mode === "manifest" &&
-        /\.(?:md|markdown|txt|csv)$/i.test(doc.file) &&
-        (await fs.stat(absFile)).size <= 4_000_000
-      ) {
-        const text = await fs.readFile(absFile, "utf8");
-        recordPagination(doc.file, text);
-        if (options.linkRefs !== false)
-          sourceReferences.set(doc.file, extractReferenceLabels(text));
-      }
-    } else {
-      warnings.push(
-        `Document file "${doc.file}" not found under "${sourceLocalPath}"; sha256 omitted (olw validate --check-anchors will report it)`,
-      );
-    }
-    doc.pageCount ??= pagination.get(doc.file)?.count;
-    planned.push({ doc, sceneId, ...(sha256 ? { sha256 } : {}) });
+    planned.push({ doc, sceneId, ...prepared });
   }
 
   const domainsDir = config.domainsDir || "domains";
@@ -420,40 +383,56 @@ export async function ingestDocs(
     domainCreated = true;
   }
 
-  const modeLabel =
-    mode === "manifest" ? "JSON bookmark-outline manifest" : "Markdown/text heading scan";
+  const modeLabel = mode === "manifest" ? "JSON bookmark-outline manifest" : "Document directory";
   const sceneResults: IngestedSceneResult[] = [];
 
   const pending = new Map<string, PendingScene>();
+  const unmanaged = new Set<string>();
   for (const plan of planned) {
-    const { doc, sceneId, sha256 } = plan;
+    const { doc, sceneId, sha256, pagesMarkdown, pendingItems } = plan;
     const id = `${domainId}/${sceneId}`;
     const targetPath = path.resolve(wikiDir, domainsDir, domainId, sceneId, "index.md");
     assertTargetWithinRoot(wikiDir, targetPath);
     const relativePath = toPosixPath(path.relative(wikiDir, targetPath));
     const title = doc.title ?? stripFileExt(doc.file);
-    const sections = doc.sections ?? [];
-    const figureCount = sections.reduce((n, s) => n + (s.figures?.length ?? 0), 0);
+    const existingScene = existingWiki.scenes.get(id);
 
     const exists = await isRegularFile(targetPath);
     const existingOwnedId = existingWiki.scenes.has(id) ? id : undefined;
-    if (exists && !options.force) {
+    if (
+      exists &&
+      !options.force &&
+      !existingScene?.frontmatter.sources?.some(
+        (ref) => ref.source.toLowerCase() === source.toLowerCase() && ref.path === doc.file,
+      )
+    ) {
       warnings.push(`Scene "${id}" already exists at "${relativePath}"; pass --force to overwrite`);
+      unmanaged.add(id);
       sceneResults.push({
         id,
         relativePath,
         title,
         file: doc.file,
         ...(sha256 ? { sha256 } : {}),
-        sectionCount: sections.length,
-        figureCount,
+        sectionCount: doc.sections?.length ?? 0,
+        figureCount:
+          doc.sections?.reduce((count, section) => count + (section.figures?.length ?? 0), 0) ?? 0,
         aliases: existingWiki.scenes.get(id)?.frontmatter.aliases ?? [],
         status: "skipped_existing",
       });
       continue;
     }
 
-    // Aliases: explicit + designator mentions from title / filename / summary (deduped, collision-free)
+    const assets = await prepareMedia(
+      doc,
+      plan,
+      existingScene,
+      wikiDir,
+      path.posix.dirname(relativePath),
+      warnings,
+    );
+    const sections = doc.sections ?? [];
+    const figureCount = sections.reduce((n, s) => n + (s.figures?.length ?? 0), 0);
     const candidateAliases = [
       ...(doc.aliases ?? []),
       ...extractDesignatorMentions(
@@ -491,43 +470,46 @@ export async function ingestDocs(
       ...(doc.pageCount ? { pageCount: doc.pageCount } : {}),
     };
 
-    const anchors: Anchor[] = [
-      {
-        source,
+    const anchors = buildDocumentAnchors(doc, source, id);
+
+    sourceRef.ingestDigest = ingestDigest(
+      source,
+      doc,
+      sha256,
+      title,
+      summary,
+      aliases,
+      anchors,
+      pendingItems,
+      pagesMarkdown,
+    );
+    if (
+      exists &&
+      !options.force &&
+      existingScene &&
+      (await isCurrent(
+        existingScene,
+        sourceRef,
+        title,
+        summary,
+        anchors,
+        pendingItems,
+        wikiDir,
+        pagesMarkdown,
+      ))
+    ) {
+      sceneResults.push({
+        id,
+        relativePath,
+        title,
         file: doc.file,
-        kind: "document",
-        ...(doc.pageCount ? { pageRange: [1, doc.pageCount] as [number, number] } : {}),
-      },
-    ];
-    for (const section of sections) {
-      anchors.push({
-        source,
-        file: doc.file,
-        kind: "section",
-        sectionTitle: oneLine(section.title, 200),
-        ...(section.pageRange ? { pageRange: section.pageRange } : {}),
+        sha256,
+        sectionCount: sections.length,
+        figureCount,
+        aliases,
+        status: "skipped_existing",
       });
-      for (const { kind, asset: fig } of sectionAssets(section)) {
-        anchors.push({
-          source,
-          file: doc.file,
-          kind,
-          ...(fig.caption ? { caption: fig.caption } : {}),
-          assetId: fig.assetId,
-          sectionTitle: oneLine(fig.sectionTitle ?? section.title, 200),
-          ...(fig.handle ? { handle: fig.handle } : {}),
-          ...(fig.pageRange ? { pageRange: fig.pageRange } : {}),
-          ...(fig.scopeNote ? { scopeNote: oneLine(fig.scopeNote, 400) } : {}),
-        });
-      }
-    }
-    for (const [ai, anchor] of anchors.entries()) {
-      const check = AnchorSchema.safeParse(anchor);
-      if (!check.success) {
-        throw new IngestError(
-          `Invalid anchor #${ai + 1} for "${id}": ${check.error.issues.map((i) => i.message).join("; ")}`,
-        );
-      }
+      continue;
     }
 
     const frontmatter = SceneFrontmatterSchema.parse({
@@ -554,14 +536,17 @@ export async function ingestDocs(
       source,
       ...(sha256 ? { sha256 } : {}),
       modeLabel,
-      referenceLabels: sourceReferences.get(doc.file),
+      referenceLabels: plan.references,
+      tables: plan.tables,
+      pendingItems,
     });
     pending.set(id, {
       domainId,
       targetPath,
       frontmatter,
       body,
-      pagesMarkdown: pagination.get(doc.file)?.markdown,
+      pagesMarkdown,
+      assets,
     });
     sceneResults.push({
       id,
@@ -585,8 +570,11 @@ export async function ingestDocs(
           refScope,
           options.preserveUnmarkedDerived,
           options.keepEdge,
+          unmanaged,
         );
-  for (const [id, { targetPath, frontmatter, body, pagesMarkdown }] of pending) {
+  for (const [id, { targetPath, frontmatter, body, pagesMarkdown, assets }] of pending) {
+    for (const [relative, bytes] of assets)
+      await writeFileAtomic(path.resolve(wikiDir, relative), bytes, wikiDir);
     const content = ["---", stringifySafeYaml(frontmatter).trimEnd(), "---", "", body].join("\n");
     if (content !== existingWiki.scenes.get(id)?.raw)
       await writeFileAtomic(targetPath, content, wikiDir);
@@ -595,7 +583,7 @@ export async function ingestDocs(
     if (pagesMarkdown !== undefined) {
       if (pagesMarkdown !== previousPages?.raw)
         await writeFileAtomic(pagesPath, pagesMarkdown, wikiDir);
-    } else if (options.force && previousPages && isGeneratedPageDetail(previousPages)) {
+    } else if (previousPages && isGeneratedPageDetail(previousPages)) {
       assertTargetWithinRoot(wikiDir, pagesPath);
       await fs.unlink(pagesPath);
     }

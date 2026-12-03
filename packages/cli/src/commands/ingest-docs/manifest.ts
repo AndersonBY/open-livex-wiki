@@ -1,6 +1,8 @@
-import { toPosixPath } from "@open-livex-wiki/core";
+import { isSafeContainedRelativePath, SHA256_HEX_REGEX, toPosixPath } from "@open-livex-wiki/core";
 
 export interface IngestManifestFigure {
+  mediaPath?: string;
+  mediaSha256?: string;
   handle?: string;
   assetId: string;
   caption?: string;
@@ -82,6 +84,22 @@ function parseAssets(raw: unknown, where: string): IngestManifestFigure[] {
     const assetId = optString(item, "assetId", path);
     if (!assetId) throw new IngestError(`${path}.assetId is required`);
     const asset: IngestManifestFigure = { assetId };
+    if (item.mediaPath !== undefined) {
+      if (
+        typeof item.mediaPath !== "string" ||
+        item.mediaPath.includes("\\") ||
+        !isSafeContainedRelativePath(item.mediaPath)
+      )
+        throw new IngestError(`${path}.mediaPath must be a safe contained relative POSIX path`);
+      asset.mediaPath = item.mediaPath;
+    }
+    if (item.mediaSha256 !== undefined) {
+      if (typeof item.mediaSha256 !== "string" || !SHA256_HEX_REGEX.test(item.mediaSha256))
+        throw new IngestError(
+          `${path}.mediaSha256 must be a 64-character hexadecimal SHA-256 digest`,
+        );
+      asset.mediaSha256 = item.mediaSha256.toLowerCase();
+    }
     for (const key of ["caption", "handle", "sectionTitle", "scopeNote"] as const) {
       const value = optString(item, key, path);
       if (value) asset[key] = value;

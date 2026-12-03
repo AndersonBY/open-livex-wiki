@@ -358,7 +358,7 @@ export function createProgram(ctx?: CliContext): Command {
   program
     .command("ingest-docs")
     .description(
-      "Ingest a document corpus (JSON bookmark-outline manifest or directory of .md/.txt files) into sha256-pinned scene-index/v1 scenes with section/figure anchors",
+      "Ingest a document manifest or directory of Markdown, text, CSV, TSV, PDF and DOCX files into SHA-256-pinned scenes",
     )
     .option("--preserve-unmarked-derived", "Keep unmarked legacy dependencies as manual")
     .option(
@@ -370,7 +370,7 @@ export function createProgram(ctx?: CliContext): Command {
     .option("--link-refs", "Link documents sharing scoped references")
     .option("--no-link-refs", "Disable cross-document reference linking")
     .option("--ref-scope <mode>", "Reference scope: auto, series-year, or global", "auto")
-    .argument("<inputPath>", "Manifest file (*.json) or directory of .md/.txt documents")
+    .argument("<inputPath>", "Manifest file (*.json) or document directory")
     .option("-w, --wiki <dir>", "Path to wiki repository root", process.cwd())
     .requiredOption("-d, --domain <domainId>", "Target kebab-case business domain ID")
     .option(

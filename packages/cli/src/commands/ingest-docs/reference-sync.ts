@@ -15,6 +15,7 @@ import { writeFileAtomic } from "../../repo-utils.js";
 import { isGeneratedPageDetail } from "./documents.js";
 
 export interface PendingScene {
+  assets: Map<string, Buffer>;
   domainId: string;
   targetPath: string;
   frontmatter: SceneFrontmatter;
@@ -80,6 +81,7 @@ export async function syncReferences(
   scopeMode: ReferenceScopeMode,
   preserveUnmarkedDerived?: boolean,
   keepEdges?: string[],
+  unmanaged?: ReadonlySet<string>,
 ) {
   const replacements = new Map<string, ReferenceLinkCandidateScene>();
   for (const [id, scene] of pending)
@@ -108,6 +110,7 @@ export async function syncReferences(
   }
   for (const { id, dependsOn, autoDependsOn } of updates) {
     const planned = pending.get(id);
+    if (unmanaged?.has(id)) continue;
     const scene = wiki.scenes.get(id);
     const prev = scene?.frontmatter.autoDependsOn;
     const auto =

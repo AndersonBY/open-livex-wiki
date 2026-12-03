@@ -18,6 +18,7 @@ export interface PrecomputedWikiIndex {
   domainIdentityMap: Map<string, string[]>;
   domainRows: Map<string, number[]>;
   continuationNextRow: Int32Array;
+  continuationPrevRow: Int32Array;
   hasPageContinuations: boolean;
   sceneCount: number;
   scenes: SceneSearchRow[];
@@ -280,6 +281,74 @@ function addIdentityTokens(terms: Set<string>, text: string) {
   }
 }
 
+function hasIncompleteTail(body: string) {
+  const tail = body
+    .slice(-96)
+    .replace(/\s+\d+(?:\/\d+)?\s*$/, "")
+    .trimEnd();
+  return /(?:[a-z]{2,}|[,;—–-])$/.test(tail);
+}
+
+function inspectContinuationHead(body: string) {
+  const head = body
+    .slice(0, 200)
+    .replace(/^\s*\d+(?:\/\d+)?\s+/, "")
+    .trimStart();
+  const banner =
+    /^(?:##?\s*)?([^\n.!?]{1,120}?)\(\s*(?:continued|cont\.?)\s*\)[.:;—–-]?\s*([\s\S]*)$/i.exec(
+      head,
+    ) ??
+    /^(?:##?\s*)?([^\n。！？]{1,80}?)（\s*续(?:表|页)?\s*）[。：:;—–-]?\s*([\s\S]*)$/.exec(head);
+  const headerSubject = banner ? banner[1]!.trim() : "";
+  const rest = banner ? banner[2]!.trimStart() : head;
+  const midSentenceStart = /^[a-z]{2,}\b/.test(rest);
+  return {
+    headerSubject,
+    explicitContinued: !!banner,
+    midSentenceStart,
+    standaloneSlip: !hasIncompleteTail(body) && !banner && !midSentenceStart,
+  };
+}
+
+function canContinue(
+  body: string,
+  incomplete: boolean,
+  head: ReturnType<typeof inspectContinuationHead>,
+) {
+  if (incomplete && head.midSentenceStart) return true;
+  if (!head.explicitContinued || !(incomplete || head.headerSubject.length)) return false;
+  const tokens = (head.headerSubject.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter(
+    (token) =>
+      !genericIdentityTokens.has(token) &&
+      token !== "continued" &&
+      token !== "cont" &&
+      !/^\d+$/.test(token),
+  );
+  const prior = body.toLowerCase();
+  return !tokens.length || tokens.some((token) => prior.includes(token));
+}
+
+export function* continuationChain(
+  index: PrecomputedWikiIndex,
+  anchor: number,
+  maxHops: number,
+  includeBackward = false,
+) {
+  const visited = new Set([anchor]);
+  const directions = includeBackward
+    ? [index.continuationNextRow, index.continuationPrevRow]
+    : [index.continuationNextRow];
+  for (const links of directions) {
+    let row = anchor;
+    for (let hop = 1; hop <= maxHops; hop++) {
+      row = links[row]!;
+      if (row < 0 || visited.has(row)) break;
+      visited.add(row);
+      yield { row, hop };
+    }
+  }
+}
+
 function indexPageContinuations(index: PrecomputedWikiIndex): void {
   const rawPageBody = (scene: SceneDoc) =>
     scene.chains.length === 1 ? scene.chains[0]!.markdown : scene.content;
@@ -290,20 +359,31 @@ function indexPageContinuations(index: PrecomputedWikiIndex): void {
       if (match) pages.push({ row, page: Number(match[1]) });
     }
     pages.sort((left, right) => left.page - right.page);
-    for (let pos = 1; pos < pages.length; pos++) {
-      const prior = pages[pos - 1]!;
-      const next = pages[pos]!;
+    for (let pos = 0; pos + 1 < pages.length; pos++) {
+      const prior = pages[pos]!;
+      const next = pages[pos + 1]!;
       if (next.page !== prior.page + 1) continue;
-      const tail = rawPageBody(index.scenes[prior.row]!.scene)
-        .slice(-48)
-        .replace(/\s+\d+(?:\/\d+)?\s*$/, "")
-        .trimEnd();
-      const head = rawPageBody(index.scenes[next.row]!.scene)
-        .slice(0, 48)
-        .replace(/^\s*\d+(?:\/\d+)?\s+/, "")
-        .trimStart();
-      if (!/(?:[a-z]{2,}|[,;—–-])$/.test(tail) || !/^[a-z]{2,}\b/.test(head)) continue;
-      index.continuationNextRow[prior.row] = next.row;
+      const body = rawPageBody(index.scenes[prior.row]!.scene);
+      const incomplete = hasIncompleteTail(body);
+      const head = inspectContinuationHead(rawPageBody(index.scenes[next.row]!.scene));
+      let target = next;
+      if (!canContinue(body, incomplete, head)) {
+        const afterSlip = pages[pos + 2];
+        if (
+          !incomplete ||
+          !head.standaloneSlip ||
+          afterSlip?.page !== prior.page + 2 ||
+          !canContinue(
+            body,
+            incomplete,
+            inspectContinuationHead(rawPageBody(index.scenes[afterSlip.row]!.scene)),
+          )
+        )
+          continue;
+        target = afterSlip;
+      }
+      index.continuationNextRow[prior.row] = target.row;
+      index.continuationPrevRow[target.row] = prior.row;
       index.hasPageContinuations = true;
     }
   }
@@ -329,6 +409,7 @@ export function getPrecomputedWikiIndex(wiki: LoadedWiki): PrecomputedWikiIndex 
     domainIdentityMap: new Map(),
     domainRows: new Map(),
     continuationNextRow: new Int32Array(wiki.scenes.size).fill(-1),
+    continuationPrevRow: new Int32Array(wiki.scenes.size).fill(-1),
     hasPageContinuations: false,
     cjkBigramPostings: new Map(),
     designatorPostings: new Map(),

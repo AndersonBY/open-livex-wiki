@@ -1,6 +1,6 @@
 import type { SceneDiscoveryItem } from "../types.js";
-import type { PrecomputedWikiIndex } from "./index-builder.js";
-import { fieldBounds, termRows } from "./postings.js";
+import { continuationChain, type PrecomputedWikiIndex } from "./index-builder.js";
+import { fieldBounds, getSceneTermDf, termRows } from "./postings.js";
 import { EMPTY_LIST } from "./scene-document.js";
 import {
   VERBATIM_TECH_ID_COOCCURRENCE_BONUS,
@@ -154,6 +154,8 @@ export function rankSceneCandidates(
     for (const row of rows)
       if (!scope || scope.has(row)) {
         if (prune) {
+          if ((bounds?.[row] ?? 0) >= 80)
+            ceilings[row]! += plan.groupIdf[groupIndex]!.rareAnchorBonus;
           const canonicalScore = canonicalHits?.get(row) ?? 0;
           const fieldBound = Math.max(bounds?.[row] ?? 0, instantBounds?.[row] ?? 0);
           const base = Math.max(
@@ -212,7 +214,7 @@ export function rankSceneCandidates(
       const matched = groupCounts[row]!,
         count = specific[row]!;
       const offset = row * 4;
-      ceilings[row] =
+      ceilings[row]! +=
         bestGroups[offset]! +
         bestGroups[offset + 1]! +
         bestGroups[offset + 2]! +
@@ -309,18 +311,49 @@ export function rankSceneCandidates(
   if (index.hasPageContinuations && hits.length) {
     const anchors = hits.slice().sort(byScore).slice(0, 6);
     const boostedScores = new Map<number, number>();
-    for (const anchor of anchors) {
-      const partner = index.continuationNextRow[anchor.row]!;
-      if (
-        partner >= 0 &&
-        (!scope || scope.has(partner)) &&
-        (groupCounts[partner] || phraseRows.has(partner))
-      ) {
-        const hit = evaluateCandidateRow(partner);
-        if (hit && hit.score > 0 && hit.score <= anchor.score * 1.15) {
-          const score = hit.score + Math.min(72, Math.round(0.32 * anchor.score));
-          boostedScores.set(partner, score);
-        }
+    const [first, second] = anchors;
+    const hasChain = (row: number) =>
+      index.continuationNextRow[row]! >= 0 || index.continuationPrevRow[row]! >= 0;
+    const clearLeader =
+      first!.score >= 80 &&
+      (!second ||
+        first!.score >= second.score * 1.15 ||
+        first!.item.domainId !== second.item.domainId ||
+        plan.tokenized.groups.some(
+          (group, idx) =>
+            groupRows[idx]!.has(first!.row) &&
+            !groupRows[idx]!.has(second.row) &&
+            getSceneTermDf(index, group.primary) <=
+              Math.max(2, Math.floor(index.sceneCount * 0.16)),
+        ));
+    for (const [idx, anchor] of anchors.entries()) {
+      const promoteChain =
+        (idx === 0 && clearLeader && hasChain(anchor.row)) ||
+        (idx === 1 &&
+          !hasChain(first!.row) &&
+          hasChain(anchor.row) &&
+          anchor.item.domainId !== first!.item.domainId &&
+          anchor.score >= 80 &&
+          (!anchors[2] || anchor.score >= anchors[2].score * 1.15));
+      for (const { row, hop } of continuationChain(
+        index,
+        anchor.row,
+        promoteChain ? 4 : 2,
+        promoteChain,
+      )) {
+        if ((scope && !scope.has(row)) || !(groupCounts[row] || phraseRows.has(row))) continue;
+        const hit = evaluateCandidateRow(row);
+        if (!hit || hit.score <= 0 || hit.score >= anchor.score) continue;
+        const score = promoteChain
+          ? Math.max(
+              hit.score + Math.min(72, Math.round(0.32 * anchor.score)),
+              Math.round(anchor.score * (0.93 - 0.03 * hop)),
+            )
+          : hit.score + Math.min(72, Math.round(0.3 * anchor.score));
+        boostedScores.set(
+          row,
+          Math.max(boostedScores.get(row) ?? 0, Math.min(anchor.score - hop, score)),
+        );
       }
     }
     for (const [row, score] of boostedScores) {

@@ -137,6 +137,10 @@ flowchart LR
 
 导入以换页符（`\f`）分页的源文档时，`olw ingest-docs` 在 `pages.md` 中记录每个物理页的文本长度（`olw-page-lengths`）。页界由长度确定，正文中的 `(p.N)` 页码引用和转载的标题仍归入各自所在的物理页。同时引用跨页素材和具体页码时，核验器既检查引文是否属于该素材，也检查引文是否出现在该页。
 
+修改源文件或清单后，重新运行原导入命令即可更新受管理的场景；输入未变时保留文件时间戳。PDF 正文按物理页提取。DOCX 内嵌图片的 `mediaPath` 指向场景 `assets/` 目录中的文件，`mediaSha256` 用于校验文件内容。纯图片 PDF 需要 OCR 或人工看图。必须核对原图时，`coverage --json` 返回 `requiresLivePixelInspection: true`。PDF 导入需要 Node.js 22.13 或更高版本。
+
+`traceReferences` 和 `olw refs trace --json` 在每一步及汇总结果的 `suppressedSceneIds` 中列出省略的重复传阅件。含数值的原件、明确引用的页，以及仅因结果数量上限而未返回的场景，都不计为重复件。
+
 跨报告查图时，将各报告的图名和限定条件写在同一子句中。引用须给出已交付的 `<domain>/<scene>`、`<domain>:<page>` 或 `[handle]`，并附上连续逐字引文。单独的源文件名（如 `Foo.md`）不足以定位证据。用 `olw verify-citations --citations evidence.json` 或 MCP `verify_citations` 核验。`ambiguous_reference` 表示引用有多个可能指向，`conflicting_reference` 表示各字段指向不一致，`page_unverified` 表示逐字引文在场景中存在，但缺少将其归到指定页的证据。交付范围和必引分组均保留页码与句柄粒度。每组使用一次 `--required-group`，组内备选引用用逗号分隔。引用 JSON 对象也可提供 `evidence`、`allowedSceneIds` 和 `requiredSceneGroups`。
 
 ## 仓库结构
@@ -253,7 +257,7 @@ npm install @open-livex-wiki/core
 | `olw repos list` | 列出 `wiki.config.yaml` 与各场景文档声明的全部去重源码仓库清单 | `--wiki <dir>`、`--json` |
 | `olw repos sync` | 将知识库声明的源码仓库克隆或拉取更新至 `--repos-dir`，供 CI 影响分析与锚点校验使用 | `--repos-dir <dir>`（默认 `".repos"` 或 `OLW_REPOS_DIR`）、`--wiki <dir>`、`--json` |
 | `olw discover` | 一级领域发现与二级场景发现 / 关键词与别名路由 | `--domain <id>`、`--query <q>`、`--kind <scene\|infrastructure\|all>`、`--wiki <dir>`、`--json` |
-| `olw ingest-docs <inputPath>` | 将 Markdown、文本或 JSON 清单导入为按 SHA-256 固定来源的场景，生成章节和图表锚点 | `--domain <id>`、`--source <sourceId>`、`--maintainers <csv>`、`--keep-edge "from->to"`（可重复）、`--preserve-unmarked-derived`、`--wiki <dir>`、`--json` |
+| `olw ingest-docs <inputPath>` | 从 Markdown、文本、CSV/TSV、PDF、DOCX 或 JSON 清单导入场景，按 SHA-256 固定来源 | `--domain <id>`、`--source <sourceId>`、`--maintainers <csv>`、`--keep-edge "from->to"`（可重复）、`--preserve-unmarked-derived`、`--wiki <dir>`、`--json` |
 | `olw relations <sceneId>` | 遍历依赖或反向依赖。`both` 和 `undirected` 在每一跳都沿两个方向查找。 | `--direction <both\|deps\|dependents\|undirected>`（默认 `"both"`）、`--depth <n>`（默认 `"1"`）、`--wiki <dir>`、`--json` |
 | `olw validate` | 校验 Frontmatter Schema、目录与 ID 一致性、必填章节、图谱及锚点 | `--strict`、`--check-anchors`、`--repos-dir <dir>`（或 `OLW_REPOS_DIR`）、`--wiki <dir>`、`--json` |
 | `olw gate` | 评估分级 Git 治理门禁（`auto_merge` \| `maintainer_review` \| `blocked`） | `--base <ref>`（`"HEAD~1"`）、`--head <ref>`（`"HEAD"`）、`--strict`、`--check-anchors`、`--repos-dir <dir>`（或 `OLW_REPOS_DIR`）、`--wiki <dir>`、`--json` |

@@ -1,9 +1,15 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { extractReferenceLabels, toPosixPath } from "@open-livex-wiki/core";
+import {
+  type Anchor,
+  AnchorSchema,
+  extractReferenceLabels,
+  toPosixPath,
+} from "@open-livex-wiki/core";
 import { formatPageRangeLabel } from "../discover.js";
 import {
   type IngestManifestDocument,
+  IngestError,
   type IngestManifestFigure,
   sectionAssets,
 } from "./manifest.js";
@@ -49,13 +55,18 @@ export function extractDocumentOutline(text: string): {
   title?: string;
   sections: string[];
   firstParagraph?: string;
+  summary?: string;
+  sectionDetails: Array<{ title: string; summary?: string }>;
 } {
   const lines = text.split(/\r?\n/);
   let inFence = false;
   let fenceMarker = "";
   let title: string | undefined;
   const sections: string[] = [];
+  const sectionDetails: Array<{ title: string; summary?: string }> = [];
+  const seen = new Set<string>();
   let firstParagraph: string | undefined;
+  let introduction: string | undefined;
 
   for (const line of lines) {
     const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line);
@@ -81,22 +92,41 @@ export function extractDocumentOutline(text: string): {
         title = headingText;
       } else {
         sections.push(headingText);
+        sectionDetails.push({ title: headingText });
       }
       continue;
     }
     const trimmed = line.trim();
     if (
-      firstParagraph === undefined &&
       trimmed &&
       !/^#{1,6}\s/.test(trimmed) &&
       !/^(?:[-*_]\s*){3,}$/.test(trimmed) &&
       !trimmed.startsWith("|") &&
-      !trimmed.startsWith("<")
+      !/^<(?:[A-Za-z/!]|\?)/.test(trimmed)
     ) {
-      firstParagraph = oneLine(trimmed.replace(/[*_`>]/g, ""), 240);
+      const sentence = trimmed.replace(/\s+/g, " ");
+      if (!sentence || seen.has(sentence)) continue;
+      seen.add(sentence);
+      firstParagraph ??= oneLine(sentence, 240);
+      const section = sectionDetails.at(-1);
+      if (!section) introduction ??= oneLine(sentence, 160);
+      if (section && (section.summary?.length ?? 0) < 400)
+        section.summary = oneLine([section.summary, sentence].filter(Boolean).join(" "), 400);
     }
   }
-  return { ...(title ? { title } : {}), sections, ...(firstParagraph ? { firstParagraph } : {}) };
+  const intro = introduction ?? "";
+  const substantive = sectionDetails.filter((section) => section.summary);
+  const budget = Math.floor((560 - intro.length) / Math.max(1, substantive.length));
+  const summary = [
+    intro,
+    ...substantive.map((section) =>
+      oneLine(`${section.title}: ${section.summary}`, Math.max(1, budget - 1)),
+    ),
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, 560);
+  return { title, sections, firstParagraph, summary: summary || undefined, sectionDetails };
 }
 
 export async function collectTextDocuments(rootDir: string, excludeDir: string): Promise<string[]> {
@@ -122,7 +152,7 @@ export async function collectTextDocuments(rootDir: string, excludeDir: string):
           continue;
         }
         await walk(abs);
-      } else if (entry.isFile() && /\.(?:md|markdown|txt|csv)$/i.test(entry.name)) {
+      } else if (entry.isFile() && /\.(?:md|markdown|txt|csv|tsv|pdf|docx)$/i.test(entry.name)) {
         results.push(toPosixPath(path.relative(rootDir, abs)));
       }
     }
@@ -152,6 +182,41 @@ export function isGeneratedPageDetail(detail: { name: string; raw: string }): bo
   );
 }
 
+export function buildDocumentAnchors(
+  doc: IngestManifestDocument,
+  source: string,
+  id: string,
+): Anchor[] {
+  const location = { source, file: doc.file };
+  const anchors: Anchor[] = [
+    { ...location, kind: "document", pageRange: doc.pageCount ? [1, doc.pageCount] : undefined },
+  ];
+  for (const section of doc.sections ?? []) {
+    anchors.push({
+      ...location,
+      kind: "section",
+      sectionTitle: oneLine(section.title, 200),
+      pageRange: section.pageRange,
+    });
+    for (const { asset, kind } of sectionAssets(section))
+      anchors.push({
+        ...location,
+        ...asset,
+        kind,
+        sectionTitle: oneLine(asset.sectionTitle ?? section.title, 200),
+        scopeNote: asset.scopeNote ? oneLine(asset.scopeNote, 400) : undefined,
+      });
+  }
+  return anchors.map((anchor, index) => {
+    const check = AnchorSchema.safeParse(anchor);
+    if (!check.success)
+      throw new IngestError(
+        `Invalid anchor #${index + 1} for "${id}": ${check.error.issues.map((issue) => issue.message).join("; ")}`,
+      );
+    return check.data;
+  });
+}
+
 export function buildSceneMarkdown(options: {
   doc: IngestManifestDocument;
   title: string;
@@ -159,6 +224,8 @@ export function buildSceneMarkdown(options: {
   source: string;
   sha256?: string;
   modeLabel: string;
+  pendingItems?: readonly string[];
+  tables?: readonly { section: string; markdown: string }[];
   referenceLabels?: readonly string[];
   sectionHandles?: Map<IngestManifestFigure, string | undefined>;
 }): string {
@@ -208,6 +275,8 @@ export function buildSceneMarkdown(options: {
       if (section.summary) {
         lines.push(`- **Summary**: ${oneLine(section.summary, 600)}`);
       }
+      for (const table of options.tables ?? [])
+        if (table.section === section.title) lines.push("", table.markdown, "");
       for (const { kind, asset: fig } of sectionAssets(section)) {
         const handle = options.sectionHandles ? options.sectionHandles.get(fig) : fig.handle;
         const figPages = formatPageRangeLabel(fig.pageRange);
@@ -227,9 +296,14 @@ export function buildSceneMarkdown(options: {
     const omitted = options.referenceLabels.filter((code) => !recorded.has(code));
     if (omitted.length) lines.push(`Document references: ${omitted.join(", ")}`, "");
   }
+  for (const table of options.tables ?? [])
+    if (!sections.some((section) => section.title === table.section))
+      lines.push("", table.markdown, "");
   lines.push("## 4. Pending Confirmations");
   lines.push("");
-  lines.push("None");
+  lines.push(
+    ...(options.pendingItems?.length ? options.pendingItems.map((item) => `- ${item}`) : ["None"]),
+  );
   lines.push("");
   return lines.join("\n");
 }
