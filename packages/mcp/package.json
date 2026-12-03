@@ -1,6 +1,6 @@
 {
   "name": "@open-livex-wiki/mcp",
-  "version": "0.2.9",
+  "version": "0.2.10",
   "description": "MCP Server exposing progressive discovery, dependency relations, validation, and diff-impact tools for LiveX Wiki repositories.",
   "author": "AndersonBY",
   "license": "MIT",
