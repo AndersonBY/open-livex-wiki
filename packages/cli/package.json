@@ -1,6 +1,6 @@
 {
   "name": "open-livex-wiki",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "CLI toolkit (`olw`) for OKF-compatible, Git-native Agent Knowledge Bases.",
   "author": "AndersonBY",
   "license": "MIT",
