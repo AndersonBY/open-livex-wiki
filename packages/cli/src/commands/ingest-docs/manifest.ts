@@ -12,6 +12,7 @@ export interface IngestManifestFigure {
 }
 
 export interface IngestManifestSection {
+  body?: string;
   title: string;
   pageRange?: [number, number];
   summary?: string;
@@ -20,6 +21,7 @@ export interface IngestManifestSection {
 }
 
 export interface IngestManifestDocument {
+  intro?: string;
   file: string;
   sceneId?: string;
   title?: string;

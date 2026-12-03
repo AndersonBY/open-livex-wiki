@@ -13,7 +13,8 @@ import {
   type VisualQuery,
 } from "./visuals.js";
 
-import { createHandleAllocator } from "./anchor-handles.js";
+import { isScannedPageAnchor, matchesScanPage } from "./pages.js";
+import { indexAnchorHandles } from "./anchor-handles.js";
 
 export function buildEvidenceHandles(
   wiki: LoadedWiki,
@@ -24,6 +25,8 @@ export function buildEvidenceHandles(
   coveringSceneIds: ReadonlySet<string>,
   targetQueries: ReadonlyMap<ResolvedCoverageTarget, VisualQuery>,
   sourcesByScene: ReadonlyMap<string, ResolvedCoverageTarget[]>,
+  queriedPages: ReadonlySet<number>,
+  requiresLivePixelInspection: boolean,
   targetOrderMap: ReadonlyMap<string, number>,
 ): EvidenceHandleItem[] {
   const items: {
@@ -36,9 +39,7 @@ export function buildEvidenceHandles(
   const kinds = ["figure", "table"] as const;
   const requested = kinds.filter((mod) => required.includes(mod));
   const visuals = requested.length ? requested : kinds;
-  const allocateHandle = createHandleAllocator(
-    matchedScenes.flatMap(({ id }) => wiki.scenes.get(id)?.frontmatter.anchors ?? []),
-  );
+  const handleIndex = indexAnchorHandles(wiki);
   const seenSceneAnchorKeys = new Set<string>();
   const representatives = new Map<
     string,
@@ -66,7 +67,17 @@ export function buildEvidenceHandles(
       figure: allAnchors.filter((a) => visualAnchor(a, "figure")),
       table: allAnchors.filter((a) => visualAnchor(a, "table")),
     };
-    for (const anchor of allAnchors) {
+    const sceneHandles = handleIndex.handles.get(scene.id)!;
+    for (const [idx, anchor] of allAnchors.entries()) {
+      const targetedScan = requiresLivePixelInspection && matchesScanPage(anchor, queriedPages);
+      if (
+        isScannedPageAnchor(anchor) &&
+        queriedPages.size &&
+        !targetedScan &&
+        !scene.hasPendingConfirmations &&
+        !requested.includes("figure")
+      )
+        continue;
       const dedupeKey = [
         scene.id,
         anchor.repo ?? "",
@@ -87,7 +98,7 @@ export function buildEvidenceHandles(
       }
       seenSceneAnchorKeys.add(dedupeKey);
 
-      const handle = allocateHandle(anchor);
+      const handle = sceneHandles[idx]!;
       const aligned = scopes.get(scene.id)?.filter((scope) => aligns(anchor, scope)) ?? [];
       const visualKinds = visuals.filter((mod) => visualAnchor(anchor, mod));
       const targets = scopes.size
@@ -135,7 +146,13 @@ export function buildEvidenceHandles(
         ...(anchor.assetId ? { assetId: anchor.assetId } : {}),
         ...(anchor.scopeNote ? { scopeNote: anchor.scopeNote } : {}),
       };
-      const candidate = { item, score, priority, sceneOrder, witnessOrder: Infinity };
+      const candidate = {
+        item,
+        score: score + (targetedScan ? 500 : 0),
+        priority: targetedScan ? 0 : priority,
+        sceneOrder,
+        witnessOrder: targetedScan ? -1 : Infinity,
+      };
       items.push(candidate);
       if (requested.length || aligned.length)
         for (const e of qualifying) {

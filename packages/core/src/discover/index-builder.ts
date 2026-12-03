@@ -17,6 +17,7 @@ export interface PrecomputedWikiIndex {
   domainCount: number;
   domainIdentityMap: Map<string, string[]>;
   domainRows: Map<string, number[]>;
+  hubLeaves: ReadonlyMap<string, { parent: string; leafCount: number }>;
   continuationNextRow: Int32Array;
   continuationPrevRow: Int32Array;
   hasPageContinuations: boolean;
@@ -295,10 +296,10 @@ function inspectContinuationHead(body: string) {
     .replace(/^\s*\d+(?:\/\d+)?\s+/, "")
     .trimStart();
   const banner =
-    /^(?:##?\s*)?([^\n.!?]{1,120}?)\(\s*(?:continued|cont\.?)\s*\)[.:;—–-]?\s*([\s\S]*)$/i.exec(
+    /^(?:##?\s*)?([^\n.!?]{0,120}?)\(\s*(?:continued|cont\.?)\s*\)[.:;—–-]?\s*([\s\S]*)$/i.exec(
       head,
     ) ??
-    /^(?:##?\s*)?([^\n。！？]{1,80}?)（\s*续(?:表|页)?\s*）[。：:;—–-]?\s*([\s\S]*)$/.exec(head);
+    /^(?:##?\s*)?([^\n。！？]{0,80}?)（\s*续(?:表|页)?\s*）[。：:;—–-]?\s*([\s\S]*)$/.exec(head);
   const headerSubject = banner ? banner[1]!.trim() : "";
   const rest = banner ? banner[2]!.trimStart() : head;
   const midSentenceStart = /^[a-z]{2,}\b/.test(rest);
@@ -359,34 +360,75 @@ function indexPageContinuations(index: PrecomputedWikiIndex): void {
       if (match) pages.push({ row, page: Number(match[1]) });
     }
     pages.sort((left, right) => left.page - right.page);
-    for (let pos = 0; pos + 1 < pages.length; pos++) {
-      const prior = pages[pos]!;
-      const next = pages[pos + 1]!;
-      if (next.page !== prior.page + 1) continue;
-      const body = rawPageBody(index.scenes[prior.row]!.scene);
-      const incomplete = hasIncompleteTail(body);
-      const head = inspectContinuationHead(rawPageBody(index.scenes[next.row]!.scene));
-      let target = next;
-      if (!canContinue(body, incomplete, head)) {
-        const afterSlip = pages[pos + 2];
-        if (
-          !incomplete ||
-          !head.standaloneSlip ||
-          afterSlip?.page !== prior.page + 2 ||
-          !canContinue(
-            body,
-            incomplete,
-            inspectContinuationHead(rawPageBody(index.scenes[afterSlip.row]!.scene)),
-          )
-        )
-          continue;
-        target = afterSlip;
+    type Segment = { row: number; page: number; body: string; incomplete: boolean };
+    const maxInterleavedPageSpan = 8;
+    let open: Segment | undefined;
+    let previous: Segment | undefined;
+    for (const curr of pages) {
+      if (previous && curr.page !== previous.page + 1) {
+        open = undefined;
+        previous = undefined;
       }
-      index.continuationNextRow[prior.row] = target.row;
-      index.continuationPrevRow[target.row] = prior.row;
-      index.hasPageContinuations = true;
+      if (open && curr.page - open.page > maxInterleavedPageSpan) open = undefined;
+      const body = rawPageBody(index.scenes[curr.row]!.scene);
+      const head = inspectContinuationHead(body);
+      const segment = { ...curr, body, incomplete: hasIncompleteTail(body) };
+      // An explicit continuation banner can also resume the immediately preceding closed page.
+      const prior: Segment | undefined = open ?? (head.explicitContinued ? previous : undefined);
+      if (prior && canContinue(prior.body, prior.incomplete, head)) {
+        index.continuationNextRow[prior.row] = curr.row;
+        index.continuationPrevRow[curr.row] = prior.row;
+        index.hasPageContinuations = true;
+        open = segment.incomplete ? { ...segment, body: `${prior.body}\n${body}` } : undefined;
+      } else if (segment.incomplete) open = segment;
+      else if (!head.standaloneSlip) open = undefined;
+      previous = segment;
     }
   }
+}
+
+export function fullContinuationChainRows(index: PrecomputedWikiIndex, row: number): number[] {
+  const visited = new Set([row]);
+  const before: number[] = [];
+  const after: number[] = [];
+  for (const [links, rows] of [
+    [index.continuationPrevRow, before],
+    [index.continuationNextRow, after],
+  ] as const) {
+    let next = links[row]!;
+    while (next >= 0 && !visited.has(next) && visited.size < 32) {
+      visited.add(next);
+      rows.push(next);
+      next = links[next]!;
+    }
+  }
+  return visited.size > 1 ? [...before.reverse(), row, ...after] : [];
+}
+
+function indexHubLeaves(wiki: LoadedWiki) {
+  const adjacency = new Map<string, Set<string>>();
+  for (const id of wiki.scenes.keys()) adjacency.set(id, new Set());
+  for (const [id, scene] of wiki.scenes) {
+    const neighbors = adjacency.get(id)!;
+    for (const ids of [scene.frontmatter.dependsOn, wiki.reverseDependencies.get(id) ?? []]) {
+      for (const neighbor of ids) {
+        const reverse = adjacency.get(neighbor);
+        if (reverse && neighbor !== id) {
+          neighbors.add(neighbor);
+          reverse.add(id);
+        }
+      }
+    }
+  }
+  const leaves = new Map<string, { parent: string; leafCount: number }>();
+  for (const [parent, neighbors] of adjacency) {
+    if (neighbors.size < 3) continue;
+    const endpoints = [...neighbors].filter((id) => adjacency.get(id)!.size === 1);
+    if (endpoints.length < 2 || endpoints.length === neighbors.size) continue;
+    const group = { parent, leafCount: endpoints.length };
+    for (const id of endpoints) leaves.set(id, group);
+  }
+  return leaves;
 }
 
 export function getPrecomputedWikiIndex(wiki: LoadedWiki): PrecomputedWikiIndex {
@@ -408,6 +450,7 @@ export function getPrecomputedWikiIndex(wiki: LoadedWiki): PrecomputedWikiIndex 
     sceneById,
     domainIdentityMap: new Map(),
     domainRows: new Map(),
+    hubLeaves: indexHubLeaves(wiki),
     continuationNextRow: new Int32Array(wiki.scenes.size).fill(-1),
     continuationPrevRow: new Int32Array(wiki.scenes.size).fill(-1),
     hasPageContinuations: false,
@@ -438,7 +481,7 @@ export function getPrecomputedWikiIndex(wiki: LoadedWiki): PrecomputedWikiIndex 
   const seenSourcePaths = new Set<string>();
   for (const scene of wiki.scenes.values()) {
     const row = scenes.length;
-    const prep = new SceneSearchRow(scene, normalize, wiki.domains.get(scene.domainId));
+    const prep = new SceneSearchRow(row, scene, normalize, wiki.domains.get(scene.domainId));
     post(index.domainRows, scene.domainId, row);
     const path = scene.frontmatter.sources?.[0]?.path;
     const terms = identities.get(scene.domainId);

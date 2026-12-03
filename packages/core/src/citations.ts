@@ -1,4 +1,4 @@
-import { indexAnchorHandles } from "./coverage/anchor-handles.js";
+import { type AnchorHandleEntry, indexAnchorHandles } from "./coverage/anchor-handles.js";
 import {
   isMultiPageScene,
   matchesWholeScene,
@@ -109,9 +109,9 @@ export function verifyEvidenceCitations(
     "scenes" in wikiOrScenes
       ? wikiOrScenes.scenes
       : new Map([...wikiOrScenes].map((s) => [s.id, s]));
-  const { owners, anchors } = indexAnchorHandles(wiki ?? scenes.values());
+  const { entriesByHandle } = indexAnchorHandles(wiki ?? scenes.values());
   const delivered = new Map(options.evidenceHandles?.map((h) => [h.handle, h]));
-  const hasHandle = (h: string) => delivered.has(h) || owners.has(h);
+  const hasHandle = (h: string) => delivered.has(h) || entriesByHandle.has(h);
   const pageOwners = indexPages(scenes.values());
   const normalize = (s: string) =>
     options.normalizeWhitespace === false ? s : normalizePdfText(s);
@@ -131,10 +131,17 @@ export function verifyEvidenceCitations(
       );
     });
   }
+  const canonicalHandles = new Map<CitationVerificationItem, string>();
   function matchesEntry(raw: string, item: CitationVerificationItem) {
     const entry = raw.trim(),
       h = unwrap(entry);
-    if (hasHandle(h)) return item.matchedHandle === h;
+    if (hasHandle(h)) {
+      const entries = entriesByHandle.get(h);
+      return (
+        item.matchedHandle === h ||
+        (entries?.length === 1 && canonicalHandles.get(item) === entries[0]!.canonicalHandle)
+      );
+    }
     if (/^[a-zA-Z][\w-]*:\d+$/.test(entry)) {
       const key = extractPageTokens(entry)[0];
       if (key === item.normalizedPageRef) return true;
@@ -157,6 +164,7 @@ export function verifyEvidenceCitations(
     const issue = (code: CitationIssueCode) => {
       if (!item.issues.includes(code)) item.issues.push(code);
     };
+    let handleCandidates: AnchorHandleEntry[] | undefined;
     let anchor: Anchor | undefined;
     const constraints: Set<string>[] = [];
     let pageKey: string | undefined;
@@ -166,11 +174,22 @@ export function verifyEvidenceCitations(
     }
     function resolveHandle(h: string) {
       const metadata = delivered.get(h);
-      identify(metadata?.sceneId ?? owners.get(h));
-      if (!hasHandle(h)) return;
+      const candidates = metadata
+        ? [
+            {
+              sceneId: metadata.sceneId,
+              anchor: metadata,
+              canonicalHandle: metadata.handle,
+              localHandle: metadata.handle,
+            },
+          ]
+        : entriesByHandle.get(h);
+      if (!candidates?.length || candidates.some((c) => !scenes.has(c.sceneId)))
+        return issue("unknown_reference");
+      constraints.push(new Set(candidates.map((c) => c.sceneId)));
+      handleCandidates = candidates;
       if (item.matchedHandle && item.matchedHandle !== h) issue("conflicting_reference");
       item.matchedHandle = h;
-      anchor = metadata ?? anchors.get(h);
     }
     function resolvePage(key: string, constrained = false) {
       const ids = constrained ? pageOwners.all(key) : pageOwners.tiered(key);
@@ -212,8 +231,9 @@ export function verifyEvidenceCitations(
         Array.from(clean.matchAll(/\[([^\]]+)\]/g), (m) => m[1]!.trim()).filter(Boolean),
       );
       let mentionsScene = false;
-      for (const [word] of clean.matchAll(/[\w/-]+/g)) {
-        if (scenes.has(word)) mentionsScene = true;
+      for (const [word] of clean.matchAll(/[\w/#-]+/g)) {
+        if (hasHandle(word)) mentions.add(word);
+        else if (scenes.has(word)) mentionsScene = true;
         else for (const part of word.split("/")) if (hasHandle(part)) mentions.add(part);
       }
       if (
@@ -236,7 +256,7 @@ export function verifyEvidenceCitations(
         ) {
           issue("filename_only_citation");
           item.candidateSceneIds = candidates
-            .filter((s) => !quote || matchesWholeScene(s, match))
+            .filter((s) => !quote || matchesWholeScene(s, match, input.quote))
             .map((s) => s.id)
             .sort();
         } else issue("unknown_reference");
@@ -249,6 +269,11 @@ export function verifyEvidenceCitations(
       else if (ids.length > 1) issue("ambiguous_reference");
       else {
         item.resolvedSceneId = ids[0];
+        const resolvedEntry = handleCandidates?.find((entry) => entry.sceneId === ids[0]);
+        if (resolvedEntry) {
+          anchor = resolvedEntry.anchor;
+          canonicalHandles.set(item, resolvedEntry.canonicalHandle);
+        }
         if (pageKey) item.normalizedPageRef = pageKey;
       }
     }

@@ -28,6 +28,7 @@ import {
   buildDocumentAnchors,
   collectTextDocuments,
   isGeneratedPageDetail,
+  isGeneratedRowsDetail,
   isRegularFile,
   oneLine,
   slugifyKebab,
@@ -389,7 +390,7 @@ export async function ingestDocs(
   const pending = new Map<string, PendingScene>();
   const unmanaged = new Set<string>();
   for (const plan of planned) {
-    const { doc, sceneId, sha256, pagesMarkdown, pendingItems } = plan;
+    const { doc, sceneId, sha256, pagesMarkdown, rowsMarkdown, pendingItems } = plan;
     const id = `${domainId}/${sceneId}`;
     const targetPath = path.resolve(wikiDir, domainsDir, domainId, sceneId, "index.md");
     assertTargetWithinRoot(wikiDir, targetPath);
@@ -482,6 +483,7 @@ export async function ingestDocs(
       anchors,
       pendingItems,
       pagesMarkdown,
+      rowsMarkdown,
     );
     if (
       exists &&
@@ -496,6 +498,7 @@ export async function ingestDocs(
         pendingItems,
         wikiDir,
         pagesMarkdown,
+        rowsMarkdown,
       ))
     ) {
       sceneResults.push({
@@ -536,6 +539,7 @@ export async function ingestDocs(
       source,
       ...(sha256 ? { sha256 } : {}),
       modeLabel,
+      hasPages: pagesMarkdown !== undefined,
       referenceLabels: plan.references,
       tables: plan.tables,
       pendingItems,
@@ -546,6 +550,7 @@ export async function ingestDocs(
       frontmatter,
       body,
       pagesMarkdown,
+      rowsMarkdown,
       assets,
     });
     sceneResults.push({
@@ -572,20 +577,28 @@ export async function ingestDocs(
           options.keepEdge,
           unmanaged,
         );
-  for (const [id, { targetPath, frontmatter, body, pagesMarkdown, assets }] of pending) {
+  for (const [
+    id,
+    { targetPath, frontmatter, body, pagesMarkdown, rowsMarkdown, assets },
+  ] of pending) {
     for (const [relative, bytes] of assets)
       await writeFileAtomic(path.resolve(wikiDir, relative), bytes, wikiDir);
     const content = ["---", stringifySafeYaml(frontmatter).trimEnd(), "---", "", body].join("\n");
     if (content !== existingWiki.scenes.get(id)?.raw)
       await writeFileAtomic(targetPath, content, wikiDir);
-    const pagesPath = path.join(path.dirname(targetPath), "pages.md");
-    const previousPages = existingWiki.scenes.get(id)?.details.find((d) => d.name === "pages");
-    if (pagesMarkdown !== undefined) {
-      if (pagesMarkdown !== previousPages?.raw)
-        await writeFileAtomic(pagesPath, pagesMarkdown, wikiDir);
-    } else if (previousPages && isGeneratedPageDetail(previousPages)) {
-      assertTargetWithinRoot(wikiDir, pagesPath);
-      await fs.unlink(pagesPath);
+    const details = existingWiki.scenes.get(id)?.details;
+    for (const [name, markdown, generated] of [
+      ["pages", pagesMarkdown, isGeneratedPageDetail],
+      ["rows", rowsMarkdown, isGeneratedRowsDetail],
+    ] as const) {
+      const detailPath = path.join(path.dirname(targetPath), `${name}.md`);
+      const previous = details?.find((detail) => detail.name === name);
+      if (markdown !== undefined) {
+        if (markdown !== previous?.raw) await writeFileAtomic(detailPath, markdown, wikiDir);
+      } else if (previous && generated(previous)) {
+        assertTargetWithinRoot(wikiDir, detailPath);
+        await fs.unlink(detailPath);
+      }
     }
   }
 

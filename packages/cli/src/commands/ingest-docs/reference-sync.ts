@@ -12,7 +12,7 @@ import {
   stringifySafeYaml,
 } from "@open-livex-wiki/core";
 import { writeFileAtomic } from "../../repo-utils.js";
-import { isGeneratedPageDetail } from "./documents.js";
+import { isGeneratedPageDetail, isGeneratedRowsDetail } from "./documents.js";
 
 export interface PendingScene {
   assets: Map<string, Buffer>;
@@ -21,6 +21,7 @@ export interface PendingScene {
   frontmatter: SceneFrontmatter;
   body: string;
   pagesMarkdown?: string;
+  rowsMarkdown?: string;
 }
 
 export function manualDependencies(meta?: AnySceneFrontmatter): string[] {
@@ -87,15 +88,20 @@ export async function syncReferences(
   for (const [id, scene] of pending)
     replacements.set(
       id,
-      referenceCandidate(
-        id,
-        scene.domainId,
-        scene.frontmatter,
-        scene.body,
-        scene.pagesMarkdown !== undefined
-          ? [{ content: scene.pagesMarkdown }]
-          : (wiki.scenes.get(id)?.details.filter((d) => !isGeneratedPageDetail(d)) ?? []),
-      ),
+      referenceCandidate(id, scene.domainId, scene.frontmatter, scene.body, [
+        ...(wiki.scenes
+          .get(id)
+          ?.details.filter(
+            (d) =>
+              !isGeneratedPageDetail(d) &&
+              !isGeneratedRowsDetail(d) &&
+              !(d.name === "rows" && scene.rowsMarkdown !== undefined) &&
+              !(d.name === "pages" && scene.pagesMarkdown !== undefined),
+          ) ?? []),
+        ...[scene.pagesMarkdown, scene.rowsMarkdown].flatMap((content) =>
+          content === undefined ? [] : [{ content }],
+        ),
+      ]),
     );
   const { links, updates } = planReferenceUpdates(
     wiki,

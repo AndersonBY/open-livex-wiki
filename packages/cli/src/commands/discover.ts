@@ -93,6 +93,8 @@ function writeSceneLines(io: CliIo, s: SceneDiscoveryItem): void {
   if (s.matchedDetails && s.matchedDetails.length > 0) {
     writeLine(io, `    ${pc.green("matchedDetails:")} ${s.matchedDetails.join(", ")}`);
   }
+  if (s.missingContinuationSceneIds?.length)
+    writeLine(io, `    missingContinuationSceneIds: ${s.missingContinuationSceneIds.join(", ")}`);
   if (s.matchedAnchors && s.matchedAnchors.length > 0) {
     writeLine(io, `    ${pc.green(`matchedAnchors (${s.matchedAnchors.length}):`)}`);
     for (const a of s.matchedAnchors as MatchedAnchorSummary[]) {

@@ -234,7 +234,11 @@ it("promotes only matching consecutive page partners, independently of the resul
   expect(full.slice(0, 2).map((hit) => hit.sceneId)).toEqual(["p-0006", "p-0007"]);
   expect(discoverScenes(linked, { query: "copper" }).map((hit) => hit.sceneId)).toEqual(["p-0007"]);
   for (let limit = 1; limit <= 50; limit++)
-    expect(discoverScenes(linked, { ...options, limit })).toEqual(full.slice(0, limit));
+    expect(discoverScenes(linked, { ...options, limit })).toEqual(
+      limit === 1
+        ? [{ ...full[0], missingContinuationSceneIds: [full[1]!.id] }]
+        : full.slice(0, limit),
+    );
 });
 
 it("couples fused hits even when each query matches just one side of the split", () => {
@@ -252,5 +256,9 @@ it("couples fused hits even when each query matches just one side of the split",
   );
   expect(after[1]!.score).toBeGreaterThan(before[1]!.score!);
   for (const limit of [1, 2, 3, 6, 12])
-    expect(discoverScenes(linked, { queries, limit })).toEqual(after.slice(0, limit));
+    expect(discoverScenes(linked, { queries, limit })).toEqual(
+      limit === 1
+        ? [{ ...after[0], missingContinuationSceneIds: [after[1]!.id] }]
+        : after.slice(0, limit),
+    );
 });

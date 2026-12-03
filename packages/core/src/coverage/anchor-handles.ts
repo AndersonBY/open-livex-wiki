@@ -25,22 +25,46 @@ export function createHandleAllocator(anchors: readonly Anchor[]) {
   };
 }
 
-function buildHandleIndex(scenes: Iterable<{ id: string; anchors?: readonly Anchor[] }>) {
-  const ordered = [...scenes].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const allocate = createHandleAllocator(ordered.flatMap((s) => s.anchors ?? []));
+export interface AnchorHandleEntry {
+  sceneId: string;
+  anchor: Anchor;
+  canonicalHandle: string;
+  localHandle: string;
+}
+
+function buildHandleIndex(input: Iterable<SceneDoc>) {
+  const scenes = [...input].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const freq = new Map<string, number>();
+  const handles = new Map<string, string[]>();
+  for (const scene of scenes) {
+    const local = allocateSceneAnchorHandles(scene.frontmatter.anchors ?? []);
+    handles.set(scene.id, local);
+    for (const h of local) freq.set(h, (freq.get(h) ?? 0) + 1);
+  }
+  const entriesByHandle = new Map<string, AnchorHandleEntry[]>();
+  for (const { id, frontmatter } of scenes) {
+    const list = handles.get(id)!;
+    for (const [idx, anchor] of (frontmatter.anchors ?? []).entries()) {
+      const localHandle = list[idx]!;
+      const qualified = `${id}#${localHandle}`;
+      const canonicalHandle = freq.get(localHandle)! > 1 ? qualified : localHandle;
+      list[idx] = canonicalHandle;
+      const entry = { sceneId: id, anchor, localHandle, canonicalHandle };
+      for (const key of [qualified, localHandle]) {
+        const entries = entriesByHandle.get(key);
+        if (entries) entries.push(entry);
+        else entriesByHandle.set(key, [entry]);
+      }
+    }
+  }
   const anchors = new Map<string, Anchor>();
   const owners = new Map<string, string>();
-  const handles = new Map<string, string[]>();
-  for (const scene of ordered) {
-    const list = (scene.anchors ?? []).map((anchor) => {
-      const handle = allocate(anchor);
-      anchors.set(handle, anchor);
-      owners.set(handle, scene.id);
-      return handle;
-    });
-    handles.set(scene.id, list);
+  for (const [key, entries] of entriesByHandle) {
+    if (entries.length !== 1) continue;
+    anchors.set(key, entries[0]!.anchor);
+    owners.set(key, entries[0]!.sceneId);
   }
-  return { owners, handles, anchors };
+  return { entriesByHandle, handles, anchors, owners };
 }
 
 export function allocateSceneAnchorHandles(anchors: readonly Anchor[]): string[] {
@@ -58,5 +82,5 @@ export function indexAnchorHandles(
     cache.set(input, index);
     return index;
   }
-  return buildHandleIndex(Array.from(input, (s) => ({ id: s.id, anchors: s.frontmatter.anchors })));
+  return buildHandleIndex(input);
 }

@@ -1,5 +1,9 @@
 import type { SceneDiscoveryItem } from "../types.js";
-import { continuationChain, type PrecomputedWikiIndex } from "./index-builder.js";
+import {
+  continuationChain,
+  fullContinuationChainRows,
+  type PrecomputedWikiIndex,
+} from "./index-builder.js";
 import { fieldBounds, getSceneTermDf, termRows } from "./postings.js";
 import { EMPTY_LIST } from "./scene-document.js";
 import {
@@ -311,18 +315,20 @@ export function rankSceneCandidates(
   if (index.hasPageContinuations && hits.length) {
     const anchors = hits.slice().sort(byScore).slice(0, 6);
     const boostedScores = new Map<number, number>();
-    const [first, second] = anchors;
+    const first = anchors[0]!;
+    const firstChain = new Set(fullContinuationChainRows(index, first.row));
+    const rival = anchors.slice(1).find((anchor) => !firstChain.has(anchor.row));
     const hasChain = (row: number) =>
       index.continuationNextRow[row]! >= 0 || index.continuationPrevRow[row]! >= 0;
     const clearLeader =
-      first!.score >= 80 &&
-      (!second ||
-        first!.score >= second.score * 1.15 ||
-        first!.item.domainId !== second.item.domainId ||
+      first.score >= 80 &&
+      (!rival ||
+        first.score >= rival.score * 1.15 ||
+        first.item.domainId !== rival.item.domainId ||
         plan.tokenized.groups.some(
           (group, idx) =>
-            groupRows[idx]!.has(first!.row) &&
-            !groupRows[idx]!.has(second.row) &&
+            groupRows[idx]!.has(first.row) &&
+            !groupRows[idx]!.has(rival.row) &&
             getSceneTermDf(index, group.primary) <=
               Math.max(2, Math.floor(index.sceneCount * 0.16)),
         ));
@@ -330,9 +336,9 @@ export function rankSceneCandidates(
       const promoteChain =
         (idx === 0 && clearLeader && hasChain(anchor.row)) ||
         (idx === 1 &&
-          !hasChain(first!.row) &&
+          !hasChain(first.row) &&
           hasChain(anchor.row) &&
-          anchor.item.domainId !== first!.item.domainId &&
+          anchor.item.domainId !== first.item.domainId &&
           anchor.score >= 80 &&
           (!anchors[2] || anchor.score >= anchors[2].score * 1.15));
       for (const { row, hop } of continuationChain(

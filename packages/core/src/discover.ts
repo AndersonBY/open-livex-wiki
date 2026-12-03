@@ -4,6 +4,7 @@ import type { IndexedDocument } from "./discover/document-types.js";
 import {
   type PrecomputedWikiIndex,
   continuationChain,
+  fullContinuationChainRows,
   getPrecomputedDomains,
   getPrecomputedWikiIndex,
 } from "./discover/index-builder.js";
@@ -301,9 +302,34 @@ export function sceneItem(scene: SceneDoc): SceneDiscoveryItem {
   };
 }
 
-/**
- * Level-2 progressive discovery: lists scenes/infrastructure entries filtered by domain and/or query/queries.
- */
+function withMissingSegments(
+  items: SceneDiscoveryItem[],
+  index: PrecomputedWikiIndex,
+  options: DiscoverScenesOptions,
+) {
+  if (!index.hasPageContinuations) return items;
+  const returned = new Set(items.map((item) => item.id));
+  return items.map((item) => {
+    const row = index.sceneById.get(item.id)!.row;
+    const missing = fullContinuationChainRows(index, row)
+      .map((r) => index.scenes[r]!.scene)
+      .filter(
+        (scene) =>
+          !returned.has(scene.id) &&
+          (!options.domainId || options.domainId === scene.domainId) &&
+          (!options.kind || options.kind === "all" || options.kind === scene.kind),
+      )
+      .map((scene) => scene.id);
+    if (missing.length) return { ...item, missingContinuationSceneIds: missing };
+    if (item.missingContinuationSceneIds) {
+      const { missingContinuationSceneIds: _, ...complete } = item;
+      return complete;
+    }
+    return item;
+  });
+}
+
+/** Level-2 progressive discovery, with optional domain and query filters. */
 export function discoverScenes(
   wiki: LoadedWiki,
   options: DiscoverScenesOptions = {},
@@ -395,8 +421,17 @@ export function discoverScenes(
   if (activeQueries.length === 1) {
     const emptyDesigs = new Set<string>();
     const limited = applyLimit(runSingleSceneQuery(activeQueries[0]!, firstPlan), options.limit);
-    return limited.map(({ item, snippetTerms, pinpointTerms, pinpointDesignators }) =>
-      enrichSceneItem(item, snippetTerms, pinpointTerms ?? [], pinpointDesignators ?? emptyDesigs),
+    return withMissingSegments(
+      limited.map(({ item, snippetTerms, pinpointTerms, pinpointDesignators }) =>
+        enrichSceneItem(
+          item,
+          snippetTerms,
+          pinpointTerms ?? [],
+          pinpointDesignators ?? emptyDesigs,
+        ),
+      ),
+      index,
+      options,
     );
   }
 
@@ -484,8 +519,10 @@ export function discoverScenes(
     const anchors = sortedFused
       .slice(0, 6)
       .map(({ entry, fusedScore }) => ({ row: entry.row, fusedScore }));
-    const clearLeader =
-      anchors.length === 1 || anchors[0]!.fusedScore >= anchors[1]!.fusedScore * 1.25;
+    const first = anchors[0]!;
+    const firstChain = new Set(fullContinuationChainRows(index, first.row));
+    const rival = anchors.slice(1).find((anchor) => !firstChain.has(anchor.row));
+    const clearLeader = !rival || first.fusedScore >= rival.fusedScore * 1.25;
     for (const [idx, anchor] of anchors.entries()) {
       const promoteChain = idx === 0 && clearLeader;
       const { fusedScore } = anchor;
@@ -517,20 +554,24 @@ export function discoverScenes(
     }
     sortedFused.sort(byScore);
   }
-  return applyLimit(sortedFused, options.limit).map(({ entry, fusedScore }) => {
-    const orderedFields = FIELD_DISPLAY_ORDER.filter((f) => entry.fields.has(f));
-    const baseWithScore: SceneDiscoveryItem = {
-      ...entry.base,
-      score: fusedScore,
-      ...(orderedFields.length > 0 ? { matchedFields: orderedFields } : {}),
-    };
-    return enrichSceneItem(
-      baseWithScore,
-      entry.bestSnippetTerms,
-      Array.from(entry.pinpointTerms),
-      entry.pinpointDesignators,
-    );
-  });
+  return withMissingSegments(
+    applyLimit(sortedFused, options.limit).map(({ entry, fusedScore }) => {
+      const orderedFields = FIELD_DISPLAY_ORDER.filter((f) => entry.fields.has(f));
+      const baseWithScore: SceneDiscoveryItem = {
+        ...entry.base,
+        score: fusedScore,
+        ...(orderedFields.length > 0 ? { matchedFields: orderedFields } : {}),
+      };
+      return enrichSceneItem(
+        baseWithScore,
+        entry.bestSnippetTerms,
+        Array.from(entry.pinpointTerms),
+        entry.pinpointDesignators,
+      );
+    }),
+    index,
+    options,
+  );
 }
 
 export function discoverScenesWithRelations(
@@ -557,25 +598,15 @@ export function discoverScenesWithRelations(
   const byId = new Map(base.map((item) => [item.id, item]));
   const seeds = base.slice(0, seedTopK);
   const merged = new Map(seeds.map((item) => [item.id, item]));
-  const adjacency = new Map<string, Set<string>>();
-  for (const id of wiki.scenes.keys()) adjacency.set(id, new Set());
-  for (const [id, scene] of wiki.scenes)
-    for (const neighbor of [
-      ...scene.frontmatter.dependsOn,
-      ...(wiki.reverseDependencies.get(id) ?? []),
-    ]) {
-      if (neighbor !== id && adjacency.has(neighbor)) {
-        adjacency.get(id)!.add(neighbor);
-        adjacency.get(neighbor)!.add(id);
-      }
-    }
-  const leaves = new Set<string>();
-  for (const neighbors of adjacency.values()) {
-    if (![...neighbors].some((id) => adjacency.get(id)!.size >= 2)) continue;
-    const endpoints = [...neighbors].filter(
-      (id) => !merged.has(id) && adjacency.get(id)!.size === 1,
-    );
-    if (endpoints.length >= 2) for (const id of endpoints) leaves.add(id);
+  const index = getPrecomputedWikiIndex(wiki);
+  const seededLeaves = new Map<string, number>();
+  for (const seed of seeds) {
+    const group = index.hubLeaves.get(seed.id);
+    if (group) seededLeaves.set(group.parent, (seededLeaves.get(group.parent) ?? 0) + 1);
+  }
+  function hasSiblingLeaf(id: string) {
+    const group = index.hubLeaves.get(id);
+    return group !== undefined && group.leafCount - (seededLeaves.get(group.parent) ?? 0) >= 2;
   }
   const distances = new Map<string, { tier: number; depth: number }>();
   for (const [idx, seed] of seeds.entries()) {
@@ -601,7 +632,7 @@ export function discoverScenesWithRelations(
   for (const [id] of [...distances].sort(
     ([a, x], [b, y]) =>
       x.tier - y.tier ||
-      Number(leaves.has(a)) - Number(leaves.has(b)) ||
+      Number(hasSiblingLeaf(a)) - Number(hasSiblingLeaf(b)) ||
       x.depth - y.depth ||
       (a < b ? -1 : a > b ? 1 : 0),
   )) {
@@ -610,5 +641,5 @@ export function discoverScenesWithRelations(
       merged.set(id, byId.get(id) ?? { ...sceneItem(scene), matchedFields: ["relation"] });
   }
   for (const item of base) if (!merged.has(item.id)) merged.set(item.id, item);
-  return applyLimit([...merged.values()], limit);
+  return withMissingSegments(applyLimit([...merged.values()], limit), index, options);
 }

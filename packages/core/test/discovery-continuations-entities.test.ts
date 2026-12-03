@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { discoverScenes, traceReferences } from "../src/browser.js";
+import { evaluateRouteCoverage, discoverScenes, traceReferences } from "../src/browser.js";
 import { getPrecomputedWikiIndex } from "../src/discover/index-builder.js";
 import { getSceneTermDf } from "../src/discover/postings.js";
 import { corpus, scene } from "./discovery-fixture.js";
@@ -72,6 +72,22 @@ it.each([false, true])("keeps all three schedule pages together (draft: %s)", (w
   for (const hit of hits.slice(withDraft ? 2 : 1)) expect(hit.score!).toBeLessThan(anchorScore);
 });
 
+it("recovers the opening schedule page when both continued pages outrank the other schedules", () => {
+  const subject = "Quartz parcel schedule";
+  const wiki = corpus(
+    scene("p-1", "Quartz register", "Quartz allocations for"),
+    scene("p-2", "Mail slip", "Filed independently."),
+    scene("p-3", "Receipt slip", "Received separately."),
+    scene("p-4", subject, `${subject} (continued). Quantities by lot.`),
+    scene("p-5", subject, `${subject} (continued). Final totals.`),
+    ...Array.from({ length: 7 }, (_, i) =>
+      scene(`schedule-${i}`, `Quartz schedule for district ${i + 1}`),
+    ),
+  );
+  const hits = discoverScenes(wiki, { domainId: "library", query: subject, limit: 3 });
+  expect(hits.map((hit) => hit.sceneId).sort()).toEqual(["p-1", "p-4", "p-5"]);
+});
+
 it("caps a lower-ranked anchor's promotion and leaves an already stronger continuation alone", () => {
   const rank = (linked: boolean, stronger: boolean) => {
     const leader = scene("catalog", "Mineral");
@@ -92,22 +108,27 @@ it("caps a lower-ranked anchor's promotion and leaves an already stronger contin
   expect(linked[2]!.score).toBe(stronger[2]!.score);
 });
 
-it.each([false, true])("gates backward fusion boosts (clear leader: %s)", (clearLeader) => {
-  const rank = (tail: string) => {
-    const next = scene("p-2", "Beryl", "listed here.");
-    next.frontmatter.aliases = ["Emerald"];
-    const wiki = corpus(scene("p-1", "Stone logs", tail), next);
-    const queries = clearLeader ? ["stone", "beryl", "emerald"] : ["stone", "beryl"];
-    return discoverScenes(wiki, { queries });
-  };
-  const before = rank("Amounts are final.");
-  const after = rank("Amounts are");
-  expect(after.map((hit) => hit.sceneId)).toEqual(["p-2", "p-1"]);
-  expect(after[0]!.score).toBe(before[0]!.score);
-  if (clearLeader) expect(after[1]!.score!).toBeGreaterThan(before[1]!.score!);
-  else expect(after[1]!.score).toBe(before[1]!.score);
-  expect(after[1]!.score!).toBeLessThan(after[0]!.score!);
-});
+it.each([false, true])(
+  "gates backward fusion boosts on an outside rival (present: %s)",
+  (rival) => {
+    const rank = (tail: string) => {
+      const next = scene("p-2", "Beryl", "listed here.");
+      const wiki = corpus(scene("p-1", "Stone logs", tail), next, scene("record", "Garnet"));
+      return discoverScenes(wiki, {
+        queries: rival ? ["stone", "beryl", "garnet"] : ["stone", "beryl"],
+      });
+    };
+    const before = rank("Amounts are final.");
+    const after = rank("Amounts are");
+    expect(after.map((hit) => hit.sceneId)).toEqual(
+      rival ? ["p-2", "record", "p-1"] : ["p-2", "p-1"],
+    );
+    expect(after[0]!.score).toBe(before[0]!.score);
+    if (rival) expect(after.at(-1)!.score).toBe(before.at(-1)!.score);
+    else expect(after.at(-1)!.score!).toBeGreaterThan(before.at(-1)!.score!);
+    expect(after.at(-1)!.score!).toBeLessThan(after[0]!.score!);
+  },
+);
 
 it("links matching continued headers after a completed page but not unrelated subjects", () => {
   for (const [header, linked] of [
@@ -172,4 +193,46 @@ it("ranks shared title matches above a rare body term regardless of title length
     Array.from({ length: 5 }, (_, idx) => `record-${idx}`),
   );
   expect(hits[0]!.score).toBe(hits[4]!.score);
+});
+
+it.each([2, 3])("keeps an open clause across %i standalone pages", (slips) => {
+  for (const banner of [false, true]) {
+    const start = scene("p-1", "Quartz intake", "Quartz intake specifies");
+    const mid = scene(
+      `p-${slips + 2}`,
+      "Quantities",
+      banner ? "(continued): Quartz quantities for" : "quantities of quartz for",
+    );
+    const end = scene(
+      `p-${slips + 3}`,
+      "Lots",
+      banner ? "Quartz (continued): Remaining lots." : "remaining quartz lots.",
+    );
+    const wiki = corpus(
+      start,
+      ...Array.from({ length: slips }, (_, i) =>
+        scene(`p-${i + 2}`, "Slip", "Filed independently."),
+      ),
+      mid,
+      end,
+    );
+    for (const queries of [["quartz intake"], ["quartz intake", "intake schedule"]]) {
+      const limited = discoverScenes(wiki, { queries, limit: 1 });
+      expect(limited[0]).toMatchObject({
+        id: start.id,
+        missingContinuationSceneIds: [mid.id, end.id],
+      });
+      const full = discoverScenes(wiki, { queries, limit: 3 });
+      expect(full.map((s) => s.id)).toEqual([start.id, mid.id, end.id]);
+      for (const item of full) expect(item.missingContinuationSceneIds).toBeUndefined();
+    }
+    const route = evaluateRouteCoverage(wiki, { query: "quartz intake", topK: 1 });
+    expect(route.decision).toBe("escalate_to_agent");
+    expect(route.reasons).toContain(
+      `Incomplete multi-page continuation for ${start.id}: missing segment(s) ${mid.id}, ${end.id}`,
+    );
+    expect(evaluateRouteCoverage(wiki, { query: "quartz intake", topK: 3 }).decision).toBe(
+      "fast_path",
+    );
+  }
 });

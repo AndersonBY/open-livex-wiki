@@ -170,6 +170,7 @@ export class SceneSearchRow {
   private chartEvidence?: boolean;
 
   constructor(
+    readonly row: number,
     readonly scene: SceneDoc,
     readonly normalize: typeof normalizeDesignatorToken,
     parentDomain?: DomainDoc,
