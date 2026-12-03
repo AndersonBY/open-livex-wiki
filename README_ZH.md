@@ -131,9 +131,13 @@ flowchart LR
 
 ## 引用追踪与引文核验
 
-用 `olw refs audit` 检查旧版 `dependsOn` 的来源。先运行 `olw refs migrate` 预览，再加 `--apply` 写入 `autoDependsOn`。JSON 字段 `unattributedDerivedEdges` 列出未标记且方向与自动生成结果一致的依赖。迁移默认将这些边记为自动依赖。使用 `olw refs migrate --preserve-unmarked-derived` 可将它们保留为手工依赖，也可用 `--keep-edge "from->to"` 指定要保留的有向边。重新导入时可用 `olw ingest-docs --preserve-unmarked-derived` 批量保留。`--prune-unattributed` 会在重建自动依赖前移除未标记的边。
+用 `olw refs audit` 检查旧版 `dependsOn` 的来源。先用 `olw refs migrate` 预览，再加 `--apply` 写入 `autoDependsOn`。JSON 字段 `unattributedDerivedEdges` 列出方向与自动生成结果一致的未标记依赖。迁移默认将这些依赖标为自动依赖。`olw ingest-docs --keep-edge "from->to"` 和 `olw refs migrate --keep-edge "from->to"` 均将指定方向的依赖保留为手工依赖。可重复使用该选项指定多条依赖，也可用 `--preserve-unmarked-derived` 保留所有匹配的依赖。迁移时，`--prune-unattributed` 会在重建自动依赖前移除未标记的边。
 
-用 `olw refs trace --code QA-123` 或 MCP `trace_references` 沿引用编号跨文档追踪，也能查到依赖图跳过的大组。跨报告查图时，将各报告的图名和限定条件写在同一子句中。引用须给出已交付的 `<domain>/<scene>`、`<domain>:<page>` 或 `[handle]`，并附上连续逐字引文。单独的源文件名（如 `Foo.md`）不足以定位证据。用 `olw verify-citations --citations evidence.json` 或 MCP `verify_citations` 核验。`ambiguous_reference` 表示引用有多个可能指向，`conflicting_reference` 表示各字段指向不一致，`page_unverified` 表示逐字引文在场景中存在，但缺少将其归到指定页的证据。交付范围和必引分组均保留页码与句柄粒度。每组使用一次 `--required-group`，组内备选引用用逗号分隔。引用 JSON 对象也可提供 `evidence`、`allowedSceneIds` 和 `requiredSceneGroups`。
+用 `olw refs trace --code QA-123` 或 MCP `trace_references` 按编号跨文档追踪，包括依赖图省略的引用组。追踪默认过滤终点处重复的通知副本，保留明细不同的凭证。CLI 的 `--json` 输出和 SDK 的 `traceReferences` 结果均用 `suppressedTerminalCount` 给出每一步及整个追踪中过滤的数量。要包含这些副本，在 CLI 中加 `--include-all-terminals`，或在 SDK 中设置 `includeAllTerminals: true`。
+
+导入以换页符（`\f`）分页的源文档时，`olw ingest-docs` 将每页原文写入场景目录下的 `pages.md`，以 `## Page N (p.N)` 标明页码，供逐字核验指定页的引文。跨页锚点可确认引文属于对应的素材或场景。核实具体页码还需要能将引文定位到该页的证据。
+
+跨报告查图时，将各报告的图名和限定条件写在同一子句中。引用须给出已交付的 `<domain>/<scene>`、`<domain>:<page>` 或 `[handle]`，并附上连续逐字引文。单独的源文件名（如 `Foo.md`）不足以定位证据。用 `olw verify-citations --citations evidence.json` 或 MCP `verify_citations` 核验。`ambiguous_reference` 表示引用有多个可能指向，`conflicting_reference` 表示各字段指向不一致，`page_unverified` 表示逐字引文在场景中存在，但缺少将其归到指定页的证据。交付范围和必引分组均保留页码与句柄粒度。每组使用一次 `--required-group`，组内备选引用用逗号分隔。引用 JSON 对象也可提供 `evidence`、`allowedSceneIds` 和 `requiredSceneGroups`。
 
 ## 仓库结构
 
@@ -249,6 +253,7 @@ npm install @open-livex-wiki/core
 | `olw repos list` | 列出 `wiki.config.yaml` 与各场景文档声明的全部去重源码仓库清单 | `--wiki <dir>`、`--json` |
 | `olw repos sync` | 将知识库声明的源码仓库克隆或拉取更新至 `--repos-dir`，供 CI 影响分析与锚点校验使用 | `--repos-dir <dir>`（默认 `".repos"` 或 `OLW_REPOS_DIR`）、`--wiki <dir>`、`--json` |
 | `olw discover` | 一级领域发现与二级场景发现 / 关键词与别名路由 | `--domain <id>`、`--query <q>`、`--kind <scene\|infrastructure\|all>`、`--wiki <dir>`、`--json` |
+| `olw ingest-docs <inputPath>` | 将 Markdown、文本或 JSON 清单导入为按 SHA-256 固定来源的场景，生成章节和图表锚点 | `--domain <id>`、`--source <sourceId>`、`--maintainers <csv>`、`--keep-edge "from->to"`（可重复）、`--preserve-unmarked-derived`、`--wiki <dir>`、`--json` |
 | `olw relations <sceneId>` | 遍历依赖或反向依赖。`both` 和 `undirected` 在每一跳都沿两个方向查找。 | `--direction <both\|deps\|dependents\|undirected>`（默认 `"both"`）、`--depth <n>`（默认 `"1"`）、`--wiki <dir>`、`--json` |
 | `olw validate` | 校验 Frontmatter Schema、目录与 ID 一致性、必填章节、图谱及锚点 | `--strict`、`--check-anchors`、`--repos-dir <dir>`（或 `OLW_REPOS_DIR`）、`--wiki <dir>`、`--json` |
 | `olw gate` | 评估分级 Git 治理门禁（`auto_merge` \| `maintainer_review` \| `blocked`） | `--base <ref>`（`"HEAD~1"`）、`--head <ref>`（`"HEAD"`）、`--strict`、`--check-anchors`、`--repos-dir <dir>`（或 `OLW_REPOS_DIR`）、`--wiki <dir>`、`--json` |

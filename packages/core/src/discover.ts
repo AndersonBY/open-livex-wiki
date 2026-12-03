@@ -7,7 +7,10 @@ import {
   getPrecomputedWikiIndex,
 } from "./discover/index-builder.js";
 import { termRows } from "./discover/postings.js";
-import { expandMultiEntitySingleQuery } from "./discover/query-expansion.js";
+import {
+  expandMultiEntitySingleQuery,
+  stripTrailingOutputInstruction,
+} from "./discover/query-expansion.js";
 import { filterWeakBodyOnlyHits, rankSceneCandidates } from "./discover/scene-ranking.js";
 import {
   buildPreparedQueryPlan,
@@ -342,14 +345,18 @@ export function discoverScenes(
         scope.add(row);
     });
   const localScope = options.domainId && scope && scope.size >= 6 ? scope : undefined;
-  const firstQuery = rawActiveQueries[0]!;
+  const firstQuery =
+    rawActiveQueries.length === 1
+      ? stripTrailingOutputInstruction(rawActiveQueries[0]!)
+      : rawActiveQueries[0]!;
   const firstPlan = buildPreparedQueryPlan(firstQuery, index, localScope);
   const activeQueries =
     rawActiveQueries.length === 1
       ? expandMultiEntitySingleQuery(firstQuery, firstPlan, index, scope)
       : rawActiveQueries;
 
-  const rrfPerQueryCap = options.limit !== undefined ? Math.max(40, options.limit * 4) : 60;
+  // A fixed fusion window keeps the ordering independent of the requested output limit.
+  const rrfPerQueryCap = 60;
   function runSingleSceneQuery(q: string, plan: PreparedQueryPlan) {
     return rankSceneCandidates(
       q,

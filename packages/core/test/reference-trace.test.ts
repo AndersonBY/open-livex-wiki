@@ -203,3 +203,50 @@ it("reports a recorded automatic edge whose evidence has disappeared", () => {
     },
   ]);
 });
+
+it.each([3, 4, 6])("retains all %i distinct installments in a single-code volume", (size) => {
+  const code = "QX-100100";
+  const entry = scene("entry", "Register", code, "ledger");
+  const vouchers = Array.from({ length: size }, (_, i) => {
+    const index = size === 3 ? ["one", "two", "three"][i] : i + 1;
+    const title = `${code} | Signed installment ${index} | ${1255 + i} crowns.`;
+    return scene(`p-${i + 1}`, title, title, "vouchers");
+  });
+  const note = scene("aaa", "Mailroom copy", code, "vouchers");
+  const review = scene("review", "Review", code + " RV-303", "panel");
+  const closure = scene("closure", "Closure", "RV-303", "panel");
+  const notices = Array.from({ length: size === 4 ? 9 : size }, (_, i) =>
+    scene(
+      `copy-${i}`,
+      "Courtesy notice",
+      `Courtesy notice regarding batch ${code}. Optional consultation allowance ${789012 + i} crowns; no settlement authority.`,
+      "notices",
+    ),
+  );
+  const wiki = corpus(entry, ...vouchers, review, closure, note, ...notices);
+  for (const scopeMode of ["global", "auto"] as const) {
+    const matches = lookupScenesByReference(wiki, code, { scopeMode });
+    expect(matches).toHaveLength(wiki.scenes.size - 1);
+    expect(new Set(matches.map((m) => m.namespace))).toEqual(
+      new Set([scopeMode === "global" ? "global" : "undated"]),
+    );
+    const opts = { scopeMode, seedSceneIds: [entry.id], limit: 30 };
+    const trace = traceReferences(wiki, opts);
+    expect(trace.scenes.map((s) => s.id)).toEqual([
+      entry.id,
+      review.id,
+      closure.id,
+      ...vouchers.map((s) => s.id),
+      note.id,
+    ]);
+    expect(trace.suppressedTerminalCount).toBe(notices.length);
+    expect(trace.steps.find((s) => s.code === code)?.suppressedTerminalCount).toBe(notices.length);
+    expect(trace.exhaustedBudget).toBe(false);
+    expect(traceReferences(wiki, { ...opts, limit: size + 3 })).toMatchObject({
+      exhaustedBudget: true,
+    });
+    const all = traceReferences(wiki, { ...opts, includeAllTerminals: true });
+    expect(all.suppressedTerminalCount).toBe(0);
+    expect(all.scenes).toHaveLength(wiki.scenes.size);
+  }
+});

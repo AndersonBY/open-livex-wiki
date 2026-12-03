@@ -12,12 +12,14 @@ import {
   stringifySafeYaml,
 } from "@open-livex-wiki/core";
 import { writeFileAtomic } from "../../repo-utils.js";
+import { isGeneratedPageDetail } from "./documents.js";
 
 export interface PendingScene {
   domainId: string;
   targetPath: string;
   frontmatter: SceneFrontmatter;
   body: string;
+  pagesMarkdown?: string;
 }
 
 export function manualDependencies(meta?: AnySceneFrontmatter): string[] {
@@ -77,6 +79,7 @@ export async function syncReferences(
   pending: Map<string, PendingScene>,
   scopeMode: ReferenceScopeMode,
   preserveUnmarkedDerived?: boolean,
+  keepEdges?: string[],
 ) {
   const replacements = new Map<string, ReferenceLinkCandidateScene>();
   for (const [id, scene] of pending)
@@ -87,20 +90,29 @@ export async function syncReferences(
         scene.domainId,
         scene.frontmatter,
         scene.body,
-        wiki.scenes.get(id)?.details ?? [],
+        scene.pagesMarkdown !== undefined
+          ? [{ content: scene.pagesMarkdown }]
+          : (wiki.scenes.get(id)?.details.filter((d) => !isGeneratedPageDetail(d)) ?? []),
       ),
     );
   const { links, updates } = planReferenceUpdates(
     wiki,
-    { scopeMode, preserveUnmarkedDerived },
+    { scopeMode, preserveUnmarkedDerived, keepEdges },
     replacements,
   );
+  const keptFromIds = new Set<string>();
+  for (const edge of keepEdges ?? []) {
+    const [from, to] = edge.split("->").map((id) => id.trim());
+    if (from && to && wiki.scenes.get(from)?.frontmatter.dependsOn.includes(to))
+      keptFromIds.add(from);
+  }
   for (const { id, dependsOn, autoDependsOn } of updates) {
     const planned = pending.get(id);
     const scene = wiki.scenes.get(id);
     const prev = scene?.frontmatter.autoDependsOn;
     const auto =
-      autoDependsOn.length || ((prev !== undefined || preserveUnmarkedDerived) && dependsOn.length)
+      autoDependsOn.length ||
+      ((prev !== undefined || preserveUnmarkedDerived || keptFromIds.has(id)) && dependsOn.length)
         ? autoDependsOn
         : undefined;
     if (planned) {

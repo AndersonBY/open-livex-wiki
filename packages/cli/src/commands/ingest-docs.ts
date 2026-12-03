@@ -28,9 +28,11 @@ import {
   writeWikiConfigFile,
 } from "../repo-utils.js";
 import {
+  buildPaginatedDetailMarkdown,
   buildSceneMarkdown,
   collectTextDocuments,
   extractDocumentOutline,
+  isGeneratedPageDetail,
   isRegularFile,
   oneLine,
   slugifyKebab,
@@ -68,6 +70,7 @@ export interface IngestDocsCommandOptions {
   force?: boolean;
   linkRefs?: boolean;
   preserveUnmarkedDerived?: boolean;
+  keepEdge?: string[];
   refScope?: string;
   json?: boolean;
 }
@@ -229,6 +232,12 @@ export async function ingestDocs(
   let sourceDir: string;
   let manifestSource: string | undefined;
   const sourceReferences = new Map<string, string[]>();
+  const pagination = new Map<string, { count: number; markdown: string }>();
+  function recordPagination(file: string, text: string) {
+    if (!text.includes("\f")) return;
+    const pages = text.replace(/\r\n/g, "\n").split("\f");
+    pagination.set(file, { count: pages.length, markdown: buildPaginatedDetailMarkdown(pages) });
+  }
   let documents: IngestManifestDocument[];
 
   if (inputStat.isFile() && /\.json$/i.test(resolvedInput)) {
@@ -251,7 +260,9 @@ export async function ingestDocs(
     const files = await collectTextDocuments(sourceDir, wikiDir);
     documents = [];
     for (const file of files) {
-      const text = await fs.readFile(path.join(sourceDir, file), "utf8");
+      const buffer = await fs.readFile(path.join(sourceDir, file));
+      const text = buffer.toString("utf8");
+      if (buffer.length <= 4_000_000) recordPagination(file, text);
       if (options.linkRefs !== false) sourceReferences.set(file, extractReferenceLabels(text));
       const outline = extractDocumentOutline(text);
       documents.push({
@@ -359,19 +370,20 @@ export async function ingestDocs(
       sha256 = await computeFileSha256(absFile);
       if (
         mode === "manifest" &&
-        options.linkRefs !== false &&
         /\.(?:md|markdown|txt|csv)$/i.test(doc.file) &&
-        !sourceReferences.has(doc.file) &&
         (await fs.stat(absFile)).size <= 4_000_000
       ) {
         const text = await fs.readFile(absFile, "utf8");
-        sourceReferences.set(doc.file, extractReferenceLabels(text));
+        recordPagination(doc.file, text);
+        if (options.linkRefs !== false)
+          sourceReferences.set(doc.file, extractReferenceLabels(text));
       }
     } else {
       warnings.push(
         `Document file "${doc.file}" not found under "${sourceLocalPath}"; sha256 omitted (olw validate --check-anchors will report it)`,
       );
     }
+    doc.pageCount ??= pagination.get(doc.file)?.count;
     planned.push({ doc, sceneId, ...(sha256 ? { sha256 } : {}) });
   }
 
@@ -544,7 +556,13 @@ export async function ingestDocs(
       modeLabel,
       referenceLabels: sourceReferences.get(doc.file),
     });
-    pending.set(id, { domainId, targetPath, frontmatter, body });
+    pending.set(id, {
+      domainId,
+      targetPath,
+      frontmatter,
+      body,
+      pagesMarkdown: pagination.get(doc.file)?.markdown,
+    });
     sceneResults.push({
       id,
       relativePath,
@@ -561,11 +579,26 @@ export async function ingestDocs(
   const links =
     options.linkRefs === false
       ? undefined
-      : await syncReferences(existingWiki, pending, refScope, options.preserveUnmarkedDerived);
-  for (const [id, { targetPath, frontmatter, body }] of pending) {
+      : await syncReferences(
+          existingWiki,
+          pending,
+          refScope,
+          options.preserveUnmarkedDerived,
+          options.keepEdge,
+        );
+  for (const [id, { targetPath, frontmatter, body, pagesMarkdown }] of pending) {
     const content = ["---", stringifySafeYaml(frontmatter).trimEnd(), "---", "", body].join("\n");
     if (content !== existingWiki.scenes.get(id)?.raw)
       await writeFileAtomic(targetPath, content, wikiDir);
+    const pagesPath = path.join(path.dirname(targetPath), "pages.md");
+    const previousPages = existingWiki.scenes.get(id)?.details.find((d) => d.name === "pages");
+    if (pagesMarkdown !== undefined) {
+      if (pagesMarkdown !== previousPages?.raw)
+        await writeFileAtomic(pagesPath, pagesMarkdown, wikiDir);
+    } else if (options.force && previousPages && isGeneratedPageDetail(previousPages)) {
+      assertTargetWithinRoot(wikiDir, pagesPath);
+      await fs.unlink(pagesPath);
+    }
   }
 
   if (nextConfig) {

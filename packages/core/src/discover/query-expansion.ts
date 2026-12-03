@@ -2,7 +2,7 @@ import type { PrecomputedWikiIndex } from "./index-builder.js";
 import { designatorRows, getSceneDesignatorDf, getSceneTermDf, termRows } from "./postings.js";
 import type { PreparedQueryPlan } from "./scoring.js";
 
-import type { TokenizedQueryGroup } from "./tokenizer.js";
+import { tokenizeDiscoveryQuery, type TokenizedQueryGroup } from "./tokenizer.js";
 
 const queryText = (g: TokenizedQueryGroup) =>
   g.canonicalInstant && !/(?:z|[+-]\d{2}:?\d{2})$/.test(g.primary) ? `UTC ${g.primary}` : g.primary;
@@ -28,7 +28,65 @@ const COMPARISON_GLUE_WORDS = new Set([
   "by",
 ]);
 
+const trailingInstruction =
+  /([.?!。？！])\s*(?:(?:if (?:unknowable|none exists|cannot be determined)|use null if none exists)[^.?!。？！]*|无依据返回\s*\[null\]|(?:return|give|output|依次输出|依次给|按|请?给)\s*\[([^\]]+)\][^.?!。？！[\]]*)[.?!。？！]?\s*$/i;
+const unitPattern = /\b[A-Z]{2,4}h?\b/g;
+const formatWords = new Set(["YYYY", "MM", "DD", "NULL", "YES", "NO", "ID"]);
+
+export function stripTrailingOutputInstruction(query: string): string {
+  let prefix = query;
+  const units = new Set<string>();
+  for (;;) {
+    const directive = trailingInstruction.exec(prefix);
+    if (!directive || prefix.slice(0, directive.index).trim().length < 12) break;
+    for (const unit of directive[2]?.match(unitPattern) ?? [])
+      if (!formatWords.has(unit)) units.add(unit);
+    prefix = prefix.slice(0, directive.index + 1);
+  }
+  for (const present of prefix.match(unitPattern) ?? []) units.delete(present);
+  return [prefix, ...units].join(" ");
+}
+
+function questionClauses(query: string, index: PrecomputedWikiIndex, scope?: Set<number>) {
+  if (scope || index.sceneCount < 8 || !/[?？]/.test(query)) return [query];
+  let clauses = query
+    .split(/(?<=[?？])\s*/u)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 6);
+  if (clauses.length === 1 && query.match(/[?？]/g)?.length === 1)
+    clauses = query
+      .split(/,\s+and\s+|;\s+|，以及|；/i)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 6);
+  if (clauses.length < 2 || clauses.length > 4) return [query];
+  const terms = clauses.map(
+    (clause) =>
+      new Set(
+        tokenizeDiscoveryQuery(clause).groups.flatMap((g) => [g.primary, ...(g.subTokens ?? [])]),
+      ),
+  );
+  const specific = (term: string) => {
+    if ((index.domainIdentityMap.get(term)?.length ?? Infinity) <= 2) return true;
+    const df = getSceneTermDf(index, term);
+    return df > 0 && df <= index.sceneCount * 0.25;
+  };
+  const distinct = terms.filter((set) =>
+    [...set].some((t) => !terms.every((other) => other.has(t)) && specific(t)),
+  );
+  return distinct.length >= 2 ? [query, ...clauses] : [query];
+}
+
 export function expandMultiEntitySingleQuery(
+  rawQuery: string,
+  plan: PreparedQueryPlan,
+  index: PrecomputedWikiIndex,
+  scope?: Set<number>,
+): string[] {
+  const entities = expandEntities(rawQuery, plan, index, scope);
+  return entities.length === 1 ? questionClauses(rawQuery, index, scope) : entities;
+}
+
+function expandEntities(
   rawQuery: string,
   plan: PreparedQueryPlan,
   index: PrecomputedWikiIndex,

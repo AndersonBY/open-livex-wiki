@@ -41,6 +41,7 @@ export function linkableGroups(
   const { groups, bridgeDegree, ambiguousCodes } = scopedReferenceGroups(
     scenes,
     options.scopeMode ?? "auto",
+    { excludeDocBoilerplate: true },
   );
   const max = options.maxGroupSize ?? 8;
   const skipped = new Map<string, number>();

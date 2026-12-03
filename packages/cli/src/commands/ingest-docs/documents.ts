@@ -122,7 +122,7 @@ export async function collectTextDocuments(rootDir: string, excludeDir: string):
           continue;
         }
         await walk(abs);
-      } else if (entry.isFile() && /\.(?:md|markdown|txt)$/i.test(entry.name)) {
+      } else if (entry.isFile() && /\.(?:md|markdown|txt|csv)$/i.test(entry.name)) {
         results.push(toPosixPath(path.relative(rootDir, abs)));
       }
     }
@@ -130,6 +130,22 @@ export async function collectTextDocuments(rootDir: string, excludeDir: string):
 
   await walk(rootDir);
   return results;
+}
+
+export function buildPaginatedDetailMarkdown(rawPages: string[]): string {
+  return (
+    [
+      "# Source Pages",
+      ...rawPages.map((page, i) => `## Page ${i + 1} (p.${i + 1})\n\n${page.trim()}`),
+    ].join("\n\n") + "\n"
+  );
+}
+
+export function isGeneratedPageDetail(detail: { name: string; raw: string }): boolean {
+  return (
+    detail.name === "pages" &&
+    /^# Source Pages\r?\n\r?\n## Page 1 \(p\.1\)(?:\r?\n|$)/.test(detail.raw)
+  );
 }
 
 export function buildSceneMarkdown(options: {

@@ -3,9 +3,10 @@ import { discoverScenes, sceneItem } from "./discover.js";
 import {
   normalizeReferenceCode,
   scopedReferenceGroups,
+  stripReferenceCodes,
   wikiReferenceCandidates,
 } from "./reference-groups.js";
-import type { LoadedWiki, ReferenceScopeMode, SceneDiscoveryItem } from "./types.js";
+import type { LoadedWiki, ReferenceScopeMode, SceneDiscoveryItem, SceneDoc } from "./types.js";
 
 interface ScopedCode {
   code: string;
@@ -28,6 +29,7 @@ export interface TraceReferencesOptions {
   domainId?: string;
   seedSceneIds?: string[];
   codes?: string[];
+  includeAllTerminals?: boolean;
   seedTopK?: number;
   maxSteps?: number;
   limit?: number;
@@ -37,6 +39,7 @@ export interface TraceReferenceStep {
   step: number;
   code: string;
   candidateCount: number;
+  suppressedTerminalCount: number;
   retainedSceneIds: string[];
   novelCodes: string[];
 }
@@ -45,6 +48,7 @@ export interface TraceReferencesResult {
   scenes: SceneDiscoveryItem[];
   steps: TraceReferenceStep[];
   searchedCodes: string[];
+  suppressedTerminalCount: number;
   exhaustedBudget: boolean;
 }
 interface WikiReferenceIndex {
@@ -119,12 +123,32 @@ interface TraceCandidate {
   match: ReferenceSceneMatch;
   novel: ScopedCode[];
   count: number;
-  domain: string;
+  templateKey: string;
+  hasQuantity: boolean;
   tokens: string[];
   discriminative: number;
 }
-const byQuery = (a: TraceCandidate, b: TraceCandidate) =>
-  b.tokens.length - a.tokens.length || compareMatches(a.match, b.match);
+function terminalTemplate(scene: SceneDoc) {
+  const title = scene.frontmatter.title;
+  const stripped = stripReferenceCodes(
+    title.trim() === scene.content.trim() ? scene.content : title + "\n" + scene.content,
+  );
+  return {
+    templateKey: (
+      stripped
+        .toLowerCase()
+        .replace(/\b\d{3,}\b/g, "#")
+        .match(/[\p{L}\p{N}#]+/gu) ?? []
+    ).join(" "),
+    hasQuantity: /\b\d+(?:[.,]\d+)?\b/.test(stripped),
+  };
+}
+const terminalPriority = (a: TraceCandidate, b: TraceCandidate) =>
+  b.discriminative - a.discriminative ||
+  b.tokens.length - a.tokens.length ||
+  Number(b.hasQuantity) - Number(a.hasQuantity);
+const byTerminalPriority = (a: TraceCandidate, b: TraceCandidate) =>
+  terminalPriority(a, b) || compareMatches(a.match, b.match);
 
 export function traceReferences(
   wiki: LoadedWiki,
@@ -194,7 +218,7 @@ export function traceReferences(
             match,
             novel,
             count: new Set(novel.map((r) => r.code)).size,
-            domain: scene.domainId,
+            ...terminalTemplate(scene),
             tokens: tokens.filter((t) => text.includes(t)),
             discriminative: 0,
           };
@@ -208,33 +232,34 @@ export function traceReferences(
             compareMatches(a.match, b.match),
         );
       const terminals = candidates.filter((c) => !c.count);
-      const domainCounts = new Map<string, number>(),
+      const templateCounts = new Map<string, number>(),
         tokenCounts = new Map<string, number>();
       for (const t of terminals) {
-        domainCounts.set(t.domain, (domainCounts.get(t.domain) ?? 0) + 1);
+        templateCounts.set(t.templateKey, (templateCounts.get(t.templateKey) ?? 0) + 1);
         for (const token of t.tokens) tokenCounts.set(token, (tokenCounts.get(token) ?? 0) + 1);
       }
       for (const t of terminals)
         t.discriminative = t.tokens.filter((token) => tokenCounts.get(token)! <= 2).length;
-      const nonBlast = (t: TraceCandidate) =>
-        terminals.length <= 2 || (domainCounts.get(t.domain)! <= 2 && t.discriminative > 0);
+      const usableTerminals = terminals.filter(
+        (t) =>
+          options.includeAllTerminals ||
+          templateCounts.get(t.templateKey)! < 3 ||
+          t.discriminative > 0,
+      );
       let retained: TraceCandidate[];
       if (bridges.length) {
         const promoted = [];
-        for (const t of terminals.filter(nonBlast)) {
+        for (const t of usableTerminals) {
           if (t.discriminative >= 2 && t.discriminative > bridges[0]!.tokens.length)
             promoted.push(t);
           else deferred.push({ candidate: t, stepIndex: steps.length, step });
         }
-        promoted.sort((a, b) => b.discriminative - a.discriminative || byQuery(a, b));
+        promoted.sort(byTerminalPriority);
         retained =
           limit - accepted.size <= bridges.length
             ? [...promoted, ...bridges]
             : [...bridges, ...promoted];
-      } else
-        retained = terminals.sort(
-          (a, b) => Number(nonBlast(b)) - Number(nonBlast(a)) || byQuery(a, b),
-        );
+      } else retained = usableTerminals.sort(byTerminalPriority);
       const chosen = retained.slice(0, limit - accepted.size);
       truncated ||= chosen.length < retained.length;
       for (const { match, novel } of chosen) {
@@ -244,6 +269,7 @@ export function traceReferences(
       steps.push({
         step,
         code: ref.code,
+        suppressedTerminalCount: terminals.length - usableTerminals.length,
         candidateCount: candidates.length,
         retainedSceneIds: chosen.map((c) => c.match.id),
         novelCodes: [...new Set(chosen.flatMap((c) => c.novel.map((r) => r.code)))],
@@ -253,8 +279,7 @@ export function traceReferences(
   }
   deferred.sort(
     (a, b) =>
-      b.candidate.discriminative - a.candidate.discriminative ||
-      b.candidate.tokens.length - a.candidate.tokens.length ||
+      terminalPriority(a.candidate, b.candidate) ||
       a.step - b.step ||
       compareMatches(a.candidate.match, b.candidate.match),
   );
@@ -273,6 +298,7 @@ export function traceReferences(
     scenes: [...accepted.values()],
     steps,
     searchedCodes: [...searchedCodes],
+    suppressedTerminalCount: steps.reduce((sum, s) => sum + s.suppressedTerminalCount, 0),
     exhaustedBudget: truncated || frontier.some(unseen),
   };
 }

@@ -1,3 +1,4 @@
+import { scanMarkdownDocument } from "./utils/markdown-scanner.js";
 import type { Anchor, CitationVerificationItem, SceneDoc } from "./types.js";
 
 export function singlePage(scene: SceneDoc) {
@@ -35,22 +36,60 @@ export const matchesWholeScene = (scene: SceneDoc, match: QuoteMatch) =>
     ...(scene.frontmatter.anchors ?? []).flatMap(anchorText),
   ]);
 
-function pageProse(title: string, markdown: string, page: number) {
-  const markers = (s: string) => [...s.matchAll(/\(pp?\.([^)]+)\)/gi)].map((m) => m[1]);
+const markers = (text: string) => [...text.matchAll(/\(pp?\.([^)]+)\)/gi)].map((m) => m[1]!);
+function singlePageTag(title: string) {
   const tags = markers(title);
-  const onPage = (tag: string | undefined) => !!tag && /^\d+$/.test(tag) && Number(tag) === page;
-  if (!tags.length || !tags.every(onPage)) return [];
-  // Keep contiguous passages separate across an excluded line.
+  if (!tags.length || !tags.every((t) => /^\d+$/.test(t) && Number(t) === Number(tags[0])))
+    return undefined;
+  return Number(tags[0]);
+}
+
+function pageProse(markdown: string, page: number, chain: boolean) {
   const passages: string[] = [];
   let lines: string[] = [];
   for (const line of markdown.split(/\r?\n/)) {
-    if (markers(line).every(onPage)) lines.push(line);
+    // Ingested asset entries repeat anchor metadata and have their own page ranges.
+    const assetEntry = chain && /^\s*- \*\*(?:Figure|Table)\*\*:/.test(line);
+    if (!assetEntry && markers(line).every((tag) => /^\d+$/.test(tag) && Number(tag) === page))
+      lines.push(line);
     else {
       passages.push(lines.join("\n"));
       lines = [];
     }
   }
   return [...passages, lines.join("\n")];
+}
+
+function* attributedPassages(scene: SceneDoc) {
+  for (const chain of scene.chains) {
+    const page = singlePageTag(chain.title);
+    if (page !== undefined) yield { page, markdown: chain.markdown, chain: true };
+  }
+  for (const detail of scene.details) {
+    // Each generated page contains verbatim source Markdown, including its own headings.
+    if (detail.name === "pages" && /^# Source Pages\r?\n/.test(detail.content)) {
+      const sections = detail.content.split(/^## Page (\d+) \(p\.\1\)\r?$/gm);
+      for (let i = 1; i < sections.length; i += 2)
+        yield { page: Number(sections[i]), markdown: sections[i + 1]! };
+      continue;
+    }
+    const rootPage = singlePageTag(detail.title);
+    const stack: { level: number; page?: number }[] = [{ level: 0, page: rootPage }];
+    let page = rootPage;
+    let lines: string[] = [];
+    for (const { rawLine, heading } of scanMarkdownDocument(detail.content)) {
+      if (heading && heading.level >= 2 && heading.level <= 4) {
+        if (page !== undefined) yield { page, markdown: lines.join("\n") };
+        lines = [];
+        const { level, text: title } = heading;
+        while (stack.at(-1)!.level >= level) stack.pop();
+        page = markers(title).length ? singlePageTag(title) : stack.at(-1)!.page;
+        stack.push({ level, page });
+      }
+      lines.push(rawLine);
+    }
+    if (page !== undefined) yield { page, markdown: lines.join("\n") };
+  }
 }
 
 export function verifyScopedQuote(
@@ -61,44 +100,53 @@ export function verifyScopedQuote(
 ) {
   const multi = isMultiPageScene(scene);
   const page = item.normalizedPageRef ? Number(item.normalizedPageRef.split(":")[1]) : undefined;
+  const documentLike = anchor?.kind === "document" || anchor?.kind === "section";
+  const range = anchor?.pageRange;
+  const preciseAnchor = range && range[0] === range[1];
   let verified: boolean;
-  if (anchor) {
-    const fields = anchorText(anchor);
-    if (anchor.kind === "document" || anchor.kind === "section") {
-      if (!multi) fields.push(...prose(scene));
-      else if (
-        page !== undefined &&
-        anchor.pageRange?.[0] === page &&
-        anchor.pageRange[1] === page
-      ) {
-        for (const chain of scene.chains)
-          fields.push(...pageProse(chain.title, chain.markdown, page));
-        for (const detail of scene.details)
-          fields.push(...pageProse(detail.title, detail.content, page));
+  if (multi && page !== undefined && !preciseAnchor) {
+    const local: (string | undefined)[] = [];
+    const disjoint: (string | undefined)[] = [];
+    for (const passage of attributedPassages(scene))
+      (passage.page === page ? local : disjoint).push(
+        ...pageProse(passage.markdown, passage.page, !!passage.chain),
+      );
+    const matchesProse = match(local);
+    const fields = anchor ? anchorText(anchor) : [];
+    if (anchor && !documentLike && fields.some(Boolean) && !match(fields) && !matchesProse) {
+      verified = false;
+    } else {
+      for (const a of scene.frontmatter.anchors ?? []) {
+        if (!a.pageRange) continue;
+        const [first, last] = a.pageRange;
+        if (page < first || page > last) disjoint.push(...anchorText(a));
+        else if ((!anchor || documentLike) && a.kind !== "document" && first === last)
+          local.push(...anchorText(a));
       }
-    } else if (!fields.some(Boolean) && !anchor.pageRange) {
+      verified = match(local);
+      if (!verified) {
+        const elsewhere = match(disjoint);
+        item.sceneVerified = elsewhere || match(fields) || matchesWholeScene(scene, match);
+        item.pageVerified = false;
+        item.issues.push(item.sceneVerified && !elsewhere ? "page_unverified" : "unverified_quote");
+        return;
+      }
+    }
+  } else if (anchor) {
+    const fields = anchorText(anchor);
+    if (documentLike) {
+      if (!multi) fields.push(...prose(scene));
+      else if (preciseAnchor && page !== undefined) {
+        for (const passage of attributedPassages(scene))
+          if (passage.page === page)
+            fields.push(...pageProse(passage.markdown, page, !!passage.chain));
+      }
+    } else if (!fields.some(Boolean) && !range) {
       fields.push(scene.frontmatter.title, scene.frontmatter.summary);
-      // Ingested scene prose can repeat the descriptions of other assets.
       if (!multi && !match((scene.frontmatter.anchors ?? []).flatMap(anchorText)))
         fields.push(...prose(scene));
     }
     verified = match(fields);
-  } else if (multi && page !== undefined) {
-    const local: (string | undefined)[] = [],
-      disjoint: (string | undefined)[] = [];
-    for (const a of scene.frontmatter.anchors ?? []) {
-      if (a.kind === "document" || !a.pageRange) continue;
-      (a.pageRange[0] <= page && page <= a.pageRange[1] ? local : disjoint).push(...anchorText(a));
-    }
-    for (const chain of scene.chains) local.push(...pageProse(chain.title, chain.markdown, page));
-    verified = match(local);
-    if (!verified) {
-      const elsewhere = match(disjoint);
-      item.sceneVerified = elsewhere || matchesWholeScene(scene, match);
-      item.pageVerified = false;
-      item.issues.push(item.sceneVerified && !elsewhere ? "page_unverified" : "unverified_quote");
-      return;
-    }
   } else verified = matchesWholeScene(scene, match);
   item.sceneVerified = verified;
   item.pageVerified = verified && page !== undefined;

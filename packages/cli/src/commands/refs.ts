@@ -135,6 +135,7 @@ export function registerReferenceCommands(program: Command, ctx: CliContext) {
     .option("--query <q>", "Seed discovery query")
     .option("--queries <queries...>", "Seed discovery subqueries")
     .option("--code <codes...>", "Reference codes")
+    .option("--include-all-terminals", "Include repeated terminal copies")
     .option("--seed <sceneIds...>", "Starting scenes")
     .option("-d, --domain <domainId>", "Domain for seed discovery")
     .option("--steps <n>", "Maximum hops", positiveInt)
@@ -148,6 +149,7 @@ export function registerReferenceCommands(program: Command, ctx: CliContext) {
           seed?: string[];
           domain?: string;
           steps?: number;
+          includeAllTerminals?: boolean;
           limit?: number;
         },
       ) => {
@@ -158,6 +160,7 @@ export function registerReferenceCommands(program: Command, ctx: CliContext) {
           seedSceneIds: opts.seed,
           domainId: opts.domain,
           maxSteps: opts.steps,
+          includeAllTerminals: opts.includeAllTerminals,
           limit: opts.limit,
           scopeMode: opts.scope,
         });
