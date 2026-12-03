@@ -27,7 +27,9 @@ function positiveInt(raw: string) {
     throw new InvalidArgumentError("Expected a positive integer.");
   return n;
 }
-async function readCitations(raw: string): Promise<EvidenceCitationInput[]> {
+const stringList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((s) => typeof s === "string");
+async function readCitations(raw: string) {
   const text = /^[\s]*[[{]/.test(raw) ? raw : await readFile(raw, "utf8");
   const parsed: unknown = JSON.parse(text);
   const list =
@@ -46,7 +48,22 @@ async function readCitations(raw: string): Promise<EvidenceCitationInput[]> {
     )
   )
     throw new Error("Expected a citation array or an object with an evidence array of citations.");
-  return list;
+  const allowedSceneIds =
+    parsed && typeof parsed === "object" && "allowedSceneIds" in parsed
+      ? parsed.allowedSceneIds
+      : undefined;
+  const requiredSceneGroups =
+    parsed && typeof parsed === "object" && "requiredSceneGroups" in parsed
+      ? parsed.requiredSceneGroups
+      : undefined;
+  if (allowedSceneIds !== undefined && !stringList(allowedSceneIds))
+    throw new Error("Expected allowedSceneIds to be a string array.");
+  if (
+    requiredSceneGroups !== undefined &&
+    !(Array.isArray(requiredSceneGroups) && requiredSceneGroups.every(stringList))
+  )
+    throw new Error("Expected requiredSceneGroups to be an array of string arrays.");
+  return { evidence: list as EvidenceCitationInput[], allowedSceneIds, requiredSceneGroups };
 }
 
 export function registerReferenceCommands(program: Command, ctx: CliContext) {
@@ -75,31 +92,45 @@ export function registerReferenceCommands(program: Command, ctx: CliContext) {
   )
     .option("--apply", "Write planned changes")
     .option("--prune-unattributed", "Remove legacy edges without current reference evidence")
-    .action(async (opts: CommonOptions & { pruneUnattributed?: boolean; apply?: boolean }) => {
-      const result = await migrateReferences(
-        await load(opts.wiki, true),
-        opts.scope,
-        !!opts.pruneUnattributed,
-        !!opts.apply,
-      );
-      if (opts.json) writeJson(ctx.io, result);
-      else {
-        writeLine(
-          ctx.io,
-          `${result.applied ? "Applied" : "Planned"} updates: ${result.updates.length}`,
+    .option("--preserve-unmarked-derived", "Keep unmarked legacy dependencies as manual")
+    .option("--keep-edge <edges...>", "Keep specific directed dependencies as manual")
+    .action(
+      async (
+        opts: CommonOptions & {
+          pruneUnattributed?: boolean;
+          preserveUnmarkedDerived?: boolean;
+          keepEdge?: string[];
+          apply?: boolean;
+        },
+      ) => {
+        const result = await migrateReferences(
+          await load(opts.wiki, true),
+          opts.scope,
+          !!opts.pruneUnattributed,
+          !!opts.apply,
+          { preserveUnmarkedDerived: opts.preserveUnmarkedDerived, keepEdges: opts.keepEdge },
         );
-        for (const u of result.updates)
+        if (opts.json) writeJson(ctx.io, result);
+        else {
           writeLine(
             ctx.io,
-            u.id +
-              " -> " +
-              u.dependsOn.join(", ") +
-              " (automatic: " +
-              u.autoDependsOn.join(", ") +
-              ")",
+            `${result.applied ? "Applied" : "Planned"} updates: ${result.updates.length}`,
           );
-      }
-    });
+          for (const e of result.unattributedDerivedEdges)
+            writeLine(ctx.io, `Unmarked derived edge: ${e.from} -> ${e.to}`);
+          for (const u of result.updates)
+            writeLine(
+              ctx.io,
+              u.id +
+                " -> " +
+                u.dependsOn.join(", ") +
+                " (automatic: " +
+                u.autoDependsOn.join(", ") +
+                ")",
+            );
+        }
+      },
+    );
   scoped(refs.command("trace").description("Trace shared reference codes across documents"))
     .option("--query <q>", "Seed discovery query")
     .option("--queries <queries...>", "Seed discovery subqueries")
@@ -141,7 +172,15 @@ export function registerReferenceCommands(program: Command, ctx: CliContext) {
       .description("Check delivered evidence references and verbatim quotes"),
   )
     .requiredOption("-c, --citations <jsonOrPath>", "Citation JSON or JSON file")
-    .option("--allowed <refs...>", "Delivered scene or page IDs")
+    .option("--allowed <refs...>", "Delivered scene IDs, page references or handles")
+    .option(
+      "--required-group <refs>",
+      "Required group of comma-separated alternatives (repeatable)",
+      (value: string, prior: string[][] = []) => [
+        ...prior,
+        value.split(",").map((ref) => ref.trim()),
+      ],
+    )
     .option("--no-normalize-whitespace", "Match whitespace exactly")
     .action(
       async (opts: {
@@ -149,16 +188,20 @@ export function registerReferenceCommands(program: Command, ctx: CliContext) {
         json?: boolean;
         citations: string;
         allowed?: string[];
+        requiredGroup?: string[][];
         normalizeWhitespace: boolean;
       }) => {
-        const result = verifyEvidenceCitations(
-          await load(opts.wiki),
-          await readCitations(opts.citations),
-          { allowedSceneIds: opts.allowed, normalizeWhitespace: opts.normalizeWhitespace },
-        );
+        const payload = await readCitations(opts.citations);
+        const result = verifyEvidenceCitations(await load(opts.wiki), payload.evidence, {
+          allowedSceneIds: opts.allowed ?? payload.allowedSceneIds,
+          requiredSceneGroups: opts.requiredGroup ?? payload.requiredSceneGroups,
+          normalizeWhitespace: opts.normalizeWhitespace,
+        });
         if (opts.json) writeJson(ctx.io, result);
         else {
           writeLine(ctx.io, `${result.verifiedCount}/${result.totalCitations} citations verified`);
+          for (const group of result.missingRequiredGroups)
+            writeLine(ctx.io, `Missing required group: ${group.join(", ")}`);
           for (const r of result.results)
             if (!r.valid) writeLine(ctx.io, `[${r.index}] ${r.issues.join(", ")}`);
         }

@@ -1,3 +1,4 @@
+import { explicitInstants } from "./timestamps.js";
 import { escapeRegExp } from "../utils/regexp.js";
 import {
   buildDesignatorVariants,
@@ -11,7 +12,7 @@ const NUMBERED_LABEL =
   /\b(?:figures?|fig|tables?|tab|tbl|section|sec|chapter|chap|appendix|part|exhibit|chart)[ \t]+(?:\d{1,4}[a-z]?|[ivxlcdm]{1,5}|[a-d])\b/i;
 
 const COMPOUND_TIMESTAMP =
-  /\b\d{4}-\d{2}-\d{2}[T \t]+\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?\b/i;
+  /\b\d{4}-\d{2}-\d{2}[T \t]+\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+\-\u2212]\d{2}:?\d{2})?\b/i;
 const CLOCK_TIME = /\b(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\b/;
 const LABEL_SEGMENTS = new RegExp(
   `(${COMPOUND_TIMESTAMP.source}|${CLOCK_TIME.source}|${NUMBERED_LABEL.source})`,
@@ -86,6 +87,7 @@ export interface TokenizedQueryGroup {
   subTokens?: string[];
   isTechnicalIdentifier?: boolean;
   isCompoundTimestamp?: boolean;
+  canonicalInstant?: string;
   /** Canonical alphanumeric designator variants (e.g. "AX-12" -> ["ax12"], "ORG-R12345" -> ["orgr12345", "r12345"]) */
   designators?: string[];
 }
@@ -232,6 +234,9 @@ export function tokenizeDiscoveryQuery(query: string): TokenizedDiscoveryQuery {
     return { normalizedPhrase: "", groups: [] };
   }
 
+  const instants = new Map(
+    explicitInstants(trimmedOriginal).map(({ surface, key }) => [surface, key]),
+  );
   const rawSegments = trimmedOriginal
     .split(LABEL_SEGMENTS)
     .flatMap((part, index) =>
@@ -243,7 +248,7 @@ export function tokenizeDiscoveryQuery(query: string): TokenizedDiscoveryQuery {
 
   function addToken(rawTok: string, rawCjkRun?: string): void {
     if (CLOCK_TIME.test(rawTok) || COMPOUND_TIMESTAMP.test(rawTok)) {
-      const primary = rawTok.toLowerCase();
+      const primary = rawTok.toLowerCase().replace("\u2212", "-");
       if (seenPrimary.has(primary)) return;
       seenPrimary.add(primary);
       const compound = COMPOUND_TIMESTAMP.test(rawTok);
@@ -252,6 +257,7 @@ export function tokenizeDiscoveryQuery(query: string): TokenizedDiscoveryQuery {
         threeGrams: [],
         twoGrams: [],
         isTechnicalIdentifier: true,
+        ...(instants.has(primary) ? { canonicalInstant: instants.get(primary) } : {}),
         ...(compound
           ? { isCompoundTimestamp: true, subTokens: [primary.slice(0, 10), primary.slice(11)] }
           : {}),

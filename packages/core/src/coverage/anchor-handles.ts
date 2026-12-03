@@ -28,17 +28,19 @@ export function createHandleAllocator(anchors: readonly Anchor[]) {
 function buildHandleIndex(scenes: Iterable<{ id: string; anchors?: readonly Anchor[] }>) {
   const ordered = [...scenes].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const allocate = createHandleAllocator(ordered.flatMap((s) => s.anchors ?? []));
+  const anchors = new Map<string, Anchor>();
   const owners = new Map<string, string>();
   const handles = new Map<string, string[]>();
   for (const scene of ordered) {
     const list = (scene.anchors ?? []).map((anchor) => {
       const handle = allocate(anchor);
+      anchors.set(handle, anchor);
       owners.set(handle, scene.id);
       return handle;
     });
     handles.set(scene.id, list);
   }
-  return { owners, handles };
+  return { owners, handles, anchors };
 }
 
 export function allocateSceneAnchorHandles(anchors: readonly Anchor[]): string[] {

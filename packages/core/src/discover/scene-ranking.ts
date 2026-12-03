@@ -92,6 +92,7 @@ export function rankSceneCandidates(
     const rows = new Set<number>();
     groupRows.push(rows);
     collect(group.primary, rows);
+    if (group.canonicalInstant) collect(group.canonicalInstant, rows, false);
     if (prune && group.isTechnicalIdentifier) for (const row of rows) techIdMatches[row]!++;
     for (const term of [group.rawToken, ...group.threeGrams, ...group.twoGrams])
       if (term) collect(term, rows);
@@ -119,12 +120,14 @@ export function rankSceneCandidates(
       /^[a-z]-[a-z]{4,}$/.test(group.primary);
     const bounds =
       prune && rows.size && !gramFallback ? fieldBounds(index, group.primary) : undefined;
+    const instantBounds =
+      bounds && group.canonicalInstant ? fieldBounds(index, group.canonicalInstant) : undefined;
     const collapsed = index.collapsedPostings.get(group.primary);
     for (const row of rows)
       if (!scope || scope.has(row)) {
         if (prune) {
           const canonicalScore = canonicalHits?.get(row) ?? 0;
-          const fieldBound = bounds?.[row] ?? 0;
+          const fieldBound = Math.max(bounds?.[row] ?? 0, instantBounds?.[row] ?? 0);
           const base = Math.max(
             group.isTechnicalIdentifier && fieldBound > 0
               ? TECHNICAL_IDENTIFIER_BODY_SCORE + MAX_BODY_TF_BONUS

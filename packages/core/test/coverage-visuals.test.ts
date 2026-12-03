@@ -160,6 +160,32 @@ describe("visual constraints", () => {
   });
 });
 
+it.each([false, true])(
+  "orders three representative handles by request mention (reverse=%s)",
+  (reverse) => {
+    const labels = ["ACME 2023", "ACME 2024", "DELTA 2024"];
+    const docs = labels.map((label, i) => {
+      const d = scene(`report-${i}`, label);
+      d.frontmatter.anchors = [figure(`FIG-${i + 1}`, "Net Generation (MWh)")];
+      return d;
+    });
+    const requested = reverse ? labels.toReversed() : labels;
+    const sentences = requested.map((l) => `Show the Net Generation figure in ${l}.`);
+    for (const options of [
+      { query: sentences.join(" ") },
+      { query: "Show figures", queries: sentences },
+      { query: `Show Net Generation figures in ${requested.join(" and ")}.` },
+      { query: `请展示${requested.join("、")}的 Net Generation 图表。` },
+    ]) {
+      const result = evaluateRouteCoverage(corpus(...docs), options);
+      expect(
+        result.evidenceHandles.slice(0, 3).map((h) => h.handle),
+        options.query,
+      ).toEqual(requested.map((l) => `FIG-${labels.indexOf(l) + 1}`));
+    }
+  },
+);
+
 describe("measurement and reporting qualifiers", () => {
   it.each([
     ["percentage points, percentage-point, pct. pts., pp, 百分点", ["percentage_points"]],

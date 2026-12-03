@@ -21,7 +21,12 @@ export function collectQueryPostings(
 ): void {
   const missing = new Set<string>();
   for (const group of groups) {
-    for (const term of [group.primary, group.rawToken, ...(group.subTokens ?? EMPTY_LIST)])
+    for (const term of [
+      group.primary,
+      group.rawToken,
+      group.canonicalInstant,
+      ...(group.subTokens ?? EMPTY_LIST),
+    ])
       if (
         term &&
         term.length >= 2 &&

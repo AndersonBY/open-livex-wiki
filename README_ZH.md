@@ -131,9 +131,9 @@ flowchart LR
 
 ## 引用追踪与引文核验
 
-用 `olw refs audit` 检查旧版 `dependsOn` 的来源。先运行 `olw refs migrate` 预览，再加 `--apply` 写入 `autoDependsOn`。默认保留无法归因的旧边，显式指定 `--prune-unattributed` 才会移除。
+用 `olw refs audit` 检查旧版 `dependsOn` 的来源。先运行 `olw refs migrate` 预览，再加 `--apply` 写入 `autoDependsOn`。JSON 字段 `unattributedDerivedEdges` 列出未标记且方向与自动生成结果一致的依赖。迁移默认将这些边记为自动依赖。使用 `olw refs migrate --preserve-unmarked-derived` 可将它们保留为手工依赖，也可用 `--keep-edge "from->to"` 指定要保留的有向边。重新导入时可用 `olw ingest-docs --preserve-unmarked-derived` 批量保留。`--prune-unattributed` 会在重建自动依赖前移除未标记的边。
 
-用 `olw refs trace --code QA-123` 或 MCP `trace_references` 沿引用编号跨文档追踪，也能查到依赖图跳过的大组。跨报告查图时，将各报告的图名和限定条件写在同一子句中。引用须给出已交付的 `<domain>/<scene>`、`<domain>:<page>` 或 `[handle]`，并附上连续逐字引文。单独的源文件名（如 `Foo.md`）不足以定位证据。用 `olw verify-citations --citations evidence.json` 或 MCP `verify_citations` 核验。
+用 `olw refs trace --code QA-123` 或 MCP `trace_references` 沿引用编号跨文档追踪，也能查到依赖图跳过的大组。跨报告查图时，将各报告的图名和限定条件写在同一子句中。引用须给出已交付的 `<domain>/<scene>`、`<domain>:<page>` 或 `[handle]`，并附上连续逐字引文。单独的源文件名（如 `Foo.md`）不足以定位证据。用 `olw verify-citations --citations evidence.json` 或 MCP `verify_citations` 核验。`ambiguous_reference` 表示引用有多个可能指向，`conflicting_reference` 表示各字段指向不一致，`page_unverified` 表示逐字引文在场景中存在，但缺少将其归到指定页的证据。交付范围和必引分组均保留页码与句柄粒度。每组使用一次 `--required-group`，组内备选引用用逗号分隔。引用 JSON 对象也可提供 `evidence`、`allowedSceneIds` 和 `requiredSceneGroups`。
 
 ## 仓库结构
 

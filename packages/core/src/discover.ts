@@ -243,7 +243,10 @@ function realizedSpecificity(
   let rarest = 1;
   let found = 0;
   for (const [i, group] of plan.tokenized.groups.entries()) {
-    const literal = termRows(index, group.primary);
+    const surface = termRows(index, group.primary);
+    const literal = group.canonicalInstant
+      ? [...new Set([...surface, ...termRows(index, group.canonicalInstant)])]
+      : surface;
     const canonical = plan.designatorMatches[i];
     const rows = canonical ? new Set([...canonical.keys(), ...literal]) : literal;
     let hits = 0;

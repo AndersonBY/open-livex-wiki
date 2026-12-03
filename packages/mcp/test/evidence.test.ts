@@ -17,7 +17,13 @@ it("exposes cross-domain reference tracing and quote verification over MCP", asy
       { kind: "figure", file: `plot-${i}.png`, caption: `Chart ${i}` },
     ];
   }
-  const w = corpus(...docs);
+  const report = scene("report", "Report", "A general observation.", "volume");
+  report.frontmatter.anchors = [
+    { kind: "document", file: "report.txt", pageRange: [1, 9] },
+    { kind: "figure", file: "report.txt", handle: "PLOT-2", caption: "Opening", pageRange: [2, 2] },
+    { kind: "figure", file: "report.txt", handle: "PLOT-9", caption: "Closing", pageRange: [9, 9] },
+  ];
+  const w = corpus(...docs, report);
   const server = new McpServer({ name: "test", version: "1" });
   registerReadTools(
     server,
@@ -53,6 +59,40 @@ it("exposes cross-domain reference tracing and quote verification over MCP", asy
         await call("verify_citations", { citations: [{ handle, quote: `Chart ${i}` }] }),
       ).toMatchObject({ valid: true, coveredSceneIds: [doc.id] });
     }
+    expect(
+      await call("verify_citations", {
+        citations: [{ ref: docs[0]!.id }],
+        allowedSceneIds: ["area-0:1"],
+        requireQuote: false,
+      }),
+    ).toMatchObject({ valid: true });
+    expect(
+      await call("verify_citations", {
+        citations: [{ ref: "area-0:1 or area-1:1" }, { ref: docs[0]!.id, handle: "FIG-999" }],
+        requireQuote: false,
+      }),
+    ).toMatchObject({
+      results: [{ issues: ["ambiguous_reference"] }, { issues: ["unknown_reference"] }],
+    });
+    const pages = await call("verify_citations", {
+      citations: [
+        { ref: "volume:2", quote: "Opening" },
+        { ref: "volume:9", handle: "PLOT-2", quote: "Opening" },
+        { ref: "volume:2", quote: "Closing" },
+        { ref: "volume:2", quote: "general observation" },
+      ],
+      requiredSceneGroups: [["volume:2"], ["volume:9"]],
+    });
+    expect(pages).toMatchObject({
+      verifiedCount: 1,
+      missingRequiredGroups: [["volume:9"]],
+      results: [
+        { issues: [], pageVerified: true },
+        { issues: ["conflicting_reference"] },
+        { issues: ["unverified_quote"], pageVerified: false },
+        { issues: ["page_unverified"], sceneVerified: true, pageVerified: false },
+      ],
+    });
     const traced = await call("trace_references", {
       seedSceneIds: [docs[0]!.id],
       domainId: "area-0",

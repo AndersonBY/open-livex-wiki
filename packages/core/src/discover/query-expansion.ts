@@ -2,6 +2,11 @@ import type { PrecomputedWikiIndex } from "./index-builder.js";
 import { designatorRows, getSceneDesignatorDf, getSceneTermDf, termRows } from "./postings.js";
 import type { PreparedQueryPlan } from "./scoring.js";
 
+import type { TokenizedQueryGroup } from "./tokenizer.js";
+
+const queryText = (g: TokenizedQueryGroup) =>
+  g.canonicalInstant && !/(?:z|[+-]\d{2}:?\d{2})$/.test(g.primary) ? `UTC ${g.primary}` : g.primary;
+
 const COMPARISON_GLUE_WORDS = new Set([
   "compare",
   "comparing",
@@ -42,6 +47,7 @@ export function expandMultiEntitySingleQuery(
     groupIndices: number[];
     designators: string[];
     primaryLower: string;
+    canonicalInstant?: string;
   }> = [];
   const entityGroupIndices = new Set<number>();
 
@@ -68,6 +74,7 @@ export function expandMultiEntitySingleQuery(
 
     const hasCorpusPresence =
       getSceneTermDf(index, g.primary) > 0 ||
+      (!!g.canonicalInstant && getSceneTermDf(index, g.canonicalInstant) > 0) ||
       (slashKey && getSceneTermDf(index, g.primary.replace(/[/_]+/g, "-")) > 0) ||
       (g.designators?.some((d) => getSceneDesignatorDf(index, d) > 0) ?? false);
     if (!hasCorpusPresence) {
@@ -101,7 +108,8 @@ export function expandMultiEntitySingleQuery(
 
     entityGroupIndices.add(i);
     entityClusters.push({
-      text: g.primary,
+      text: queryText(g),
+      canonicalInstant: g.canonicalInstant,
       groupIndices: [i],
       designators: g.designators ?? [],
       primaryLower: g.primary,
@@ -116,6 +124,8 @@ export function expandMultiEntitySingleQuery(
   const clusters = entityClusters
     .map((entity) => {
       const rows = new Set(termRows(index, entity.primaryLower));
+      if (entity.canonicalInstant)
+        for (const row of termRows(index, entity.canonicalInstant)) rows.add(row);
       if (entity.primaryLower.includes("/"))
         for (const row of termRows(index, entity.primaryLower.replace(/[/_]+/g, "-")))
           rows.add(row);
@@ -148,7 +158,7 @@ export function expandMultiEntitySingleQuery(
     if (entityGroupIndices.has(i)) {
       continue;
     }
-    const tok = tokenized.groups[i]!.primary;
+    const tok = queryText(tokenized.groups[i]!);
     if (!COMPARISON_GLUE_WORDS.has(tok)) {
       sharedContextTokens.push(tok);
     }

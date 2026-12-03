@@ -37,6 +37,8 @@ function computeIdfProfileForGroup(
   const count = (rows: readonly number[]) =>
     scope ? rows.filter((row) => scope.has(row)).length : rows.length;
   let effectiveDf = count(termRows(index, group.primary));
+  if (group.canonicalInstant)
+    effectiveDf = Math.max(effectiveDf, count(termRows(index, group.canonicalInstant)));
   if (group.designators && group.designators.length > 0) {
     let minDesigDf = Number.POSITIVE_INFINITY;
     for (const d of group.designators) {
@@ -333,6 +335,9 @@ export function evaluatePreparedQuery(
         idfProfile.docRatio <= 0.35,
         group.isTechnicalIdentifier,
       );
+      if (group.canonicalInstant && primaryHit.bestScore === 0) {
+        primaryHit = scoreTerm(group.canonicalInstant, idfProfile.docRatio <= 0.35, true);
+      }
       if (group.isTechnicalIdentifier && primaryHit.bestScore > 0) verbatimTechIdCount++;
     }
 

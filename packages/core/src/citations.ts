@@ -1,5 +1,14 @@
 import { indexAnchorHandles } from "./coverage/anchor-handles.js";
+import {
+  isMultiPageScene,
+  matchesWholeScene,
+  singlePage,
+  soleScenePageRef,
+  verifyScopedQuote,
+} from "./citation-grounding.js";
 import type {
+  Anchor,
+  CitationIssueCode,
   CitationVerificationItem,
   EvidenceCitationInput,
   LoadedWiki,
@@ -8,11 +17,40 @@ import type {
   VerifyEvidenceCitationsResult,
 } from "./types.js";
 
-const pageId = /^p-0*(\d+)$/i;
-const pageRef = /(?<![\w/-])([a-zA-Z][\w-]*):(\d+)(?![\w/-])/;
-function singlePage(scene: SceneDoc) {
-  const page = pageId.exec(scene.sceneId)?.[1];
-  return page === undefined ? undefined : `${scene.domainId}:${Number(page)}`;
+const urls = /\b[\w+.-]+:\/\/\S+/g;
+const pageToken = /(?<![\w/-])([a-zA-Z][\w-]*):(\d+)(?![\w/-])/g;
+function extractPageTokens(raw: string): string[] {
+  const matches = raw.replace(urls, " ").matchAll(pageToken);
+  return [...new Set(Array.from(matches, (m) => `${m[1]}:${Number(m[2])}`))];
+}
+const unwrap = (s: string) => s.match(/^\[([^\]]+)\]$/)?.[1] ?? s;
+
+function indexPages(scenes: Iterable<SceneDoc>) {
+  type Pages = Map<string, Set<string>>;
+  const canonical: Pages = new Map(),
+    specific: Pages = new Map(),
+    documents: Pages = new Map();
+  const add = (pages: Pages, key: string, id: string) => {
+    const ids = pages.get(key);
+    if (ids) ids.add(id);
+    else pages.set(key, new Set([id]));
+  };
+  for (const scene of scenes) {
+    const key = singlePage(scene);
+    if (key) add(canonical, key, scene.id);
+    const range = (pages: Pages, start: number, end: number, limit: number) => {
+      for (let i = 0; i < Math.min(end - start + 1, limit); i++)
+        add(pages, `${scene.domainId}:${start + i}`, scene.id);
+    };
+    for (const { kind, pageRange } of scene.frontmatter.anchors ?? []) {
+      if (!pageRange) continue;
+      if (kind === "document") range(documents, ...pageRange, 5000);
+      else if (pageRange[1] - pageRange[0] <= 200) range(specific, ...pageRange, 201);
+    }
+    for (const s of scene.frontmatter.sources ?? [])
+      if (s.pageCount) range(documents, 1, s.pageCount, 5000);
+  }
+  return (key: string) => canonical.get(key) ?? specific.get(key) ?? documents.get(key);
 }
 
 export function verifyEvidenceCitations(
@@ -25,121 +63,166 @@ export function verifyEvidenceCitations(
     "scenes" in wikiOrScenes
       ? wikiOrScenes.scenes
       : new Map([...wikiOrScenes].map((s) => [s.id, s]));
-  const { owners } = indexAnchorHandles(wiki ?? scenes.values());
-  const delivered = new Map(options.evidenceHandles?.map((h) => [h.handle, h.sceneId]));
-  const pages = new Map<string, Set<string>>();
-  for (const scene of scenes.values()) {
-    for (const a of scene.frontmatter.anchors ?? []) {
-      if (!a.pageRange || a.pageRange[0] !== a.pageRange[1]) continue;
-      const key = `${scene.domainId}:${a.pageRange[0]}`;
-      const ids = pages.get(key) ?? new Set<string>();
-      ids.add(scene.id);
-      pages.set(key, ids);
-    }
-  }
-  const canonicalPages = new Map<string, Set<string>>();
-  for (const scene of scenes.values()) {
-    const key = singlePage(scene);
-    if (!key) continue;
-    const ids = canonicalPages.get(key) ?? new Set<string>();
-    ids.add(scene.id);
-    canonicalPages.set(key, ids);
-  }
-  function resolvePage(raw: string) {
-    const match = pageRef.exec(raw.replace(/\b[\w+.-]+:\/\/\S+/g, " "));
-    if (!match) return;
-    const page = `${match[1]}:${Number(match[2])}`;
-    const ids = canonicalPages.get(page) ?? pages.get(page);
-    if (ids?.size === 1) return { page, id: [...ids][0]! };
-  }
+  const { owners, anchors } = indexAnchorHandles(wiki ?? scenes.values());
+  const delivered = new Map(options.evidenceHandles?.map((h) => [h.handle, h]));
+  const hasHandle = (h: string) => delivered.has(h) || owners.has(h);
+  const pageOwners = indexPages(scenes.values());
   const normalize = (s: string) =>
     options.normalizeWhitespace === false ? s : s.replace(/\s+/g, " ").trim();
-  const matchesQuote = (s: SceneDoc, quote: string) =>
-    [
-      s.frontmatter.title,
-      s.frontmatter.summary,
-      s.content,
-      ...s.details.map((d) => d.content),
-      ...(s.frontmatter.anchors ?? []).flatMap((a) => [a.caption, a.scopeNote, a.sectionTitle]),
-    ].some((field) => field && normalize(field).includes(normalize(quote)));
-  const allowed =
-    options.allowedSceneIds &&
-    new Set([...options.allowedSceneIds].map((ref) => resolvePage(ref)?.id ?? ref));
-  const covered = new Set<string>(),
-    coveredPages = new Set<string>();
+  function filenameCandidates(raw: string) {
+    const name = raw.replaceAll("\\", "/").toLowerCase();
+    return [...scenes.values()].filter((s) => {
+      const paths = [
+        ...(s.frontmatter.sources ?? []).map((x) => x.path),
+        ...(s.frontmatter.anchors ?? []).map((a) => a.file),
+      ];
+      return (
+        wiki?.domains.get(s.domainId)?.frontmatter.title.toLowerCase() === name ||
+        paths.some((path) => {
+          const p = path?.replaceAll("\\", "/").toLowerCase();
+          return p === name || p?.split("/").at(-1) === name;
+        })
+      );
+    });
+  }
+  function matchesEntry(raw: string, item: CitationVerificationItem) {
+    const entry = raw.trim(),
+      h = unwrap(entry);
+    if (hasHandle(h)) return item.matchedHandle === h;
+    if (/^[a-zA-Z][\w-]*:\d+$/.test(entry)) {
+      const key = extractPageTokens(entry)[0];
+      if (key === item.normalizedPageRef) return true;
+      const ids = key && pageOwners(key);
+      const scene = item.resolvedSceneId && scenes.get(item.resolvedSceneId);
+      return !!(
+        scene &&
+        ids &&
+        ids.size === 1 &&
+        ids.has(scene.id) &&
+        !isMultiPageScene(scene) &&
+        soleScenePageRef(scene) === key
+      );
+    }
+    return entry === item.resolvedSceneId;
+  }
+  const allowed = options.allowedSceneIds && [...options.allowedSceneIds];
   const results = citations.map((input, index): CitationVerificationItem => {
     const item: CitationVerificationItem = { index, input, valid: false, issues: [] };
-    const refs = [input.sceneId, input.handle, input.ref]
-      .map((s) => s?.trim())
-      .filter((s): s is string => !!s);
-    for (const raw of refs) {
-      const page = resolvePage(raw);
-      const h = raw.match(/^\[([^\]]+)\]$/)?.[1] ?? raw;
-      const handleOwner = delivered.get(h) ?? owners.get(h);
-      const id = scenes.has(raw) ? raw : (page?.id ?? handleOwner);
-      if (!id || !scenes.has(id)) continue;
-      if (item.resolvedSceneId && item.resolvedSceneId !== id) {
-        item.issues.push("unknown_reference");
-        item.message = "Citation fields identify different scenes.";
-        continue;
+    const issue = (code: CitationIssueCode) => {
+      if (!item.issues.includes(code)) item.issues.push(code);
+    };
+    let anchor: Anchor | undefined;
+    function identify(id: string | undefined) {
+      if (!id || !scenes.has(id)) issue("unknown_reference");
+      else if (item.resolvedSceneId && item.resolvedSceneId !== id) issue("conflicting_reference");
+      else item.resolvedSceneId = id;
+    }
+    function resolveHandle(h: string) {
+      const metadata = delivered.get(h);
+      identify(metadata?.sceneId ?? owners.get(h));
+      if (!hasHandle(h)) return;
+      if (item.matchedHandle && item.matchedHandle !== h) issue("conflicting_reference");
+      item.matchedHandle = h;
+      anchor = metadata ?? anchors.get(h);
+    }
+    function resolvePage(key: string) {
+      const ids = pageOwners(key);
+      if (!ids?.size) issue("unknown_reference");
+      else if (ids.size > 1) issue("ambiguous_reference");
+      else {
+        identify(ids.values().next().value);
+        if (item.normalizedPageRef && item.normalizedPageRef !== key)
+          issue("conflicting_reference");
+        item.normalizedPageRef = key;
       }
-      item.resolvedSceneId = id;
-      const normalizedPage = page?.page ?? singlePage(scenes.get(id)!);
-      if (normalizedPage) item.normalizedPageRef = normalizedPage;
-      if (handleOwner) item.matchedHandle = h;
     }
-    if (!item.resolvedSceneId && refs.length) {
-      const raw = input.ref?.trim() || refs[0]!;
-      const name = raw.replaceAll("\\", "/").toLowerCase();
-      const candidates = [...scenes.values()].filter((s) => {
-        const paths = [
-          ...(s.frontmatter.sources ?? []).map((x) => x.path),
-          ...(s.frontmatter.anchors ?? []).map((a) => a.file),
-        ];
-        return (
-          wiki?.domains.get(s.domainId)?.frontmatter.title.toLowerCase() === name ||
-          paths.some(
-            (p) =>
-              p &&
-              [
-                p.replaceAll("\\", "/").toLowerCase(),
-                p.split(/[/\\]/).at(-1)?.toLowerCase(),
-              ].includes(name),
-          )
-        );
-      });
-      if (candidates.length || /\.[a-z0-9]{1,6}$/i.test(raw)) {
-        item.issues.push("filename_only_citation");
-        item.candidateSceneIds = candidates
-          .filter((s) => !input.quote?.trim() || matchesQuote(s, input.quote))
-          .map((s) => s.id)
-          .sort();
-      } else item.issues.push("unknown_reference");
+    const quote = input.quote?.trim() ? normalize(input.quote) : undefined;
+    const match = (fields: (string | undefined)[]) =>
+      quote !== undefined && fields.some((s) => !!s && normalize(s).includes(quote));
+    const sceneId = input.sceneId?.trim(),
+      handle = input.handle?.trim(),
+      ref = input.ref?.trim();
+    if (sceneId) {
+      const tokens = extractPageTokens(sceneId);
+      if (scenes.has(sceneId)) identify(sceneId);
+      else if (tokens.length > 1) issue("ambiguous_reference");
+      else if (tokens[0]) resolvePage(tokens[0]);
+      else issue("unknown_reference");
     }
-    if (!refs.length) item.issues.push("unknown_reference");
+    if (handle) resolveHandle(unwrap(handle));
+    if (ref) {
+      const tokens = extractPageTokens(ref);
+      const clean = ref.replace(urls, " ").replace(pageToken, " ");
+      const mentions = new Set(
+        Array.from(clean.matchAll(/\[([^\]]+)\]/g), (m) => m[1]!.trim()).filter(Boolean),
+      );
+      let mentionsScene = false;
+      for (const [word] of clean.matchAll(/[\w/-]+/g)) {
+        if (scenes.has(word)) mentionsScene = true;
+        else for (const part of word.split("/")) if (hasHandle(part)) mentions.add(part);
+      }
+      if (
+        tokens.length > 1 ||
+        mentions.size > 1 ||
+        (tokens.length && (mentions.size || mentionsScene))
+      )
+        issue("ambiguous_reference");
+      else if (scenes.has(ref)) identify(ref);
+      else if (hasHandle(unwrap(ref))) resolveHandle(unwrap(ref));
+      else if (tokens[0]) resolvePage(tokens[0]);
+      else {
+        const candidates = filenameCandidates(ref);
+        if (item.resolvedSceneId) {
+          if (!candidates.some((s) => s.id === item.resolvedSceneId))
+            issue(candidates.length ? "conflicting_reference" : "unknown_reference");
+        } else if (
+          candidates.length ||
+          (!/\b[\w+.-]+:\/\//.test(ref) && /\.[a-z0-9]{1,6}$/i.test(ref))
+        ) {
+          issue("filename_only_citation");
+          item.candidateSceneIds = candidates
+            .filter((s) => !quote || matchesWholeScene(s, match))
+            .map((s) => s.id)
+            .sort();
+        } else issue("unknown_reference");
+      }
+    }
+    if (!sceneId && !handle && !ref) issue("unknown_reference");
     const scene = item.resolvedSceneId && scenes.get(item.resolvedSceneId);
-    if (scene && allowed && !allowed.has(scene.id)) item.issues.push("undelivered_scene");
-    if (!input.quote?.trim()) {
-      if (options.requireQuote ?? true) item.issues.push("missing_quote");
-    } else if (scene && !matchesQuote(scene, input.quote)) item.issues.push("unverified_quote");
-    item.valid = !item.issues.length;
-    if (item.valid && scene) {
-      covered.add(scene.id);
-      if (item.normalizedPageRef) coveredPages.add(item.normalizedPageRef);
+    if (scene && !item.issues.length) {
+      const sole = soleScenePageRef(scene);
+      const range = anchor?.pageRange;
+      if (item.normalizedPageRef && anchor) {
+        const p = Number(item.normalizedPageRef.split(":")[1]);
+        if (range ? p < range[0] || p > range[1] : sole && sole !== item.normalizedPageRef)
+          issue("conflicting_reference");
+      } else if (!item.normalizedPageRef) {
+        const key = range && range[0] === range[1] ? `${scene.domainId}:${range[0]}` : sole;
+        if (key) item.normalizedPageRef = key;
+      }
+      if (!item.issues.length) {
+        if (allowed && !allowed.some((entry) => matchesEntry(entry, item)))
+          issue("undelivered_scene");
+        if (quote !== undefined) verifyScopedQuote(scene, item, anchor, match);
+      }
     }
+    if (quote === undefined && (options.requireQuote ?? true)) issue("missing_quote");
+    item.valid = !item.issues.length;
     return item;
   });
+  const verified = results.filter((r) => r.valid);
   const missingRequiredGroups = (options.requiredSceneGroups ?? [])
-    .filter((group) => !group.some((ref) => covered.has(resolvePage(ref)?.id ?? ref)))
+    .filter((group) => !group.some((ref) => verified.some((item) => matchesEntry(ref, item))))
     .map((group) => [...group]);
-  const verifiedCount = results.filter((r) => r.valid).length;
   return {
-    valid: verifiedCount === results.length && !missingRequiredGroups.length,
+    valid: verified.length === results.length && !missingRequiredGroups.length,
     totalCitations: results.length,
-    verifiedCount,
-    invalidCount: results.length - verifiedCount,
-    coveredSceneIds: [...covered],
-    coveredPageRefs: [...coveredPages],
+    verifiedCount: verified.length,
+    invalidCount: results.length - verified.length,
+    coveredSceneIds: [...new Set(verified.map((r) => r.resolvedSceneId!))],
+    coveredPageRefs: [
+      ...new Set(verified.flatMap((r) => (r.normalizedPageRef ? [r.normalizedPageRef] : []))),
+    ],
     missingRequiredGroups,
     results,
   };

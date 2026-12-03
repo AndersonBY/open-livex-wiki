@@ -96,6 +96,50 @@ it.each([0, 3, 6, 9])(
   },
 );
 
+it("retains a terminal voucher alongside the continuation with residual or targeted budget", () => {
+  const docs = [
+    ["intake", "Quartz register", "QR-111"],
+    ["batch", "Batch", "QR-111 BT-222"],
+    ["appeals", "Appeals", "BT-222 AP-333"],
+    ["review", "Review", "AP-333 RV-444"],
+    ["ruling", "Ruling", "RV-444"],
+    ["settlement", "Settlement voucher", "BT-222"],
+  ].map(([domain, title, content]) => scene("record", title!, content, domain!));
+  const wiki = corpus(...docs),
+    ids = docs.map((doc) => doc.id);
+  for (const seed of [{ query: "Quartz register" }, { seedSceneIds: [ids[0]!] }]) {
+    for (const limit of [8, 16]) {
+      const result = traceReferences(wiki, { ...seed, limit });
+      expect(result.scenes.map((s) => s.id)).toEqual(ids);
+      expect(result.steps.find((s) => s.code === "BT-222")?.retainedSceneIds).toEqual([
+        ids[2],
+        ids[5],
+      ]);
+      expect(result.exhaustedBudget).toBe(false);
+    }
+    expect(traceReferences(wiki, { ...seed, limit: 5 }).exhaustedBudget).toBe(true);
+  }
+  for (const limit of [3, 4]) {
+    const result = traceReferences(wiki, {
+      query: "Quartz register settlement voucher",
+      domainId: "intake",
+      limit,
+    });
+    expect(result.scenes.map((s) => s.id)).toContain(ids[5]);
+  }
+  for (const copies of [3, 6, 9]) {
+    const notices = Array.from({ length: copies }, (_, i) =>
+      scene("notice", "Courtesy copy", "BT-222", `copy-${i}`),
+    );
+    const report = traceReferences(corpus(...docs, ...notices), {
+      query: "Quartz register settlement voucher courtesy copy",
+      domainId: "intake",
+    });
+    expect(report.scenes.map((s) => s.id).sort()).toEqual([...ids].sort());
+    expect(report.steps.flatMap((s) => s.retainedSceneIds)).not.toContain(notices[0]!.id);
+  }
+});
+
 it("tracks namespaces per code occurrence without crossing ambiguous editions", () => {
   expect(normalizeReferenceCode("qa/123/a")).toBe("QA-123-A");
   expect(normalizeReferenceCode("QA‑123")).toBe("QA-123");
@@ -114,16 +158,33 @@ it("tracks namespaces per code occurrence without crossing ambiguous editions", 
   );
 });
 
-it("recognizes any oriented pair in a linkable group and describes missing star links", () => {
+it("identifies only the canonical directed star and preserves a reverse manual edge", () => {
   const docs = ["alpha", "beta", "gamma"].map((domain) => scene("one", "Index", "QA-123", domain));
-  docs[1]!.frontmatter.dependsOn = [docs[2]!.id];
+  docs[0]!.frontmatter.dependsOn = [docs[1]!.id];
   docs[2]!.frontmatter.dependsOn = [docs[0]!.id];
   const audit = auditReferenceProvenance(corpus(...docs));
   expect(audit.edges.map((e) => [e.status, e.codes])).toEqual([
     ["derived_active", ["QA-123"]],
-    ["derived_active", ["QA-123"]],
+    ["legacy_unattributed", ["QA-123"]],
   ]);
-  expect(audit.summary).toMatchObject({ unattributedDerivedCount: 2, missingAutoEdgeCount: 2 });
+  expect(audit.unattributedDerivedEdges).toEqual([audit.edges[0]]);
+  expect(audit.summary).toMatchObject({ unattributedDerivedCount: 1, missingAutoEdgeCount: 0 });
+});
+
+it("reports a recorded edge outside the current directed star as stale", () => {
+  const a = scene("alpha", "Index", "QA-123", "first"),
+    b = scene("beta", "Index", "QA-123", "second");
+  b.frontmatter.dependsOn = [a.id];
+  b.frontmatter.autoDependsOn = [a.id];
+  expect(auditReferenceProvenance(corpus(a, b)).edges).toMatchObject([
+    {
+      from: b.id,
+      to: a.id,
+      recordedInAutoDependsOn: true,
+      status: "derived_stale",
+      codes: ["QA-123"],
+    },
+  ]);
 });
 
 it("reports a recorded automatic edge whose evidence has disappeared", () => {

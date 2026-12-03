@@ -52,6 +52,24 @@ it("returns both exact pages for a timestamp pair or a slash-qualified entity pa
     "zone-beta/p-004",
     "zone-upper-delta/p-004",
   ]);
+  for (const [first, second] of [
+    ["UTC 2011-12-30 09:59", "UTC 2011-12-30 10:00"],
+    ["UTC 2011-12-30 09:59:00", "UTC 2011-12-30 10:00:00"],
+    ["2011-12-30 09:59 UTC", "2011-12-30 10:00 GMT"],
+    ["2011-12-30T09:59:00Z", "2011-12-30T10:00:00Z"],
+    ["2011-12-30T15:29:00+05:30", "2011-12-30T15:30:00+0530"],
+    ["2011-12-30T06:29:00-03:30", "2011-12-30T06:30:00-0330"],
+    ["2011-12-30T06:29:00−03:30", "2011-12-30T06:30:00−03:30"],
+  ] as const) {
+    expect(run(`${first} Zone/Alpha`, `${second} Zone/Alpha`), first).toEqual([
+      "zone-alpha/p-003",
+      "zone-alpha/p-004",
+    ]);
+    expect(run(`${first} Zone/Beta`, `${first} Zone/Upper_Delta`), first).toEqual([
+      "zone-beta/p-003",
+      "zone-upper-delta/p-003",
+    ]);
+  }
   const domainOnly = docs.map((doc) => ({
     ...doc,
     content: doc.content.replace(/Zone\/[A-Za-z_]+/g, ""),
@@ -123,6 +141,55 @@ it("verifies page IDs, handles, delivery, required groups and verbatim text", ()
     ],
   });
   expect(verifyEvidenceCitations(w, [{ ref: a.id }], { requireQuote: false }).valid).toBe(true);
+});
+
+it("canonicalizes only explicit zones and preserves seconds and fractional precision", () => {
+  const keys = (s: string) =>
+    tokenizeDiscoveryQuery(s).groups.flatMap((g) =>
+      g.canonicalInstant ? [g.canonicalInstant] : [],
+    );
+  expect(
+    keys("UTC 2024-02-29 23:59:15 and 2024-03-01T00:59:45+0100 and 2024-02-29 23:59 GMT"),
+  ).toEqual(["utc@2024-02-29t23:59:15z", "utc@2024-02-29t23:59:45z", "utc@2024-02-29t23:59z"]);
+  expect(keys("GMT 2024-03-01T00:59:00.00100+0100")).toEqual(["utc@2024-02-29t23:59:00.001z"]);
+  for (const text of [
+    "local 2024-02-29 23:59",
+    "local 2024-02-29 23:59 UTC",
+    "2024-02-29T23:59",
+    "2023-02-29T00:00Z",
+    "UTC 2024-04-31 12:00",
+    "2024-03-01T00:60Z",
+    "2024-03-01T00:59:63Z",
+    "2024-03-01T12:00+2400",
+  ])
+    expect(keys(text), text).toEqual([]);
+});
+
+it("ranks offset-equivalent instants across title, detail and body at their original precision", () => {
+  const minute = scene("minute", "Observation", "UTC 2024-02-29 23:59");
+  const early = scene("early", "UTC 2024-02-29 23:59:15");
+  const late = scene("late", "Observation");
+  late.details = [
+    {
+      name: "log",
+      title: "Times",
+      relativePath: "log.md",
+      filePath: "",
+      raw: "",
+      frontmatter: {},
+      content: "2024-02-29 23:59:45 GMT",
+    },
+  ];
+  const local = scene("local", "Observation", "local 2024-02-29 23:59:15");
+  const wiki = corpus(minute, early, late, local);
+  for (const [seconds, expected] of [
+    ["00", minute],
+    ["15", early],
+    ["45", late],
+  ] as const)
+    expect(
+      discoverScenes(wiki, { query: `2024-03-01T00:59:${seconds}+0100`, limit: 1 })[0]?.id,
+    ).toBe(expected.id);
 });
 
 it("requires a complete clock token even for a whole-query phrase or timestamp fallback", () => {
