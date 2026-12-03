@@ -1,6 +1,6 @@
 {
   "name": "@open-livex-wiki/core",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "Core OKF / LiveX Wiki schemas, parser, discovery, dependency graph, validator, governance gate, and diff-impact engine.",
   "author": "AndersonBY",
   "license": "MIT",
