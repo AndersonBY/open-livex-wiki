@@ -9,7 +9,7 @@ import {
 const QUERY_PUNCT_SPLIT_REGEX = /[\s,;，；、。？?！!|\\()（）[\]【】<>:："'`]+/;
 
 const FUNCTION_WORDS = new Set(
-  "the and for with from into onto upon within without through across after before between during about what which when where whose whom how many much were was are been being have has had does did can could would should shall there their theirs these those this that than then also both each".split(
+  "the and for with from into onto upon within without through across after before between during about what which when where whose whom how many much were was are been being have has had does did can could would should shall there their theirs these those this that than then also both each in on at to of by or as is be an if do it we so".split(
     " ",
   ),
 );

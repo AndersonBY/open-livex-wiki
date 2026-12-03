@@ -4,6 +4,50 @@ import { expect, it } from "vitest";
 import { invokeCli } from "./cli-helpers.js";
 
 export function registerIngestionTests(fixture: () => { tmpRoot: string }) {
+  it("keeps reproduced page headings on their physical page and removes obsolete page details", async () => {
+    const { tmpRoot } = fixture();
+    const wiki = path.join(tmpRoot, "ledger-wiki");
+    const inputs = path.join(tmpRoot, "ledger-inputs");
+    const source = path.join(inputs, "ledger.txt");
+    const pages = path.join(wiki, "domains", "warehouse", "ledger", "pages.md");
+    expect((await invokeCli(["init", wiki, "--bare"])).exitCode).toBe(0);
+    await fs.mkdir(inputs);
+    const first = "# Ledger\n\n## Page 2 (p.2)\nArchived count.";
+    const second = "Current count.";
+    await fs.writeFile(source, `  ${first.replaceAll("\n", "\r\n")}  \f ${second} `);
+    const ingest = () =>
+      invokeCli(["ingest-docs", inputs, "--wiki", wiki, "--domain", "warehouse", "--force"]);
+    expect((await ingest()).exitCode).toBe(0);
+    const manifest = `<!-- olw-page-lengths: [${first.length},${second.length}] -->\n`;
+    const detail = await fs.readFile(pages, "utf8");
+    expect(detail).toBe(
+      `# Source Pages\n${manifest}\n## Page 1 (p.1)\n\n${first}\n\n## Page 2 (p.2)\n\n${second}\n`,
+    );
+    const citations = [1, 2].map((page) => ({
+      ref: `warehouse:${page}`,
+      quote: "Archived count.",
+    }));
+    const result = await invokeCli([
+      "verify-citations",
+      "--wiki",
+      wiki,
+      "-c",
+      JSON.stringify(citations),
+      "--json",
+    ]);
+    expect(JSON.parse(result.stdout).results).toMatchObject([
+      { valid: true, pageVerified: true },
+      { issues: ["unverified_quote"], sceneVerified: true, pageVerified: false },
+    ]);
+    await fs.writeFile(source, second);
+    expect((await ingest()).exitCode).toBe(0);
+    await expect(fs.stat(pages)).rejects.toMatchObject({ code: "ENOENT" });
+
+    await fs.writeFile(pages, detail.replace(manifest, ""));
+    expect((await ingest()).exitCode).toBe(0);
+    await expect(fs.stat(pages)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("ingests JSON manifests (object & top-level array) and .md/.txt directories via `olw ingest-docs` and passes `olw validate --strict --check-anchors`", async () => {
     const { tmpRoot } = fixture();
     const ingestRoot = path.join(tmpRoot, "v02-ingest");

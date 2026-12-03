@@ -1,4 +1,5 @@
 import { escapeRegExp } from "../utils/regexp.js";
+import { asciiAlnum } from "./designators.js";
 import type { IndexedDocument, PrecomputedDesignatorTiers } from "./document-types.js";
 
 export interface TermHit {
@@ -39,6 +40,26 @@ export const TECHNICAL_IDENTIFIER_BODY_SCORE = 56;
 export const BODY_SCORE = 16;
 export const MAX_BODY_TF_BONUS = 12;
 
+function shortWordEnd(text: string, end: number): boolean {
+  const next = text.charCodeAt(end);
+  return !asciiAlnum(next) || (next === 115 && !asciiAlnum(text.charCodeAt(end + 1)));
+}
+
+function nextShortAsciiWord(haystack: string, term: string, start: number): number {
+  for (let at = haystack.indexOf(term, start); at >= 0; at = haystack.indexOf(term, at + 1)) {
+    if (!asciiAlnum(haystack.charCodeAt(at - 1)) && shortWordEnd(haystack, at + 2)) return at;
+  }
+  return -1;
+}
+
+function containsShortAsciiWord(haystack: string, term: string): boolean {
+  return nextShortAsciiWord(haystack, term, 0) >= 0;
+}
+
+function hasSubstring(haystack: string, term: string, shortAscii: boolean): boolean {
+  return shortAscii ? containsShortAsciiWord(haystack, term) : haystack.includes(term);
+}
+
 export function scoreTermAgainstDoc(
   term: string,
   doc: IndexedDocument,
@@ -65,6 +86,7 @@ export function scoreTermAgainstDoc(
     };
   }
 
+  const shortAscii = term.length === 2 && /^[a-z0-9]{2}$/.test(term);
   let best = 0;
   const fields = new Set<string>();
   let matchedHigherThanBody = false;
@@ -93,7 +115,7 @@ export function scoreTermAgainstDoc(
     record(120, "id", "high");
   } else if (idLower.startsWith(term) || shortIdLower?.startsWith(term)) {
     record(86, "id", "high");
-  } else if (idLower.includes(term)) {
+  } else if (hasSubstring(idLower, term, shortAscii)) {
     record(66, "id", "high");
   } else if (shortIdLower && shortIdLower.length >= 3 && term.includes(shortIdLower)) {
     record(58, "id", "high");
@@ -102,9 +124,9 @@ export function scoreTermAgainstDoc(
   const titleLower = doc.titleLower;
   if (titleLower === term || doc.titleCollapsed === term) {
     record(115, "title", "high");
-  } else if (titleLower.startsWith(term)) {
+  } else if (titleLower.startsWith(term) && (!shortAscii || shortWordEnd(titleLower, 2))) {
     record(84, "title", "high");
-  } else if (titleLower.includes(term)) {
+  } else if (hasSubstring(titleLower, term, shortAscii)) {
     record(64, "title", "high");
   } else if (titleLower.length >= 2 && term.length >= 2 && term.includes(titleLower)) {
     record(58, "title", "high");
@@ -113,9 +135,9 @@ export function scoreTermAgainstDoc(
   for (const aliasLower of doc.aliasesLower) {
     if (aliasLower === term) {
       record(110, "alias", "high");
-    } else if (aliasLower.startsWith(term)) {
+    } else if (aliasLower.startsWith(term) && (!shortAscii || shortWordEnd(aliasLower, 2))) {
       record(80, "alias", "high");
-    } else if (aliasLower.includes(term)) {
+    } else if (hasSubstring(aliasLower, term, shortAscii)) {
       record(60, "alias", "high");
     } else if (aliasLower.length >= 2 && term.length >= 2 && term.includes(aliasLower)) {
       record(56, "alias", "high");
@@ -126,9 +148,9 @@ export function scoreTermAgainstDoc(
   for (const cLower of doc.chainTermsLower) {
     if (cLower === term) {
       record(95, "chain", "high");
-    } else if (cLower.startsWith(term)) {
+    } else if (cLower.startsWith(term) && (!shortAscii || shortWordEnd(cLower, 2))) {
       record(72, "chain", "high");
-    } else if (cLower.includes(term)) {
+    } else if (hasSubstring(cLower, term, shortAscii)) {
       record(52, "chain", "high");
     } else if (cLower.length >= 3 && term.length >= 3 && term.includes(cLower)) {
       record(46, "chain", "high");
@@ -142,7 +164,7 @@ export function scoreTermAgainstDoc(
       record(92, "anchor", "high");
     } else if (baseName.startsWith(term) || aLower.startsWith(term)) {
       record(68, "anchor", "high");
-    } else if (aLower.includes(term)) {
+    } else if (hasSubstring(aLower, term, shortAscii)) {
       record(50, "anchor", "high");
     } else if (baseName.length >= 3 && term.includes(baseName)) {
       record(44, "anchor", "high");
@@ -166,7 +188,7 @@ export function scoreTermAgainstDoc(
     const srcBase = srcTerm.base;
     if (sLower === term || srcBase === term) {
       record(82, "source", "high");
-    } else if (sLower.includes(term)) {
+    } else if (hasSubstring(sLower, term, shortAscii)) {
       record(44, "source", "high");
     } else if (srcBase.length >= 3 && term.includes(srcBase)) {
       record(38, "source", "high");
@@ -177,9 +199,9 @@ export function scoreTermAgainstDoc(
   for (const chLower of doc.childHighTermsLower) {
     if (chLower === term) {
       record(72, "scene", "high");
-    } else if (chLower.startsWith(term)) {
+    } else if (chLower.startsWith(term) && (!shortAscii || shortWordEnd(chLower, 2))) {
       record(52, "scene", "high");
-    } else if (chLower.includes(term)) {
+    } else if (hasSubstring(chLower, term, shortAscii)) {
       record(40, "scene", "high");
     } else if (chLower.length >= 2 && term.length >= 2 && term.includes(chLower)) {
       record(38, "scene", "high");
@@ -189,7 +211,7 @@ export function scoreTermAgainstDoc(
   for (const chAnchor of doc.childAnchorTerms) {
     if (chAnchor.lower === term || chAnchor.base === term) {
       record(64, "anchor", "high");
-    } else if (chAnchor.lower.includes(term)) {
+    } else if (hasSubstring(chAnchor.lower, term, shortAscii)) {
       record(38, "anchor", "high");
     }
   }
@@ -205,7 +227,7 @@ export function scoreTermAgainstDoc(
   for (const chSrc of doc.childSourceTerms) {
     if (chSrc.lower === term || chSrc.base === term) {
       record(58, "source", "high");
-    } else if (chSrc.lower.includes(term)) {
+    } else if (hasSubstring(chSrc.lower, term, shortAscii)) {
       record(34, "source", "high");
     }
   }
@@ -215,14 +237,14 @@ export function scoreTermAgainstDoc(
     const summaryLower = doc.summaryLower;
     if (summaryLower === term) {
       record(60, "summary", "high");
-    } else if (summaryLower.includes(term)) {
+    } else if (hasSubstring(summaryLower, term, shortAscii)) {
       record(36, "summary", "high");
     }
 
     for (const hLower of doc.headingsLower) {
       if (hLower === term) {
         record(56, "heading", "high");
-      } else if (hLower.includes(term)) {
+      } else if (hasSubstring(hLower, term, shortAscii)) {
         record(34, "heading", "high");
       }
     }
@@ -230,7 +252,7 @@ export function scoreTermAgainstDoc(
     for (const dLower of doc.detailTitlesLower) {
       if (dLower === term) {
         record(62, "detail", "high");
-      } else if (dLower.includes(term)) {
+      } else if (hasSubstring(dLower, term, shortAscii)) {
         record(38, "detail", "high");
       }
     }
@@ -248,14 +270,16 @@ export function scoreTermAgainstDoc(
         ? new RegExp(`(?<![a-z0-9_])${escapeRegExp(term)}(?![a-z0-9_])`)
         : undefined;
       for (const bodyLower of doc.bodySourcesLower) {
-        let at = bodyLower.indexOf(term);
+        let at = shortAscii ? nextShortAsciiWord(bodyLower, term, 0) : bodyLower.indexOf(term);
         if (at < 0) continue;
         let tf = 1;
         const verbatim = identifier?.test(bodyLower);
         const base = verbatim ? TECHNICAL_IDENTIFIER_BODY_SCORE : BODY_SCORE;
         if (countBodyTf && best < base + MAX_BODY_TF_BONUS) {
           while (tf < 16) {
-            at = bodyLower.indexOf(term, at + term.length);
+            at = shortAscii
+              ? nextShortAsciiWord(bodyLower, term, at + 2)
+              : bodyLower.indexOf(term, at + term.length);
             if (at < 0) break;
             tf++;
           }
@@ -267,14 +291,14 @@ export function scoreTermAgainstDoc(
       }
 
       for (const dBodyLower of doc.detailBodySourcesLower) {
-        if (dBodyLower.includes(term)) {
+        if (hasSubstring(dBodyLower, term, shortAscii)) {
           record(14, "detail", "code");
           break;
         }
       }
 
       for (const cBodyLower of doc.childBodySourcesLower) {
-        if (cBodyLower.includes(term)) {
+        if (hasSubstring(cBodyLower, term, shortAscii)) {
           record(12, "body", "body");
           break;
         }

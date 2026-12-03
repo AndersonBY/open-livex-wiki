@@ -87,12 +87,7 @@ function isDateLabel(label: string): boolean {
 }
 
 function isValidIssuerLabel(label: string): boolean {
-  return (
-    /\p{L}/u.test(label) &&
-    !isDateLabel(label) &&
-    normalizeReferenceCode(label) === undefined &&
-    /\p{L}/u.test(stripReferenceCodes(label))
-  );
+  return /\p{L}/u.test(label) && !isDateLabel(label) && extractReferenceCodes(label).length === 0;
 }
 
 function namespaceParts(meta: ReferenceNamespaceMeta) {

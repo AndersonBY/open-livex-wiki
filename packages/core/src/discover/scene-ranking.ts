@@ -40,15 +40,20 @@ export function filterWeakBodyOnlyHits<T extends { score?: number; matchedFields
 function domainRoutingBonuses(plan: PreparedQueryPlan, index: PrecomputedWikiIndex) {
   const bonus = new Map<number, number>();
   const maxSize = Math.max(4, Math.floor(index.sceneCount * 0.12));
-  const terms = new Set(plan.tokenized.groups.flatMap((g) => [g.primary, ...(g.subTokens ?? [])]));
-  for (const term of terms) {
-    const domains = index.domainIdentityMap.get(term);
-    if (!domains || domains.length > 2) continue;
-    for (const id of domains) {
+  for (const group of plan.tokenized.groups) {
+    const keys = [group.primary, ...(group.subTokens ?? [])];
+    if (group.primary.includes("-")) keys.push(group.primary.replace(/-/g, ""));
+    const matches = new Map<string, number>();
+    for (const key of keys) {
+      const domains = index.domainIdentityMap.get(key);
+      if (!domains || domains.length > 2) continue;
+      for (const id of domains)
+        matches.set(id, Math.max(matches.get(id) ?? 0, domains.length === 1 ? 40 : 22));
+    }
+    for (const [id, strength] of matches) {
       const rows = index.domainRows.get(id);
       if (rows && rows.length <= maxSize)
-        for (const row of rows)
-          bonus.set(row, Math.min(56, (bonus.get(row) ?? 0) + (domains.length === 1 ? 40 : 22)));
+        for (const row of rows) bonus.set(row, Math.min(56, (bonus.get(row) ?? 0) + strength));
     }
   }
   return bonus;
@@ -61,6 +66,7 @@ export function rankSceneCandidates(
   scope: ReadonlySet<number> | undefined,
   window: number | undefined,
 ): Array<{
+  row: number;
   item: SceneDiscoveryItem;
   snippetTerms?: string[];
   pinpointTerms?: string[];
@@ -99,7 +105,12 @@ export function rankSceneCandidates(
     ...(index.collapsedPostings.get(plan.tokenized.normalizedPhrase) ?? EMPTY_LIST),
   ]);
 
-  const prune = window !== undefined && window > 0 && window < (scope?.size ?? index.sceneCount);
+  const effectiveWindow =
+    index.hasPageContinuations && window !== undefined ? Math.max(window, 12) : window;
+  const prune =
+    effectiveWindow !== undefined &&
+    effectiveWindow > 0 &&
+    effectiveWindow < (scope?.size ?? index.sceneCount);
   const ceilings = new Float64Array(prune ? index.sceneCount : 0);
   const techIdMatches = new Uint32Array(ceilings.length);
   const bestGroups = new Float64Array(ceilings.length * 4);
@@ -181,6 +192,7 @@ export function rankSceneCandidates(
       }
   }
   const hits: Array<{
+    row: number;
     item: SceneDiscoveryItem;
     score: number;
     matchedFields?: string[];
@@ -224,8 +236,10 @@ export function rankSceneCandidates(
     ordered.sort((left, right) => ceilings[right]! - ceilings[left]!);
   }
   const leaders: number[] = [];
-  for (const row of ordered) {
-    if (prune && leaders.length === window && ceilings[row]! < leaders[0]!) break;
+  const evaluatedRows = new Int32Array(index.sceneCount);
+  function evaluateCandidateRow(row: number) {
+    const prior = evaluatedRows[row]!;
+    if (prior !== 0) return prior > 0 ? hits[prior - 1] : undefined;
     const { scene, repoNames, sourceNames, chainNames, doc } = index.scenes[row]!.entry;
     const groups: number[] = [];
     for (let idx = 0; idx < groupRows.length; idx++) if (groupRows[idx]!.has(row)) groups.push(idx);
@@ -236,16 +250,17 @@ export function rankSceneCandidates(
       if (!evalRes.matchedFields.includes("source")) evalRes.matchedFields.push("source");
     }
     if (evalRes.score <= 0) {
-      continue;
+      evaluatedRows[row] = -1;
+      return undefined;
     }
     if (wantsChart && index.scenes[row]!.hasChartEvidence) evalRes.score += 24;
 
     if (
       prune &&
       evalRes.matchedFields.some((field) => field !== "body") &&
-      (leaders.length < window! || evalRes.score > leaders[0]!)
+      (leaders.length < effectiveWindow! || evalRes.score > leaders[0]!)
     ) {
-      if (leaders.length === window) leaders.shift();
+      if (leaders.length === effectiveWindow) leaders.shift();
       let at = leaders.length;
       while (at && leaders[at - 1]! > evalRes.score) at--;
       leaders.splice(at, 0, evalRes.score);
@@ -272,17 +287,48 @@ export function rankSceneCandidates(
       score: evalRes.score,
       ...(evalRes.matchedFields.length > 0 ? { matchedFields: evalRes.matchedFields } : {}),
     };
-    hits.push({
+    const hit = {
+      row,
       item,
       score: evalRes.score,
       matchedFields: item.matchedFields,
       snippetTerms: evalRes.bodySnippetTerms,
       pinpointTerms: evalRes.pinpointTerms,
       pinpointDesignators: evalRes.pinpointDesignators,
-    });
+    };
+    evaluatedRows[row] = hits.push(hit);
+    return hit;
+  }
+  for (const row of ordered) {
+    if (prune && leaders.length === effectiveWindow && ceilings[row]! < leaders[0]!) break;
+    evaluateCandidateRow(row);
   }
 
+  const byScore = (left: (typeof hits)[number], right: (typeof hits)[number]) =>
+    right.score - left.score || left.item.id.localeCompare(right.item.id);
+  if (index.hasPageContinuations && hits.length) {
+    const anchors = hits.slice().sort(byScore).slice(0, 6);
+    const boostedScores = new Map<number, number>();
+    for (const anchor of anchors) {
+      const partner = index.continuationNextRow[anchor.row]!;
+      if (
+        partner >= 0 &&
+        (!scope || scope.has(partner)) &&
+        (groupCounts[partner] || phraseRows.has(partner))
+      ) {
+        const hit = evaluateCandidateRow(partner);
+        if (hit && hit.score > 0 && hit.score <= anchor.score * 1.15) {
+          const score = hit.score + Math.min(72, Math.round(0.32 * anchor.score));
+          boostedScores.set(partner, score);
+        }
+      }
+    }
+    for (const [row, score] of boostedScores) {
+      const hit = hits[evaluatedRows[row]! - 1]!;
+      hit.score = hit.item.score = score;
+    }
+  }
   const filtered = filterWeakBodyOnlyHits(hits);
-  filtered.sort((a, b) => b.score - a.score || a.item.id.localeCompare(b.item.id));
+  filtered.sort(byScore);
   return filtered;
 }

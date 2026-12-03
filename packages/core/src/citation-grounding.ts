@@ -44,7 +44,8 @@ function singlePageTag(title: string) {
   return Number(tags[0]);
 }
 
-function pageProse(markdown: string, page: number, chain: boolean) {
+function pageProse(markdown: string, page: number, chain: boolean, verbatimPage = false) {
+  if (verbatimPage) return [markdown];
   const passages: string[] = [];
   let lines: string[] = [];
   for (const line of markdown.split(/\r?\n/)) {
@@ -60,6 +61,34 @@ function pageProse(markdown: string, page: number, chain: boolean) {
   return [...passages, lines.join("\n")];
 }
 
+function framedPages(normalized: string): string[] | undefined {
+  const manifest = /^# Source Pages\n<!-- olw-page-lengths: (\[[0-9,\s]*\]) -->\n\n/.exec(
+    normalized,
+  );
+  if (!manifest) return;
+  let lengths: number[];
+  try {
+    lengths = JSON.parse(manifest[1]!);
+  } catch (error) {
+    if (error instanceof SyntaxError) return;
+    throw error;
+  }
+  const pages: string[] = [];
+  let cursor = manifest[0].length;
+  for (const [i, length] of lengths.entries()) {
+    const header = `## Page ${i + 1} (p.${i + 1})\n\n`;
+    const bodyStart = cursor + header.length;
+    const bodyEnd = bodyStart + length;
+    if (!normalized.startsWith(header, cursor) || bodyEnd > normalized.length) return;
+    if (i + 1 < lengths.length) {
+      if (!normalized.startsWith("\n\n", bodyEnd)) return;
+    } else if (bodyEnd !== normalized.length && normalized.slice(bodyEnd) !== "\n") return;
+    pages.push(normalized.slice(bodyStart, bodyEnd));
+    cursor = bodyEnd + 2;
+  }
+  if (pages.length) return pages;
+}
+
 function* attributedPassages(scene: SceneDoc) {
   for (const chain of scene.chains) {
     const page = singlePageTag(chain.title);
@@ -68,9 +97,16 @@ function* attributedPassages(scene: SceneDoc) {
   for (const detail of scene.details) {
     // Each generated page contains verbatim source Markdown, including its own headings.
     if (detail.name === "pages" && /^# Source Pages\r?\n/.test(detail.content)) {
-      const sections = detail.content.split(/^## Page (\d+) \(p\.\1\)\r?$/gm);
+      const normalized = detail.content.replace(/\r\n/g, "\n");
+      const pages = framedPages(normalized);
+      if (pages) {
+        for (const [i, markdown] of pages.entries())
+          yield { page: i + 1, markdown, verbatimPage: true };
+        continue;
+      }
+      const sections = normalized.split(/^## Page (\d+) \(p\.\1\)\r?$/gm);
       for (let i = 1; i < sections.length; i += 2)
-        yield { page: Number(sections[i]), markdown: sections[i + 1]! };
+        yield { page: Number(sections[i]), markdown: sections[i + 1]!, verbatimPage: true };
       continue;
     }
     const rootPage = singlePageTag(detail.title);
@@ -109,28 +145,29 @@ export function verifyScopedQuote(
     const disjoint: (string | undefined)[] = [];
     for (const passage of attributedPassages(scene))
       (passage.page === page ? local : disjoint).push(
-        ...pageProse(passage.markdown, passage.page, !!passage.chain),
+        ...pageProse(passage.markdown, passage.page, !!passage.chain, !!passage.verbatimPage),
       );
-    const matchesProse = match(local);
     const fields = anchor ? anchorText(anchor) : [];
-    if (anchor && !documentLike && fields.some(Boolean) && !match(fields) && !matchesProse) {
-      verified = false;
-    } else {
-      for (const a of scene.frontmatter.anchors ?? []) {
-        if (!a.pageRange) continue;
-        const [first, last] = a.pageRange;
-        if (page < first || page > last) disjoint.push(...anchorText(a));
-        else if ((!anchor || documentLike) && a.kind !== "document" && first === last)
-          local.push(...anchorText(a));
-      }
-      verified = match(local);
-      if (!verified) {
-        const elsewhere = match(disjoint);
-        item.sceneVerified = elsewhere || match(fields) || matchesWholeScene(scene, match);
-        item.pageVerified = false;
-        item.issues.push(item.sceneVerified && !elsewhere ? "page_unverified" : "unverified_quote");
-        return;
-      }
+    if (anchor && !documentLike && fields.some(Boolean) && !match(fields)) {
+      item.sceneVerified = false;
+      item.pageVerified = false;
+      item.issues.push("unverified_quote");
+      return;
+    }
+    for (const a of scene.frontmatter.anchors ?? []) {
+      if (!a.pageRange) continue;
+      const [first, last] = a.pageRange;
+      if (page < first || page > last) disjoint.push(...anchorText(a));
+      else if ((!anchor || documentLike) && a.kind !== "document" && first === last)
+        local.push(...anchorText(a));
+    }
+    verified = match(local);
+    if (!verified) {
+      const elsewhere = match(disjoint);
+      item.sceneVerified = elsewhere || match(fields) || matchesWholeScene(scene, match);
+      item.pageVerified = false;
+      item.issues.push(item.sceneVerified && !elsewhere ? "page_unverified" : "unverified_quote");
+      return;
     }
   } else if (anchor) {
     const fields = anchorText(anchor);
@@ -139,7 +176,9 @@ export function verifyScopedQuote(
       else if (preciseAnchor && page !== undefined) {
         for (const passage of attributedPassages(scene))
           if (passage.page === page)
-            fields.push(...pageProse(passage.markdown, page, !!passage.chain));
+            fields.push(
+              ...pageProse(passage.markdown, page, !!passage.chain, !!passage.verbatimPage),
+            );
       }
     } else if (!fields.some(Boolean) && !range) {
       fields.push(scene.frontmatter.title, scene.frontmatter.summary);
