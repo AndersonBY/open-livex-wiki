@@ -1,11 +1,17 @@
 import { expect, it } from "vitest";
-import { discoverScenes, inspectSceneCoverageData } from "../src/discover.js";
+import {
+  discoverScenes,
+  extractDesignatorMentions,
+  inspectSceneCoverageData,
+  normalizeDesignatorToken,
+} from "../src/discover.js";
 import { getPrecomputedWikiIndex } from "../src/discover/index-builder.js";
 import {
   expandMultiEntitySingleQuery,
   stripTrailingOutputInstruction,
 } from "../src/discover/query-expansion.js";
 import { buildPreparedQueryPlan } from "../src/discover/scoring.js";
+import { scoreTermAgainstDoc } from "../src/discover/term-scoring.js";
 import { tokenizeDiscoveryQuery } from "../src/discover/tokenizer.js";
 import { corpus, scene } from "./discovery-fixture.js";
 
@@ -87,11 +93,13 @@ it("expands distinct corpus-backed questions and keeps anaphoric or scoped queri
 });
 
 it("preserves polarity, values, units and identifiers while dropping closed-class words", () => {
-  const query = "What were the null not none zero one two three four MW QX-101 readings?";
+  const query =
+    "What were the null no not none zero one two three four in MW or ID QX-101 readings?";
   const plan = tokenizeDiscoveryQuery(query);
   expect(plan.normalizedPhrase).toBe(query.toLowerCase());
   expect(plan.groups.map((g) => g.primary)).toEqual([
     "null",
+    "no",
     "not",
     "none",
     "zero",
@@ -100,8 +108,149 @@ it("preserves polarity, values, units and identifiers while dropping closed-clas
     "three",
     "four",
     "mw",
+    "id",
     "qx-101",
     "readings",
   ]);
   expect(tokenizeDiscoveryQuery("which were these").groups).toHaveLength(1);
+});
+
+it("excludes genre and numeric identities and routes compound spellings once per group", () => {
+  for (const spelling of ["multi-year", "multiyear"]) {
+    const wiki = directory();
+    const generic = [
+      "annual",
+      "report",
+      "return",
+      "returns",
+      "table",
+      "codebook",
+      "dataset",
+      "bulletin",
+      "statistics",
+      "123",
+      "1998",
+    ];
+    wiki.domains.get("alpha")!.frontmatter.title = generic.join(" ");
+    wiki.scenes.get("alpha/balance")!.frontmatter.sources![0]!.path = `archive/${spelling}.pdf`;
+    const index = getPrecomputedWikiIndex(wiki);
+    for (const token of generic) expect(index.domainIdentityMap.has(token)).toBe(false);
+    expect(index.domainIdentityMap.get("multiyear")).toEqual(["alpha"]);
+    if (spelling === "multi-year") expect(index.domainIdentityMap.get(spelling)).toEqual(["alpha"]);
+    for (const query of ["multi-year", "multiyear"]) {
+      const panel = discoverScenes(wiki, { query }).find((hit) => hit.sceneId === "panel");
+      expect(panel?.score).toBe(40);
+    }
+  }
+});
+
+it("separates prose from spaced versions without breaking compact model prefixes", () => {
+  for (const raw of [
+    "Multi-Year 26.1",
+    "multi-year 26.1",
+    "Handbook 17.1",
+    "handbook 17.1",
+    "LONGER-AB 17.1",
+  ]) {
+    expect(normalizeDesignatorToken(raw)).toBeUndefined();
+    expect(extractDesignatorMentions(raw)).toEqual([]);
+    expect(tokenizeDiscoveryQuery(raw).groups.map((group) => group.primary)).toEqual(
+      raw.toLowerCase().split(" "),
+    );
+  }
+  for (const raw of [
+    "QT 99",
+    "qrx 62",
+    "QRXT 826",
+    "qrp 7-100.1",
+    "QT 1969",
+    "QT 2050",
+    "AB-CD 26.1",
+    "QT R12345",
+  ]) {
+    expect(normalizeDesignatorToken(raw)).toBe(raw.toLowerCase().replace(/[^a-z0-9]/g, ""));
+  }
+});
+
+it("requires short ASCII word boundaries in prose and counts only valid body hits", () => {
+  const docs = ["ID", "IDs", "actor_id", "hid", "incidents", "provides", "identity"].map(
+    (text, idx) => scene(`entry-${idx}`, text, text),
+  );
+  expect(
+    discoverScenes(corpus(...docs), { query: "ID" })
+      .map((hit) => hit.title)
+      .sort(),
+  ).toEqual(["ID", "IDs", "actor_id"]);
+  const bodyScore = (text: string) => {
+    const index = getPrecomputedWikiIndex(corpus(scene("entry", "Quartz", text)));
+    return scoreTermAgainstDoc("id", index.scenes[0]!.entry.doc, undefined, true).bestScore;
+  };
+  expect(bodyScore("hid incidents")).toBe(0);
+  expect(bodyScore("hid IDs incidents")).toBe(bodyScore("ID"));
+  expect(bodyScore("actor_id hid IDs")).toBeGreaterThan(bodyScore("ID"));
+  const file = scene("entry", "Granite");
+  file.frontmatter.sources = [{ source: "archive", path: "shelf/quartz-v4.pdf" }];
+  expect(discoverScenes(corpus(file), { query: "v4" })[0]?.matchedFields).toContain("source");
+});
+
+function pages(linked: boolean) {
+  const anchor = scene("p-0006", "Quartz", "Filed separately.");
+  anchor.chains.push({
+    id: "grain",
+    title: "Grain",
+    markdown: `Layers of granite${linked ? "" : "."}\n6/24`,
+  });
+  const partner = scene("p-0007", "Copper grains", "7/24\ncontain quartz.");
+  const peers = Array.from({ length: 12 }, (_, idx) => {
+    const peer = scene(`sample-${idx}`, "Sample");
+    peer.headings = ["Grain: quartz"];
+    return peer;
+  });
+  return corpus(
+    partner,
+    ...peers,
+    anchor,
+    scene("p-0008", "Slate", "Some grains"),
+    scene("p-0010", "Layer", "continue here"),
+  );
+}
+
+it("promotes only matching consecutive page partners, independently of the result limit", () => {
+  const linked = pages(true),
+    unlinked = pages(false);
+  const index = getPrecomputedWikiIndex(linked);
+  const anchorRow = index.scenes.findIndex(({ scene }) => scene.sceneId === "p-0006");
+  expect([...index.continuationNextRow].filter((row) => row !== -1)).toEqual([0]);
+  expect(index.continuationNextRow[anchorRow]).toBe(0);
+  expect(index.continuationNextRow[0]).toBe(-1);
+  expect(getPrecomputedWikiIndex(unlinked).hasPageContinuations).toBe(false);
+  const options = { query: "quartz" };
+  expect(
+    discoverScenes(unlinked, options)
+      .slice(0, 2)
+      .map((hit) => hit.sceneId),
+  ).not.toContain("p-0007");
+  const full = discoverScenes(linked, options);
+  expect(full.slice(0, 2).map((hit) => hit.sceneId)).toEqual(["p-0006", "p-0007"]);
+  expect(discoverScenes(linked, { query: "copper" }).map((hit) => hit.sceneId)).toEqual(["p-0007"]);
+  for (let limit = 1; limit <= 50; limit++)
+    expect(discoverScenes(linked, { ...options, limit })).toEqual(full.slice(0, limit));
+});
+
+it("couples fused hits even when each query matches just one side of the split", () => {
+  const linked = pages(true),
+    unlinked = pages(false);
+  for (const wiki of [linked, unlinked])
+    wiki.scenes.get("library/p-0006")!.frontmatter.aliases.push("porphyry");
+  const queries = ["porphyry", "copper"];
+  const before = discoverScenes(unlinked, { queries });
+  const after = discoverScenes(linked, { queries });
+  expect(after.map((hit) => hit.sceneId)).toEqual(["p-0006", "p-0007"]);
+  expect(after[0]!.score).toBe(before[0]!.score);
+  expect(after[1]!.score).toBe(
+    Math.min(after[0]!.score! - 1, before[1]!.score! + Math.round(0.3 * after[0]!.score!)),
+  );
+  expect(after[1]!.score).toBeGreaterThan(before[1]!.score!);
+  for (const limit of [1, 2, 3, 6, 12])
+    expect(discoverScenes(linked, { queries, limit })).toEqual(after.slice(0, limit));
 });

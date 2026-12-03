@@ -1,4 +1,4 @@
-import type { DomainDoc, LoadedWiki } from "../types.js";
+import type { DomainDoc, LoadedWiki, SceneDoc } from "../types.js";
 import { toPosixPath } from "../utils/paths.js";
 import { normalizeDesignatorToken } from "./designators.js";
 import type {
@@ -17,6 +17,8 @@ export interface PrecomputedWikiIndex {
   domainCount: number;
   domainIdentityMap: Map<string, string[]>;
   domainRows: Map<string, number[]>;
+  continuationNextRow: Int32Array;
+  hasPageContinuations: boolean;
   sceneCount: number;
   scenes: SceneSearchRow[];
   sceneById: ReadonlyMap<string, SceneSearchRow>;
@@ -252,14 +254,58 @@ function indexCjk(index: PrecomputedWikiIndex, text: string, row: number): void 
   }
 }
 
+const genericIdentityTokens = new Set(
+  (
+    "annual monthly weekly daily quarterly yearly table tables report reports return returns brief briefs bulletin " +
+    "bulletins circular circulars summary summaries dataset datasets codebook codebooks guide guides " +
+    "manual manuals handbook version versions edition release statistics statistical operations " +
+    "approved decisions document documents corpus data overview index notes non one two three four " +
+    "five pdf md txt json csv xml html yaml yml"
+  ).split(" "),
+);
+
 function addIdentityTokens(terms: Set<string>, text: string) {
-  for (const [token] of text
-    .toLowerCase()
-    .matchAll(/[a-z0-9]{3,}|[\u3400-\u9fff\uf900-\ufaff]+/g)) {
-    if (/^(?:19[7-9]\d|20[0-4]\d|pdf|md|txt|json|csv)$/.test(token)) continue;
+  const lower = text.toLowerCase();
+  for (const [token] of lower.matchAll(/[a-z0-9]{3,}|[\u3400-\u9fff\uf900-\ufaff]+/g)) {
+    if (genericIdentityTokens.has(token) || /^\d+$/.test(token)) continue;
     terms.add(token);
     if (CJK_CHAR_REGEX.test(token))
       for (let i = 1; i < token.length; i++) terms.add(token.slice(i - 1, i + 1));
+  }
+  for (const [compound] of lower.matchAll(/[a-z0-9]{2,}(?:-[a-z0-9]{2,})+/g)) {
+    const collapsed = compound.replace(/-/g, "");
+    if (genericIdentityTokens.has(collapsed) || /^\d+$/.test(collapsed)) continue;
+    terms.add(compound);
+    terms.add(collapsed);
+  }
+}
+
+function indexPageContinuations(index: PrecomputedWikiIndex): void {
+  const rawPageBody = (scene: SceneDoc) =>
+    scene.chains.length === 1 ? scene.chains[0]!.markdown : scene.content;
+  for (const rows of index.domainRows.values()) {
+    const pages: { row: number; page: number }[] = [];
+    for (const row of rows) {
+      const match = /^p-0*(\d+)$/i.exec(index.scenes[row]!.scene.sceneId);
+      if (match) pages.push({ row, page: Number(match[1]) });
+    }
+    pages.sort((left, right) => left.page - right.page);
+    for (let pos = 1; pos < pages.length; pos++) {
+      const prior = pages[pos - 1]!;
+      const next = pages[pos]!;
+      if (next.page !== prior.page + 1) continue;
+      const tail = rawPageBody(index.scenes[prior.row]!.scene)
+        .slice(-48)
+        .replace(/\s+\d+(?:\/\d+)?\s*$/, "")
+        .trimEnd();
+      const head = rawPageBody(index.scenes[next.row]!.scene)
+        .slice(0, 48)
+        .replace(/^\s*\d+(?:\/\d+)?\s+/, "")
+        .trimStart();
+      if (!/(?:[a-z]{2,}|[,;—–-])$/.test(tail) || !/^[a-z]{2,}\b/.test(head)) continue;
+      index.continuationNextRow[prior.row] = next.row;
+      index.hasPageContinuations = true;
+    }
   }
 }
 
@@ -282,6 +328,8 @@ export function getPrecomputedWikiIndex(wiki: LoadedWiki): PrecomputedWikiIndex 
     sceneById,
     domainIdentityMap: new Map(),
     domainRows: new Map(),
+    continuationNextRow: new Int32Array(wiki.scenes.size).fill(-1),
+    hasPageContinuations: false,
     cjkBigramPostings: new Map(),
     designatorPostings: new Map(),
     reversePostings: new Map(),
@@ -306,20 +354,26 @@ export function getPrecomputedWikiIndex(wiki: LoadedWiki): PrecomputedWikiIndex 
       addIdentityTokens(tokens, field);
     identities.set(domain.domainId, tokens);
   }
+  const seenSourcePaths = new Set<string>();
   for (const scene of wiki.scenes.values()) {
     const row = scenes.length;
     const prep = new SceneSearchRow(scene, normalize, wiki.domains.get(scene.domainId));
     post(index.domainRows, scene.domainId, row);
     const path = scene.frontmatter.sources?.[0]?.path;
     const terms = identities.get(scene.domainId);
-    if (path && terms)
-      addIdentityTokens(
-        terms,
-        toPosixPath(path)
-          .split("/")
-          .at(-1)!
-          .replace(/\.[^.]+$/, ""),
-      );
+    if (path && terms) {
+      const key = `${scene.domainId}\0${path}`;
+      if (!seenSourcePaths.has(key)) {
+        seenSourcePaths.add(key);
+        addIdentityTokens(
+          terms,
+          toPosixPath(path)
+            .split("/")
+            .at(-1)!
+            .replace(/\.[^.]+$/, ""),
+        );
+      }
+    }
     scenes.push(prep);
     sceneById.set(scene.id, prep);
     indexCjk(index, prep.structured, row);
@@ -329,6 +383,7 @@ export function getPrecomputedWikiIndex(wiki: LoadedWiki): PrecomputedWikiIndex 
     post(index.collapsedPostings, prep.shortId.replace(/[^a-z0-9]+/g, ""), row);
     post(index.collapsedPostings, prep.title.replace(/[^a-z0-9]+/g, ""), row);
   }
+  indexPageContinuations(index);
   for (const [id, tokens] of identities)
     for (const token of tokens) {
       const domains = index.domainIdentityMap.get(token);

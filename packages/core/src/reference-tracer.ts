@@ -128,18 +128,46 @@ interface TraceCandidate {
   tokens: string[];
   discriminative: number;
 }
-function terminalTemplate(scene: SceneDoc) {
-  const title = scene.frontmatter.title;
-  const stripped = stripReferenceCodes(
-    title.trim() === scene.content.trim() ? scene.content : title + "\n" + scene.content,
-  );
+function extractSubstantiveSceneLines(scene: SceneDoc): string {
+  const lines = new Map<string, string>();
+  for (const raw of [scene.frontmatter.title, scene.frontmatter.summary, scene.content]
+    .join("\n")
+    .split("\n")) {
+    let line = raw.trim();
+    if (
+      !line ||
+      /^##\s+[1-4]\.\s+(?:Business Background|Change History|Chain Details|Pending Confirmations|业务背景|变更历史|链路详解|待确认项)\s*$/i.test(
+        line,
+      ) ||
+      /^-\s*\*\*(?:Corpus Source|Ingestion|Location)\*\*:/.test(line) ||
+      /^\|\s*(?:Date\s*\|\s*Summary|---|\d{4}-\d{2}-\d{2}\s*\|\s*Ingested document outline via `olw ingest-docs`)/.test(
+        line,
+      ) ||
+      /^Fixed snapshot\.$/.test(line) ||
+      /^###\s+Document Overview\s*\([^)]*\)\s*$/.test(line)
+    )
+      continue;
+
+    const section = /^###\s+Section\s+\d+:\s*(.+)$/.exec(line);
+    line = section
+      ? section[1]!.replace(/\s*\(pp?\.\d+(?:-\d+)?\)\s*$/, "").trim()
+      : line.replace(/^#\s+/, "").replace(/^-\s*\*\*Summary\*\*:\s*/, "");
+    if (
+      !line ||
+      /^(?:None|无)$/.test(line) ||
+      /^Outline of ".*" \([^)]+\) from corpus source ".*"\.$/.test(line)
+    )
+      continue;
+    const key = line.toLowerCase().replace(/\s+/g, " ");
+    if (!lines.has(key)) lines.set(key, line);
+  }
+  return [...lines.values()].join("\n");
+}
+
+function terminalTemplate(substantive: string) {
+  const stripped = stripReferenceCodes(substantive);
   return {
-    templateKey: (
-      stripped
-        .toLowerCase()
-        .replace(/\b\d{3,}\b/g, "#")
-        .match(/[\p{L}\p{N}#]+/gu) ?? []
-    ).join(" "),
+    templateKey: (stripped.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" "),
     hasQuantity: /\b\d+(?:[.,]\d+)?\b/.test(stripped),
   };
 }
@@ -209,16 +237,18 @@ export function traceReferences(
             (r) => r.code !== ref.code && unseen(r),
           );
           const scene = wiki.scenes.get(match.id)!;
+          const substantive = extractSubstantiveSceneLines(scene);
           const text = tokens.length
-            ? [scene.frontmatter.title, scene.frontmatter.summary, scene.content]
-                .join("\n")
-                .toLowerCase()
+            ? (
+                substantive ||
+                [scene.frontmatter.title, scene.frontmatter.summary, scene.content].join("\n")
+              ).toLowerCase()
             : "";
           return {
             match,
             novel,
             count: new Set(novel.map((r) => r.code)).size,
-            ...terminalTemplate(scene),
+            ...terminalTemplate(substantive || scene.content),
             tokens: tokens.filter((t) => text.includes(t)),
             discriminative: 0,
           };

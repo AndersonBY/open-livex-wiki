@@ -133,9 +133,9 @@ flowchart LR
 
 用 `olw refs audit` 检查旧版 `dependsOn` 的来源。先用 `olw refs migrate` 预览，再加 `--apply` 写入 `autoDependsOn`。JSON 字段 `unattributedDerivedEdges` 列出方向与自动生成结果一致的未标记依赖。迁移默认将这些依赖标为自动依赖。`olw ingest-docs --keep-edge "from->to"` 和 `olw refs migrate --keep-edge "from->to"` 均将指定方向的依赖保留为手工依赖。可重复使用该选项指定多条依赖，也可用 `--preserve-unmarked-derived` 保留所有匹配的依赖。迁移时，`--prune-unattributed` 会在重建自动依赖前移除未标记的边。
 
-用 `olw refs trace --code QA-123` 或 MCP `trace_references` 按编号跨文档追踪，包括依赖图省略的引用组。追踪默认过滤终点处重复的通知副本，保留明细不同的凭证。CLI 的 `--json` 输出和 SDK 的 `traceReferences` 结果均用 `suppressedTerminalCount` 给出每一步及整个追踪中过滤的数量。要包含这些副本，在 CLI 中加 `--include-all-terminals`，或在 SDK 中设置 `includeAllTerminals: true`。
+用 `olw refs trace --code QA-123` 或 MCP `trace_references` 按编号跨文档追踪，包括依赖图省略的引用组。同一份传阅通知至少有三份逐字相同的副本时，追踪会过滤重复副本，但保留金额或明细不同的凭证。标题中 `|` 前的部分若含编号，则视为记录标签，而非机构系列名称。CLI 的 `--json` 输出和 SDK 的 `traceReferences` 结果均用 `suppressedTerminalCount` 给出每一步及整个追踪中过滤的数量。要包含这些副本，在 CLI 中加 `--include-all-terminals`，或在 SDK 中设置 `includeAllTerminals: true`。
 
-导入以换页符（`\f`）分页的源文档时，`olw ingest-docs` 将每页原文写入场景目录下的 `pages.md`，以 `## Page N (p.N)` 标明页码，供逐字核验指定页的引文。跨页锚点可确认引文属于对应的素材或场景。核实具体页码还需要能将引文定位到该页的证据。
+导入以换页符（`\f`）分页的源文档时，`olw ingest-docs` 在 `pages.md` 中记录每个物理页的文本长度（`olw-page-lengths`）。页界由长度确定，正文中的 `(p.N)` 页码引用和转载的标题仍归入各自所在的物理页。同时引用跨页素材和具体页码时，核验器既检查引文是否属于该素材，也检查引文是否出现在该页。
 
 跨报告查图时，将各报告的图名和限定条件写在同一子句中。引用须给出已交付的 `<domain>/<scene>`、`<domain>:<page>` 或 `[handle]`，并附上连续逐字引文。单独的源文件名（如 `Foo.md`）不足以定位证据。用 `olw verify-citations --citations evidence.json` 或 MCP `verify_citations` 核验。`ambiguous_reference` 表示引用有多个可能指向，`conflicting_reference` 表示各字段指向不一致，`page_unverified` 表示逐字引文在场景中存在，但缺少将其归到指定页的证据。交付范围和必引分组均保留页码与句柄粒度。每组使用一次 `--required-group`，组内备选引用用逗号分隔。引用 JSON 对象也可提供 `evidence`、`allowedSceneIds` 和 `requiredSceneGroups`。
 

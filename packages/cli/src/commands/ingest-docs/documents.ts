@@ -133,10 +133,12 @@ export async function collectTextDocuments(rootDir: string, excludeDir: string):
 }
 
 export function buildPaginatedDetailMarkdown(rawPages: string[]): string {
+  const trimmed = rawPages.map((page) => page.replace(/\r\n/g, "\n").trim());
+  const lengths = trimmed.map((page) => page.length);
   return (
     [
-      "# Source Pages",
-      ...rawPages.map((page, i) => `## Page ${i + 1} (p.${i + 1})\n\n${page.trim()}`),
+      `# Source Pages\n<!-- olw-page-lengths: ${JSON.stringify(lengths)} -->`,
+      ...trimmed.map((page, i) => `## Page ${i + 1} (p.${i + 1})\n\n${page}`),
     ].join("\n\n") + "\n"
   );
 }
@@ -144,7 +146,9 @@ export function buildPaginatedDetailMarkdown(rawPages: string[]): string {
 export function isGeneratedPageDetail(detail: { name: string; raw: string }): boolean {
   return (
     detail.name === "pages" &&
-    /^# Source Pages\r?\n\r?\n## Page 1 \(p\.1\)(?:\r?\n|$)/.test(detail.raw)
+    /^# Source Pages\r?\n(?:<!-- olw-page-lengths: \[[0-9,\s]*\] -->\r?\n)?\r?\n## Page 1 \(p\.1\)(?:\r?\n|$)/.test(
+      detail.raw,
+    )
   );
 }
 

@@ -221,6 +221,14 @@ export function normalizeDesignatorToken(text: string): string | undefined {
   if (!cleaned || /^[a-z]+\s+(?:19[7-9]\d|20[0-4]\d)$/i.test(cleaned)) {
     return undefined;
   }
+  const spaceSplit = /^([A-Za-z]+(?:-[A-Za-z]+)*)\s+(.+)$/.exec(cleaned);
+  if (spaceSplit) {
+    const prefix = spaceSplit[1]!;
+    const uppercase = prefix === prefix.toUpperCase();
+    if (prefix.includes("-") && (!uppercase || prefix.split("-").some((part) => part.length > 4)))
+      return undefined;
+    if (!uppercase && prefix.length >= 4 && /^\d+\.\d+$/.test(spaceSplit[2]!)) return undefined;
+  }
 
   // Must start with 1..10 ASCII letters and contain only ASCII letters, digits, spaces, and ./_- separators
   if (!/^[A-Za-z]{1,10}(?:[\s./_-]+[A-Za-z0-9]+|[0-9][A-Za-z0-9./_-]*)+$/.test(cleaned)) {
@@ -300,7 +308,7 @@ function asciiLetter(code: number): boolean {
   return (code | 32) >= 97 && (code | 32) <= 122;
 }
 
-function asciiAlnum(code: number): boolean {
+export function asciiAlnum(code: number): boolean {
   return asciiLetter(code) || (code >= 48 && code <= 57);
 }
 

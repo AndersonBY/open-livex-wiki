@@ -253,6 +253,40 @@ it("grounds nested detail prose in the nearest explicitly paged section", () => 
   expect(results.map((r) => r.issues)).toEqual([[], ["unverified_quote"], []]);
 });
 
+it.each([
+  ["length-framed", "<!-- olw-page-lengths: [23,8] -->\n"],
+  ["legacy", ""],
+  ["invalid JSON", "<!-- olw-page-lengths: [23,] -->\n"],
+  ["truncated frame", "<!-- olw-page-lengths: [23,80] -->\n"],
+])("keeps inline cross-references on their physical page in %s details", (_, manifest) => {
+  const doc = report();
+  const quote = "See ledger (p.2) below.";
+  const content =
+    `# Source Pages\n${manifest}\n## Page 1 (p.1)\n\n${quote}\n\n## Page 2 (p.2)\n\nBalance.\n`.replaceAll(
+      "\n",
+      "\r\n",
+    );
+  doc.details = [
+    {
+      name: "pages",
+      title: "Source Pages",
+      content,
+      raw: content,
+      filePath: "",
+      relativePath: "",
+      frontmatter: {},
+    },
+  ];
+  const results = verifyEvidenceCitations(corpus(doc), [
+    { ref: "library:1", quote },
+    { ref: "library:2", quote },
+  ]).results;
+  expect(results).toMatchObject([
+    { valid: true, pageVerified: true },
+    { issues: ["unverified_quote"], sceneVerified: true, pageVerified: false },
+  ]);
+});
+
 it("requires exact page prose for spanning figures and rejects sibling-only captions", () => {
   const doc = report();
   doc.frontmatter.anchors!.push({
@@ -281,8 +315,19 @@ it("requires exact page prose for spanning figures and rejects sibling-only capt
     sceneVerified: false,
   });
   expect(verify({ handle: "FIG-303", ref: "library:2", quote: "Local passage." })).toMatchObject({
+    issues: ["unverified_quote"],
+    sceneVerified: false,
+    pageVerified: false,
+  });
+  doc.chains[0]!.markdown += "\nSpan caption.";
+  expect(verify({ handle: "FIG-303", ref: "library:2", quote: "Span caption." })).toMatchObject({
     valid: true,
     pageVerified: true,
+  });
+  expect(verify({ handle: "FIG-303", ref: "library:3", quote: "Span caption." })).toMatchObject({
+    issues: ["unverified_quote"],
+    sceneVerified: true,
+    pageVerified: false,
   });
   expect(verify({ handle: "DOC-1", ref: "library:2", quote: "Opening totals." })).toMatchObject({
     valid: true,

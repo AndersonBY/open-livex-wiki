@@ -404,6 +404,7 @@ export function discoverScenes(
     string,
     {
       base: SceneDiscoveryItem;
+      row: number;
       rrfSum: number;
       maxRawScore: number;
       bestRank: number;
@@ -423,7 +424,7 @@ export function discoverScenes(
     const windowLen = Math.min(subResults.length, rrfPerQueryCap);
 
     for (let idx = 0; idx < windowLen; idx++) {
-      const { item, snippetTerms, pinpointTerms, pinpointDesignators } = subResults[idx]!;
+      const { row, item, snippetTerms, pinpointTerms, pinpointDesignators } = subResults[idx]!;
       const rank = idx + 1;
       const rawScore = item.score ?? 0;
       const rrfContribution =
@@ -437,6 +438,7 @@ export function discoverScenes(
 
       if (!existing) {
         fusedById.set(item.id, {
+          row,
           base: item,
           rrfSum: rrfContribution,
           maxRawScore: weight * rawScore,
@@ -468,12 +470,26 @@ export function discoverScenes(
     }
   }
 
-  const sortedFused = Array.from(fusedById.values())
-    .map((entry) => ({
-      entry,
-      fusedScore: Math.round(entry.rrfSum + 0.15 * entry.maxRawScore),
-    }))
-    .sort((a, b) => b.fusedScore - a.fusedScore || a.entry.base.id.localeCompare(b.entry.base.id));
+  const sortedFused = Array.from(fusedById.values(), (entry) => ({
+    entry,
+    fusedScore: Math.round(entry.rrfSum + 0.15 * entry.maxRawScore),
+  }));
+  const byScore = (left: (typeof sortedFused)[number], right: (typeof sortedFused)[number]) =>
+    right.fusedScore - left.fusedScore || left.entry.base.id.localeCompare(right.entry.base.id);
+  sortedFused.sort(byScore);
+  if (index.hasPageContinuations && sortedFused.length > 1) {
+    const byRow = new Map(sortedFused.map((hit) => [hit.entry.row, hit]));
+    const anchors = sortedFused
+      .slice(0, 6)
+      .map(({ entry, fusedScore }) => ({ row: entry.row, fusedScore }));
+    for (const { row, fusedScore } of anchors) {
+      const partner = index.continuationNextRow[row]!;
+      const hit = byRow.get(partner);
+      if (hit && hit.fusedScore > 0 && hit.fusedScore < fusedScore)
+        hit.fusedScore = Math.min(fusedScore - 1, hit.fusedScore + Math.round(0.3 * fusedScore));
+    }
+    sortedFused.sort(byScore);
+  }
 
   if (!options.domainId && wiki.domains.size > 1) {
     const domainSeenCount = new Map<string, number>();
@@ -483,10 +499,7 @@ export function discoverScenes(
       hit.fusedScore = Math.round(hit.fusedScore / (1 + Math.min(seen, 4) * 0.12));
       domainSeenCount.set(domain, seen + 1);
     }
-    sortedFused.sort(
-      (left, right) =>
-        right.fusedScore - left.fusedScore || left.entry.base.id.localeCompare(right.entry.base.id),
-    );
+    sortedFused.sort(byScore);
   }
   return applyLimit(sortedFused, options.limit).map(({ entry, fusedScore }) => {
     const orderedFields = FIELD_DISPLAY_ORDER.filter((f) => entry.fields.has(f));
