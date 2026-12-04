@@ -535,6 +535,8 @@ export type CitationLineEnding = "preserve" | "lf";
 export interface SourcePageRawMapEntry {
   rawStart: number;
   leadTrim: number;
+  lead?: string;
+  trail?: string;
   cr: number[];
 }
 

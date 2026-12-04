@@ -1,10 +1,12 @@
 import { ambiguousVisualCandidates } from "./coverage/ambiguity.js";
 import { escapeRegExp } from "./utils/regexp.js";
-import { discoverScenes, inspectSceneCoverageData } from "./discover.js";
+import { discoverScenes, inspectSceneCoverageData, sceneItem } from "./discover.js";
 import {
   aligns,
   anchorMatches,
   matchesTarget,
+  matchesSceneSourceFile,
+  matchesAnchorSourceFile,
   sourceIdentity,
   extractResolvedTargets,
   type SectionScope,
@@ -12,7 +14,10 @@ import {
 } from "./coverage/targets.js";
 import { resolveTargetVisualQueries, visualSentences } from "./coverage/subqueries.js";
 import {
-  extractQueriedPages,
+  anchorMatchesPages,
+  extractQueriedPageSpec,
+  mergePageSpecs,
+  type QueriedPageSpec,
   resolveTargetQueriedPages,
   isRenderedPageAnchor,
   isHybridPageAnchor,
@@ -22,6 +27,7 @@ import {
 } from "./coverage/pages.js";
 import {
   detectRequiredModalities,
+  isPageScopedVisualScene,
   requestsPixelInspection,
   sceneSatisfiesModality,
   visualsFor,
@@ -103,23 +109,35 @@ export function evaluateRouteCoverage(
     ...(discoverySubQueries.length > 0 ? { queries: discoverySubQueries } : {}),
     expandRelations: options.expandRelations,
   };
-  const matchedScenes = discoverScenes(wiki, { ...discoveryBase, limit: effectiveTopK });
+  const rankedScenes = discoverScenes(wiki, { ...discoveryBase, limit: effectiveTopK });
 
   const files = resolvedTargets.filter((target) => target.sourceFile);
   const allFiles = files.length > 0 && files.length === resolvedTargets.length;
-  const withinFiles = (items: typeof matchedScenes) =>
-    allFiles
-      ? items.filter((item) => {
-          const identity = sourceIdentity(wiki.scenes.get(item.id)!);
-          return files.some((target) => target.literalDesignator!.test(identity));
-        })
-      : items;
-  const evidenceScenes = withinFiles(matchedScenes);
+  const matchesFile = (scene: SceneDoc) =>
+    files.some((target) => matchesSceneSourceFile(scene, target));
+  const withinFiles = (items: typeof rankedScenes) =>
+    allFiles ? items.filter((item) => matchesFile(wiki.scenes.get(item.id)!)) : items;
+  const evidenceScenes = withinFiles(rankedScenes).slice();
+  if (files.length) {
+    const rankedIds = new Set(rankedScenes.map((item) => item.id));
+    for (const scene of wiki.scenes.values())
+      if (
+        (!options.domainId || scene.domainId === options.domainId) &&
+        !rankedIds.has(scene.id) &&
+        matchesFile(scene)
+      )
+        evidenceScenes.push(sceneItem(scene));
+  }
+  const matchedScenes = allFiles
+    ? [
+        ...evidenceScenes,
+        ...rankedScenes.filter((item) => !matchesFile(wiki.scenes.get(item.id)!)),
+      ].slice(0, effectiveTopK)
+    : rankedScenes;
 
   function targetMatch(scene: SceneDoc, target: ResolvedCoverageTarget) {
-    const identity = sourceIdentity(scene);
-    if (target.sourceFile) return target.literalDesignator!.test(identity) ? "source" : undefined;
-    if (matchesTarget(identity, target)) return "source";
+    if (target.sourceFile) return matchesSceneSourceFile(scene, target) ? "source" : undefined;
+    if (matchesTarget(sourceIdentity(scene), target)) return "source";
     const data = inspectSceneCoverageData(wiki, scene.id)!;
     if (matchesTarget(data.allTextLower, target, data.designators)) return "text";
   }
@@ -195,7 +213,7 @@ export function evaluateRouteCoverage(
       : Number((coveredTargets.length / resolvedTargets.length).toFixed(4));
 
   const modalityCandidateScenes = evidenceScenes
-    .filter((item) => !coveringSceneIds.size || coveringSceneIds.has(item.id))
+    .filter((item) => !resolvedTargets.length || coveringSceneIds.has(item.id))
     .map((item) => wiki.scenes.get(item.id)!);
 
   const satisfiedModalities: string[] = [];
@@ -219,64 +237,78 @@ export function evaluateRouteCoverage(
       isRenderedPageAnchor(a) && a.pageRange ? [a.pageRange] : [],
     ),
   );
-  const queriedPages = extractQueriedPages(queryTexts, scanRanges);
+  const queriedSpec = extractQueriedPageSpec(queryTexts, scanRanges);
   const targetQueriedPages = resolveTargetQueriedPages(
     queryTexts,
     resolvedTargets,
-    queriedPages,
+    queriedSpec.pages,
     scanRanges,
   );
-  const pagesForScene = (scene: SceneDoc, source?: ResolvedCoverageTarget): ReadonlySet<number> => {
+  const pageSpecForScene = (scene: SceneDoc, source?: ResolvedCoverageTarget): QueriedPageSpec => {
     const explicit = source && targetQueriedPages.get(source);
     if (explicit) return explicit;
     if (targetQueriedPages.size) {
-      const pages = new Set(
-        (sourcesByScene.get(scene.id) ?? []).flatMap((target) => [
-          ...(targetQueriedPages.get(target) ?? []),
-        ]),
+      const specs = (sourcesByScene.get(scene.id) ?? []).flatMap(
+        (target) => targetQueriedPages.get(target) ?? [],
       );
-      if (pages.size) return pages;
+      if (specs.length) return mergePageSpecs(specs);
     }
-    return queriedPages;
+    return queriedSpec;
   };
+  const pagesForScene = (scene: SceneDoc) => pageSpecForScene(scene).pages;
+  const includesAnchor = (scene: SceneDoc, anchor: Anchor) =>
+    !allFiles ||
+    files.some(
+      (file) =>
+        matchesAnchorSourceFile(scene, anchor, file) &&
+        (!anchor.pageRange || anchorMatchesPages(anchor, pageSpecForScene(scene, file).pages)),
+    );
 
   for (const mod of requiredModalities) {
     let satisfied: boolean;
     if (mod === "figure" || mod === "table") {
       const gaps: string[] = [];
-      const evaluateVisuals = (
-        label: string,
-        visuals: Anchor[],
-        aligned: Anchor[],
+      const evaluateScene = (
+        scene: SceneDoc,
         vq: VisualQuery,
+        spec: QueriedPageSpec,
+        target?: ResolvedCoverageTarget,
+        source?: ResolvedCoverageTarget,
       ) => {
+        const label = target ? `${scene.id}: ${target.label}` : scene.id;
+        const scope = target && scopes.get(scene.id)?.find((s) => s.target === target);
+        if (target && !scope) return { ok: false, gaps: [label] };
+        const visuals = visualsFor(scene, mod, spec.pages).filter(
+          (anchor) => !source?.sourceFile || matchesAnchorSourceFile(scene, anchor, source),
+        );
+        const aligned = scope ? visuals.filter((anchor) => aligns(anchor, scope)) : visuals;
+        if (spec.requiredPages.size && isPageScopedVisualScene(scene, mod)) {
+          const missingPages = [...spec.requiredPages]
+            .sort((a, b) => a - b)
+            .filter((page) => {
+              const requested = new Set([page]);
+              return !aligned.some(
+                (anchor) =>
+                  anchorMatchesPages(anchor, requested) &&
+                  (!vq.hasVisualIntent || anchorSatisfiesVisualQuery(anchor, mod, vq, visuals).ok),
+              );
+            });
+          if (missingPages.length)
+            return {
+              ok: false,
+              gaps: [`${label} (missing ${mod} on page ${missingPages.join(", ")})`],
+            };
+        }
+        if (!aligned.length) {
+          const ok =
+            !scope &&
+            !vq.hasVisualIntent &&
+            !visualsFor(scene, mod, spec.pages).length &&
+            sceneSatisfiesModality(scene, mod, spec.pages);
+          return { ok, gaps: ok ? [] : [label] };
+        }
         const missing = missingVisualRequirements(vq, mod, visuals, aligned);
         return { ok: !missing.length, gaps: missing.map((reason) => `${label} (${reason})`) };
-      };
-      const sceneQualifiesUnscoped = (
-        scene: SceneDoc,
-        vq: VisualQuery,
-        pages: ReadonlySet<number>,
-      ) => {
-        if (!sceneSatisfiesModality(scene, mod, pages)) return { ok: false, gaps: [scene.id] };
-        if (!vq.hasVisualIntent) return { ok: true, gaps: [] };
-        const visuals = visualsFor(scene, mod, pages);
-        if (!visuals.length) return { ok: false, gaps: [scene.id] };
-        return evaluateVisuals(scene.id, visuals, visuals, vq);
-      };
-      const sceneQualifiesForScope = (
-        scene: SceneDoc,
-        target: ResolvedCoverageTarget,
-        vq: VisualQuery,
-        pages: ReadonlySet<number>,
-      ) => {
-        const label = `${scene.id}: ${target.label}`;
-        const scope = scopes.get(scene.id)?.find((s) => s.target === target);
-        if (!scope) return { ok: false, gaps: [label] };
-        const visuals = visualsFor(scene, mod, pages);
-        const aligned = visuals.filter((anchor) => aligns(anchor, scope));
-        if (!aligned.length) return { ok: false, gaps: [label] };
-        return evaluateVisuals(label, visuals, aligned, vq);
       };
       const requireWitness = (
         scenes: SceneDoc[],
@@ -287,12 +319,10 @@ export function evaluateRouteCoverage(
         let bestRank = -1;
         let bestGaps = source ? [source.label] : [];
         for (const scene of scenes) {
-          const pages = pagesForScene(scene, source ?? target);
-          const result = target
-            ? sceneQualifiesForScope(scene, target, vq, pages)
-            : sceneQualifiesUnscoped(scene, vq, pages);
+          const spec = pageSpecForScene(scene, source ?? target);
+          const result = evaluateScene(scene, vq, spec, target, source);
           if (result.ok) return;
-          const visuals = visualsFor(scene, mod, pages);
+          const visuals = visualsFor(scene, mod, spec.pages);
           const hasTitle = vq.names.some(
             (name) => name.kind === mod && visuals.some((anchor) => identifies(anchor, name)),
           );
@@ -354,6 +384,7 @@ export function evaluateRouteCoverage(
   for (const scene of modalityCandidateScenes) {
     const scenePages = pagesForScene(scene);
     for (const anchor of scene.frontmatter.anchors ?? []) {
+      if (!includesAnchor(scene, anchor)) continue;
       if (
         matchesScanPage(anchor, scenePages) ||
         (isHybridPageAnchor(anchor) &&
@@ -376,7 +407,7 @@ export function evaluateRouteCoverage(
       requiresLivePixelInspection = true;
     if (requiredModalities.includes("figure")) {
       const figures = visualsFor(scene, "figure", scenePages).filter(
-        (anchor) => anchor.kind === "figure",
+        (anchor) => anchor.kind === "figure" && includesAnchor(scene, anchor),
       );
       const sceneScopes = scopes.get(scene.id);
       for (const anchor of figures) {
@@ -406,7 +437,7 @@ export function evaluateRouteCoverage(
     }
   }
   const continuationHits = coveringSceneIds.size
-    ? matchedScenes.filter((item) => coveringSceneIds.has(item.id))
+    ? evidenceScenes.filter((item) => coveringSceneIds.has(item.id))
     : !resolvedTargets.length
       ? matchedScenes.slice(0, 1)
       : [];
@@ -487,6 +518,7 @@ export function evaluateRouteCoverage(
       scopes,
       requiredModalities,
       visualQuery,
+      resolvedTargets.length > 0,
       new Set(
         (sourceTargets.length ? sourceTargets : [...owners.keys()]).flatMap((t) =>
           owners.get(t)!.map((s) => s.id),
@@ -495,6 +527,7 @@ export function evaluateRouteCoverage(
       targetVisualQueries,
       sourcesByScene,
       pagesForScene,
+      includesAnchor,
       requiresLivePixelInspection,
       targetOrderMap,
       triggered,
@@ -505,9 +538,10 @@ export function evaluateRouteCoverage(
   if (requiresLivePixelInspection || requiredModalities.includes("figure")) {
     const discoveredScenes =
       effectiveTopK < 6 ? discoverScenes(wiki, { ...discoveryBase, limit: 6 }) : matchedScenes;
-    const extra = withinFiles(discoveredScenes.slice(matchedScenes.length)).map(
-      (s) => wiki.scenes.get(s.id)!,
-    );
+    const evidenceIds = new Set(evidenceScenes.map((s) => s.id));
+    const extra = withinFiles(discoveredScenes)
+      .filter((s) => !evidenceIds.has(s.id))
+      .map((s) => wiki.scenes.get(s.id)!);
     let probeCovering = covering,
       probeHandles = evidenceHandles;
     if (extra.length) {

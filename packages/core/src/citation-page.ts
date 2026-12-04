@@ -19,11 +19,13 @@ export function matchCitationPage(
   locate: (text: string) => ReturnType<typeof findQuoteSpan>,
 ) {
   const rawCore = entry ? restoreCrlf(page, entry.cr) : page;
-  const raw = locate(rawCore);
+  const lead = entry?.lead ?? "";
+  const fullRaw = lead + rawCore + (entry?.trail ?? "");
+  const raw = locate(fullRaw);
   if (!raw) return;
   const start = raw.charOffset;
   const end = start + raw.length;
-  const exactMatch = rawCore.slice(start, end) === quote;
+  const exactMatch = fullRaw.slice(start, end) === quote;
   const location: CitationMatchedLocation = {
     kind: "page",
     page: pageNumber,
@@ -33,17 +35,21 @@ export function matchCitationPage(
   };
   if (!entry) return { location, exactMatch };
 
-  const splitsCrlf = (i: number) => rawCore[i - 1] === "\r" && rawCore[i] === "\n";
+  const splitsCrlf = (i: number) => fullRaw[i - 1] === "\r" && fullRaw[i] === "\n";
   if (splitsCrlf(start) || splitsCrlf(end)) return;
-  const lfOffset = (i: number) => i - entry.cr.filter((c, j) => c + j < i).length;
+  const baseLeadOffset = entry.lead === undefined ? entry.leadTrim : 0;
+  const lfOffset = (i: number) => {
+    const coreIdx = Math.max(0, Math.min(rawCore.length, i - lead.length));
+    return coreIdx - entry.cr.filter((c, j) => c + j < coreIdx).length;
+  };
   return {
     exactMatch,
     location: {
       ...location,
       ...rawSpan(page, lfOffset(start), lfOffset(end)),
-      rawPageCharOffset: entry.leadTrim + start,
+      rawPageCharOffset: baseLeadOffset + start,
       rawPageLength: raw.length,
-      rawSourceCharOffset: entry.rawStart + entry.leadTrim + start,
+      rawSourceCharOffset: entry.rawStart + baseLeadOffset + start,
     },
   };
 }

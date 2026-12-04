@@ -205,7 +205,10 @@ it.each(["pdf", "doc", "docx", "md", "markdown", "txt", "csv", "tsv"])(
       expect(targets(text)).toHaveLength(1);
       expect(matchesTarget(text, target!)).toBe(true);
     }
-    for (const text of ["My" + file, "foo." + file, file + ".bak"]) {
+    const otherFile = "My" + file;
+    expect(targets(otherFile).map((t) => t.label)).toEqual([otherFile]);
+    expect(matchesTarget(otherFile, target!)).toBe(false);
+    for (const text of ["foo." + file, file + ".bak"]) {
       expect(targets(text)).toEqual([]);
       expect(matchesTarget(text, target!)).toBe(false);
     }

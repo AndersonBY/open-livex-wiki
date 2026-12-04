@@ -266,6 +266,10 @@ it("maps strict and normalized single-page quotes to both LF and original CRLF o
     "[invalid]",
     "[]",
     JSON.stringify([rawMap[0], rawMap[1], { ...rawMap[2], cr: [0] }]),
+    JSON.stringify([rawMap[0], rawMap[1], { ...rawMap[2], lead: " " }]),
+    JSON.stringify([rawMap[0], rawMap[1], { ...rawMap[2], lead: " x" }]),
+    JSON.stringify([rawMap[0], rawMap[1], { ...rawMap[2], trail: "x" }]),
+    JSON.stringify([{ ...rawMap[0], trail: "  " }, rawMap[1], rawMap[2]]),
   ]) {
     doc.details = [detail("pages", framed(map))];
     expect(sourcePagesWithRawMap(doc)).toEqual({ pages });

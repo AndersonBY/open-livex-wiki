@@ -15,7 +15,13 @@ export function isMultiPageScene(scene: SceneDoc) {
 
 const offset = z.number().int().nonnegative();
 const pageMapSchema = z.array(
-  z.object({ rawStart: offset, leadTrim: offset, cr: z.array(offset) }),
+  z.object({
+    rawStart: offset,
+    leadTrim: offset,
+    cr: z.array(offset),
+    lead: z.string().optional(),
+    trail: z.string().optional(),
+  }),
 );
 
 function parseRawMap(json: string, pages: string[]): SourcePageRawMapEntry[] | undefined {
@@ -29,15 +35,17 @@ function parseRawMap(json: string, pages: string[]): SourcePageRawMapEntry[] | u
   const parsed = pageMapSchema.safeParse(entries);
   if (!parsed.success || parsed.data.length !== pages.length) return;
   let nextStart = 0;
-  for (const [i, { rawStart, leadTrim, cr }] of parsed.data.entries()) {
+  for (const [i, { rawStart, leadTrim, cr, lead, trail }] of parsed.data.entries()) {
     const page = pages[i]!;
     if (
       rawStart < nextStart ||
+      (lead !== undefined && (lead.length !== leadTrim || lead.trim() !== "")) ||
+      (trail !== undefined && trail.trim() !== "") ||
       (i === 0 && rawStart !== 0) ||
       !cr.every((c, j) => page[c] === "\n" && (j === 0 || c > cr[j - 1]!))
     )
       return;
-    nextStart = rawStart + leadTrim + page.length + cr.length + 1;
+    nextStart = rawStart + leadTrim + page.length + cr.length + (trail?.length ?? 0) + 1;
     if (!Number.isSafeInteger(nextStart)) return;
   }
   return parsed.data;

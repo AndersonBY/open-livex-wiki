@@ -25,10 +25,12 @@ export function buildEvidenceHandles(
   scopes: Map<string, SectionScope[]>,
   required: RouteModality[],
   query: VisualQuery,
+  restrictToCoveringScenes: boolean,
   coveringSceneIds: ReadonlySet<string>,
   targetQueries: ReadonlyMap<ResolvedCoverageTarget, VisualQuery>,
   sourcesByScene: ReadonlyMap<string, ResolvedCoverageTarget[]>,
   pagesForScene: (scene: SceneDoc) => ReadonlySet<number>,
+  includesAnchor: (scene: SceneDoc, anchor: Anchor) => boolean,
   requiresLivePixelInspection: boolean,
   targetOrderMap: ReadonlyMap<string, number>,
   triggered: ReadonlySet<Anchor>,
@@ -51,7 +53,7 @@ export function buildEvidenceHandles(
   >();
   for (const [sceneOrder, item] of matchedScenes.entries()) {
     const scene = wiki.scenes.get(item.id);
-    if (!scene || (coveringSceneIds.size > 0 && !coveringSceneIds.has(scene.id))) {
+    if (!scene || (restrictToCoveringScenes && !coveringSceneIds.has(scene.id))) {
       continue;
     }
     const sourceOrders = (sourcesByScene.get(scene.id) ?? []).map(
@@ -74,6 +76,7 @@ export function buildEvidenceHandles(
     const pageVisuals = new Set([...byKind.figure, ...byKind.table]);
     const sceneHandles = handleIndex.handles.get(scene.id)!;
     for (const [idx, anchor] of allAnchors.entries()) {
+      if (!includesAnchor(scene, anchor)) continue;
       if (
         scenePages.size &&
         ((kinds.some((mod) => visualAnchor(anchor, mod)) && !pageVisuals.has(anchor)) ||
