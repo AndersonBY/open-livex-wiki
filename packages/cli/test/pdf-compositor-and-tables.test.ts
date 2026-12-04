@@ -29,6 +29,10 @@ function panelPdf(extra: string[] = [], rotateLast = false) {
     header + " q 2 0 0 2 10 10 cm /C Do Q",
     ...extra,
   ];
+  return pagesPdf(pages, rotateLast);
+}
+
+function pagesPdf(pages: string[], rotateLast = false) {
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => 4 + 2 * i + " 0 R").join(" ")}] >>`,
@@ -136,6 +140,31 @@ it("retains text pages with substantial vector ink and skips clips, white fills 
   ].map((ops) => header + ops);
   const result = await extractPdf(panelPdf(pages));
   expect(result).toMatchObject({ hybridPages: [2, 8, 13, 14] });
+});
+
+it("ingests distributed scatter dots and narrow bars but skips pages of thin rules", async () => {
+  const { docs, wiki, run } = await setup();
+  const marks = (sizes: [number, number][]) =>
+    sizes
+      .map(
+        ([width, height], i) =>
+          `q 1 0 0 1 ${10 + i * 12} ${20 + (i % 3) * 20} cm 0 0 ${width} ${height} re f Q`,
+      )
+      .join(" ");
+  const pages = [
+    marks(Array.from({ length: 7 }, () => [5, 5])),
+    marks([30, 50, 70, 95].map((height) => [4, height])),
+    marks([0.24, 0.5, 0.5, 0.5].map((h) => [150, h])),
+    marks(Array.from({ length: 4 }, () => [200, 2.16])),
+  ].map((ops) => "BT /F1 12 Tf 10 300 Td (Station readings) Tj ET " + ops);
+  await fs.writeFile(path.join(docs, "charts.pdf"), pagesPdf(pages));
+  const { scenes } = await run("directory");
+  const scene = (await loadWiki(wiki)).scenes.get(scenes[0]!.id)!;
+  expect(await fs.readdir(path.join(path.dirname(scene.filePath), "assets"))).toEqual([
+    "page-1.png",
+    "page-2.png",
+  ]);
+  expect(scene.details.find((d) => d.name === "pages")!.raw).not.toContain("olw-page-raw-map");
 });
 
 it("renders a selected source page through the CLI and reports digest failures as JSON", async () => {

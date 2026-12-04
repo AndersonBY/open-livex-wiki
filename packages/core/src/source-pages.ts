@@ -1,9 +1,41 @@
-import type { SceneDoc } from "./types.js";
+import { z } from "zod";
+import type { SceneDoc, SourcePageRawMapEntry } from "./types.js";
 
-function framedPages(normalized: string): string[] | undefined {
-  const manifest = /^# Source Pages\n<!-- olw-page-lengths: (\[[0-9,\s]*\]) -->\n\n/.exec(
-    normalized,
-  );
+const offset = z.number().int().nonnegative();
+const pageMapSchema = z.array(
+  z.object({ rawStart: offset, leadTrim: offset, cr: z.array(offset) }),
+);
+
+function parseRawMap(json: string, pages: string[]): SourcePageRawMapEntry[] | undefined {
+  let entries: unknown;
+  try {
+    entries = JSON.parse(json);
+  } catch (error) {
+    if (error instanceof SyntaxError) return;
+    throw error;
+  }
+  const parsed = pageMapSchema.safeParse(entries);
+  if (!parsed.success || parsed.data.length !== pages.length) return;
+  let nextStart = 0;
+  for (const [i, { rawStart, leadTrim, cr }] of parsed.data.entries()) {
+    const page = pages[i]!;
+    if (
+      rawStart < nextStart ||
+      (i === 0 && rawStart !== 0) ||
+      !cr.every((c, j) => page[c] === "\n" && (j === 0 || c > cr[j - 1]!))
+    )
+      return;
+    nextStart = rawStart + leadTrim + page.length + cr.length + 1;
+    if (!Number.isSafeInteger(nextStart)) return;
+  }
+  return parsed.data;
+}
+
+function framedPages(normalized: string) {
+  const manifest =
+    /^# Source Pages\n<!-- olw-page-lengths: (\[[0-9,\s]*\]) -->\n(?:<!-- olw-page-raw-map: ([^\n]*) -->\n)?\n/.exec(
+      normalized,
+    );
   if (!manifest) return;
   let lengths: number[];
   try {
@@ -25,11 +57,14 @@ function framedPages(normalized: string): string[] | undefined {
     pages.push(normalized.slice(bodyStart, bodyEnd));
     cursor = bodyEnd + 2;
   }
-  if (pages.length) return pages;
+  if (pages.length) {
+    const rawMap = manifest[2] && parseRawMap(manifest[2], pages);
+    return rawMap ? { pages, rawMap } : { pages };
+  }
 }
 
 function legacyFramedPages(text: string, expectedCount?: number): string[] | undefined {
-  const rest = text.replace(/^# Source Pages\n(?:<!-- olw-page-lengths:[^\n]*-->\n)?\n/, "");
+  const rest = text.replace(/^# Source Pages\n(?:<!-- olw-page-[^\n]*-->\n)*\n/, "");
   const first = /^## Page 1 \(p\.1\)(?:\n\n|\n?$)/.exec(rest);
   if (!first) return;
   const heading = /## Page (\d+) \(p\.\1\)(?:\n\n|\n?$)/y;
@@ -74,14 +109,29 @@ function legacyFramedPages(text: string, expectedCount?: number): string[] | und
     );
 }
 
-export function sourcePages(scene: SceneDoc) {
+export function sourcePagesWithRawMap(
+  scene: SceneDoc,
+): { pages: string[]; rawMap?: SourcePageRawMapEntry[] } | undefined {
   const detail = scene.details.find(
     (d) => d.name === "pages" && /^# Source Pages\r?\n/.test(d.content),
   );
   if (!detail) return;
+  // Normalize the checkout's framing once. An LF-framed page may itself contain
+  // a literal CR immediately before a mapped newline.
+  const original = framedPages(detail.content);
+  if (original) return original;
   const text = detail.content.replace(/\r\n/g, "\n");
+  if (text !== detail.content) {
+    const framed = framedPages(text);
+    if (framed) return framed;
+  }
   const count =
     scene.frontmatter.sources?.[0]?.pageCount ??
     scene.frontmatter.anchors?.find((a) => a.kind === "document")?.pageRange?.[1];
-  return framedPages(text) ?? legacyFramedPages(text, count);
+  const pages = legacyFramedPages(text, count);
+  return pages && { pages };
+}
+
+export function sourcePages(scene: SceneDoc): string[] | undefined {
+  return sourcePagesWithRawMap(scene)?.pages;
 }

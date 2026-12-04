@@ -155,7 +155,7 @@ DOCX 内嵌图片的 `mediaPath` 是相对于场景目录的路径，`mediaSha25
 
 多页续文因场景检索的 `limit` 或覆盖检查的 `topK` 而未完整返回时，`missingContinuationSceneIds` 列出缺失片段的场景 ID。
 
-`verified_verbatim` 表示在源文本、物理页或表格行中定位到了引文。`anchor_metadata_only`（`anchorOnlyMatch`）表示仅在锚点元数据中找到引文，核验失败，结果不含源文件摘要。
+`verified_verbatim`（`exactMatch: true`）表示引文与源文本、页面或表格行中的片段逐字一致。`verified_normalized`（`exactMatch: false`）表示引文经规范化或跨页拼接后匹配。`matchedLocation.carrier` 标明偏移量对应的文本。带原文映射的页面还提供 `rawPageCharOffset` 和 `rawSourceCharOffset`，分别以 UTF-16 码元定位到原始页和源文件。`anchor_metadata_only`（`anchorOnlyMatch`）表示仅在锚点元数据中找到引文，核验失败，结果不含源文件摘要。
 
 跨报告查图时，将各报告的图名和限定条件写在同一子句中。引用须给出已交付的 `<domain>/<scene>`、`<domain>:<page>` 或 `[handle]`，并附上连续逐字引文。单独的源文件名（如 `Foo.md`）不足以定位证据。用 `olw verify-citations --citations evidence.json` 或 MCP `verify_citations` 核验。`ambiguous_reference` 表示引用有多个可能指向，`conflicting_reference` 表示各字段指向不一致，`page_unverified` 表示逐字引文在场景中存在，但缺少将其归到指定页的证据。交付范围和必引分组均保留页码与句柄粒度。每组使用一次 `--required-group`，组内备选引用用逗号分隔。引用 JSON 对象也可提供 `evidence`、`allowedSceneIds` 和 `requiredSceneGroups`。
 

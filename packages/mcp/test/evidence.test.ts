@@ -28,7 +28,21 @@ it("exposes cross-domain reference tracing and quote verification over MCP", asy
     { kind: "figure", file: "report.txt", handle: "PLOT-2", caption: "Opening", pageRange: [2, 2] },
     { kind: "figure", file: "report.txt", handle: "PLOT-9", caption: "Closing", pageRange: [9, 9] },
   ];
-  const w = corpus(...docs, report);
+  const ledger = scene("ledger", "Ledger", "", "notes");
+  const page = "The signed receipt is now here in the archives.\nMeter ﬁtted.";
+  const raw = `# Source Pages\n<!-- olw-page-lengths: [${page.length}] -->\n<!-- olw-page-raw-map: [{"rawStart":0,"leadTrim":2,"cr":[${page.indexOf("\n")}]}] -->\n\n## Page 1 (p.1)\n\n${page}\n`;
+  ledger.details = [
+    {
+      name: "pages",
+      title: "Pages",
+      filePath: "",
+      relativePath: "pages.md",
+      content: raw,
+      raw,
+      frontmatter: {},
+    },
+  ];
+  const w = corpus(...docs, report, ledger);
   const server = new McpServer({ name: "test", version: "1" });
   registerReadTools(
     server,
@@ -50,6 +64,38 @@ it("exposes cross-domain reference tracing and quote verification over MCP", asy
     return JSON.parse(item!.text);
   }
   try {
+    for (const options of [{}, { normalizeWhitespace: false }]) {
+      expect(
+        await call("verify_citations", {
+          ...options,
+          citations: [
+            { sceneId: ledger.id, quote: "The signed receipt is nowhere in the archives." },
+          ],
+        }),
+      ).toMatchObject({
+        valid: false,
+        results: [{ issues: ["unverified_quote"] }],
+      });
+    }
+    expect(
+      await call("verify_citations", {
+        citations: ["Meter fitted.", "Meter ﬁtted."].map((quote) => ({
+          sceneId: ledger.id,
+          quote,
+        })),
+      }),
+    ).toMatchObject({
+      valid: true,
+      results: [false, true].map((exactMatch) => ({
+        exactMatch,
+        provenanceStatus: exactMatch ? "verified_verbatim" : "verified_normalized",
+        matchedLocation: {
+          carrier: "pages_detail",
+          lineEnding: "lf",
+          rawPageCharOffset: page.indexOf("Meter") + 3,
+        },
+      })),
+    });
     const reversed = docs.toReversed().map((d) => d.id);
     const batch = await client.callTool({ name: "read_scenes", arguments: { sceneIds: reversed } });
     expect(batch.isError).toBeFalsy();

@@ -524,20 +524,35 @@ export type CitationIssueCode =
   | "page_unverified";
 export type CitationProvenanceStatus =
   | "verified_verbatim"
+  | "verified_normalized"
   | "verified_scene_body"
   | "summary_only"
   | "anchor_metadata_only"
   | "unverified";
 
+export type CitationCarrier = "source" | "pages_detail" | "rows_detail" | "scene_markdown";
+export type CitationLineEnding = "preserve" | "lf";
+export interface SourcePageRawMapEntry {
+  rawStart: number;
+  leadTrim: number;
+  cr: number[];
+}
+
 export interface CitationMatchedLocation {
   kind: "source" | "page" | "row" | "anchor" | "scene_body";
+  carrier?: CitationCarrier;
+  lineEnding?: CitationLineEnding;
   charOffset?: number;
   length?: number;
   lineRange?: [number, number];
   page?: number;
   rowNumber?: number;
+  rawPageCharOffset?: number;
+  rawPageLength?: number;
+  rawSourceCharOffset?: number;
 }
 export interface CitationVerificationItem {
+  exactMatch?: boolean;
   provenanceStatus?: CitationProvenanceStatus;
   summaryOnlyMatch?: boolean;
   anchorOnlyMatch?: boolean;

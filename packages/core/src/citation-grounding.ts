@@ -1,6 +1,7 @@
 import { type findQuoteSpan, rawSpan } from "./citation-provenance.js";
 import { verbatimSourceDoc } from "./verbatim-source.js";
-import { sourcePages } from "./source-pages.js";
+import { sourcePages, sourcePagesWithRawMap } from "./source-pages.js";
+import { matchCitationPage } from "./citation-page.js";
 import { findExactTableRecord, tableRecordAt, sceneTableSource } from "./tabular-query.js";
 import { scanMarkdownDocument } from "./utils/markdown-scanner.js";
 import type {
@@ -271,6 +272,7 @@ function verifyLegacyScope(
 interface GroundedQuote {
   location: CitationMatchedLocation;
   detailPath?: string;
+  exactMatch?: boolean;
 }
 function backedMatch(
   scene: SceneDoc,
@@ -279,16 +281,34 @@ function backedMatch(
   anchor?: Anchor,
   page?: number,
 ): GroundedQuote | undefined {
-  function inField(field: string | undefined, location: CitationMatchedLocation) {
-    const span = field && locate(field);
-    if (span) return { location: { ...location, ...span } };
+  function inField(
+    field: string,
+    location: { kind: "source" } | { kind: "row"; rowNumber: number },
+  ): GroundedQuote | undefined {
+    const span = locate(field);
+    if (span)
+      return {
+        location: {
+          ...location,
+          carrier: location.kind === "row" ? "rows_detail" : "source",
+          lineEnding: "preserve",
+          ...span,
+        },
+        exactMatch: field.slice(span.charOffset, span.charOffset + span.length) === quote,
+      };
   }
-  const pages = sourcePages(scene),
+  const pageDetail = sourcePagesWithRawMap(scene),
+    pages = pageDetail?.pages,
     table = sceneTableSource(scene),
     source = verbatimSourceDoc(scene);
   const range = anchor?.pageRange;
   const multi = isMultiPageScene(scene);
   const scopedPage = page !== undefined && multi;
+  const onPage = (p: number) => {
+    const text = pages?.[p - 1];
+    if (text !== undefined)
+      return matchCitationPage(text, p, pageDetail?.rawMap?.[p - 1], quote, locate);
+  };
   const fullPage =
     anchor?.scopeNote === "hybrid_page_with_unindexed_raster" ||
     anchor?.scopeNote === "scanned_page_without_text_layer";
@@ -305,7 +325,12 @@ function backedMatch(
       if (scopedPage || !range || !pages) return;
       const first = page ?? range[0],
         last = page ?? range[1];
-      if (first < range[0] || last > range[1] || !locate(pages.slice(first - 1, last).join("\n")))
+      if (
+        first < range[0] ||
+        last > range[1] ||
+        (!pages.slice(first - 1, last).some((_, i) => onPage(first + i)) &&
+          !locate(pages.slice(first - 1, last).join("\n")))
+      )
         return;
     }
   }
@@ -336,7 +361,7 @@ function backedMatch(
     const first = page ?? range?.[0] ?? 1,
       last = page ?? range?.[1] ?? pages.length;
     for (let p = first; p <= Math.min(last, pages.length); p++) {
-      const hit = inField(pages[p - 1], { kind: "page", page: p });
+      const hit = onPage(p);
       if (hit) return hit;
     }
     if (first < last) {
@@ -350,8 +375,11 @@ function backedMatch(
           p++;
         }
         return {
+          exactMatch: false,
           location: {
             kind: "page",
+            carrier: "pages_detail",
+            lineEnding: "lf",
             page: p,
             ...rawSpan(
               joined.slice(begin),
@@ -383,7 +411,15 @@ function backedMatch(
           offset < 0
             ? span
             : rawSpan(d.raw, offset + span.charOffset, offset + span.charOffset + span.length);
-        return { detailPath: d.relativePath, location: { kind: "scene_body", ...pos } };
+        return {
+          detailPath: d.relativePath,
+          location: {
+            kind: "scene_body",
+            carrier: "scene_markdown",
+            lineEnding: "preserve",
+            ...pos,
+          },
+        };
       }
     }
   }
@@ -445,7 +481,11 @@ export function verifyScopedQuote(
     if (hit) {
       item.sceneVerified = true;
       item.pageVerified = page !== undefined;
-      item.provenanceStatus = hit.detailPath ? "verified_scene_body" : "verified_verbatim";
+      if (hit.exactMatch === undefined) item.provenanceStatus = "verified_scene_body";
+      else {
+        item.exactMatch = hit.exactMatch;
+        item.provenanceStatus = hit.exactMatch ? "verified_verbatim" : "verified_normalized";
+      }
       item.matchedLocation = hit.location;
       item.matchedSourcePath =
         hit.detailPath ?? scene.frontmatter.sources?.[0]?.path ?? anchor?.file;
@@ -472,6 +512,8 @@ export function verifyScopedQuote(
         const offset = scene.content.indexOf(field);
         matched = {
           kind: "scene_body",
+          carrier: "scene_markdown",
+          lineEnding: "preserve",
           ...(offset < 0
             ? span
             : rawSpan(

@@ -27,6 +27,79 @@ it("distinguishes pointing to a figure from reading its pixels", () => {
     expect(evaluateRouteCoverage(wiki, { query }).decision).toBe("fast_path");
 });
 
+it.each([
+  "plot",
+  "scatter plot",
+  "scatter",
+  "histogram",
+  "diagram",
+  "散点图",
+  "走势图",
+  "柱状图",
+  "条形图",
+  "折线图",
+])("routes %s as a figure and escalates explicit pixel inspection", (noun) => {
+  const wiki = corpus(scene("station", "Station survey"));
+  const route = (query: string) => evaluateRouteCoverage(wiki, { query });
+  expect(route(noun).requiredModalities).toEqual(["figure"]);
+  const query = /[a-z]/.test(noun) ? "Inspect the original " + noun : "核对原始" + noun;
+  expect(route(query)).toMatchObject({
+    requiredModalities: ["figure"],
+    requiresLivePixelInspection: true,
+    decision: "escalate_to_agent",
+  });
+});
+
+it("escalates when a figure route omits a continuation beyond topK", () => {
+  const start = scene("p-001", "Quartz intake", "Quartz intake specifies");
+  const end = scene("p-002", "Quantities", "quantities of quartz.");
+  start.frontmatter.anchors = [{ kind: "figure", file: "manual.pdf", caption: "Quartz intake" }];
+  const result = evaluateRouteCoverage(corpus(start, end), {
+    query: "Quartz intake",
+    topK: 1,
+    requireModality: ["figure"],
+  });
+  expect(result.matchedScenes).toMatchObject([
+    { id: start.id, missingContinuationSceneIds: [end.id] },
+  ]);
+  expect(result.decision).toBe("escalate_to_agent");
+  expect(result.reasons).toContain(
+    `Incomplete multi-page continuation for ${start.id}: missing segment(s) ${end.id}`,
+  );
+});
+
+it("probes six visual candidates while delivering one scene and its handles", () => {
+  const docs = ["North", "South", "East", "West", "Central", "Upper"].map((name, i) => {
+    const doc = scene(name.toLowerCase(), name + " station survey", "Drawing of the dock");
+    const file = `R${100 + i}.docx`;
+    doc.frontmatter.sources = [{ source: "library", path: file }];
+    doc.frontmatter.anchors = [{ kind: "figure", file, mediaPath: "assets/view.png" }];
+    return doc;
+  });
+  const wiki = corpus(...docs);
+  for (const verb of ["Inspect", "Find"]) {
+    for (const targets of [undefined, ["dock"]]) {
+      const result = evaluateRouteCoverage(wiki, {
+        query: verb + " the original survey image for the dock.",
+        topK: 1,
+        targets,
+      });
+      expect(result.decision).toBe("escalate_to_agent");
+      expect(result.ambiguousVisualSceneIds?.sort()).toEqual(docs.map((d) => d.id).sort());
+      expect(result.matchedScenes).toHaveLength(1);
+      expect(result.evidenceHandles.map((h) => h.sceneId)).toEqual([result.matchedScenes[0]!.id]);
+    }
+  }
+  for (const scope of ["for the North station", "in R100.docx"]) {
+    const result = evaluateRouteCoverage(wiki, {
+      query: "Inspect original survey image " + scope,
+      topK: 1,
+    });
+    expect(result.matchedScenes.map((s) => s.id)).toEqual([docs[0]!.id]);
+    expect(result.ambiguousVisualSceneIds).toBeUndefined();
+  }
+});
+
 it("requires pixels for readings on captioned figures and for lookup of uncaptioned surveys", () => {
   const caption = "Signed reading on the east and west dials";
   const manual = scene("manual", "Dial survey", caption);

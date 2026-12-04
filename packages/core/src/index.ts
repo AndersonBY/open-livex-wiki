@@ -170,10 +170,14 @@ export { normalizeReferenceCode, referenceCandidate } from "./reference-groups.j
 
 export * from "./reference-tracer.js";
 export { verifyEvidenceCitations } from "./citations.js";
+export { sourcePages, sourcePagesWithRawMap } from "./source-pages.js";
 export type {
   EvidenceCitationInput,
   CitationIssueCode,
   CitationMatchedLocation,
+  CitationCarrier,
+  CitationLineEnding,
+  SourcePageRawMapEntry,
   CitationProvenanceStatus,
   CitationVerificationItem,
   VerifyEvidenceCitationsOptions,
