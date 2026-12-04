@@ -167,8 +167,8 @@ it("filters tables and ordinary media by physical page even when Markdown contai
   const absent = route("page 2");
   expect(absent.missingModalities).toEqual(["table"]);
   expect(media(absent)).toEqual([]);
-  expect([...extractQueriedPages(["pages 3-5"], [])]).toEqual([3, 4, 5]);
-  expect([...extractQueriedPages(["pages 1-9000000000"], [[4, 4]])]).toEqual([1, 4]);
+  expect(extractQueriedPages(["pages 3-5"])).toEqual([[3, 5]]);
+  expect(extractQueriedPages(["pages 1-9000000000"])).toEqual([]);
 });
 
 it("probes tied DOCX scenes beyond topK while returning only the selected document's handles", () => {

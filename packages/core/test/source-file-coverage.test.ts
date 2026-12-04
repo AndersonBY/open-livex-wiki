@@ -1,6 +1,11 @@
 import { expect, it } from "vitest";
 import { discoverScenes, evaluateRouteCoverage } from "../src/browser.js";
-import { extractQueriedPageSpec, extractQueriedPages } from "../src/coverage/pages.js";
+import {
+  extractQueriedPageSpec,
+  extractQueriedPages,
+  normalizePageIntervals,
+  subtractIntervals,
+} from "../src/coverage/pages.js";
 import { extractResolvedTargets } from "../src/coverage/targets.js";
 import { corpus, scene } from "./discovery-fixture.js";
 
@@ -108,26 +113,71 @@ it("normalizes source paths, preserves label casing and consumes filename spans 
 });
 
 it.each([
-  ["pages 1, 2, and 4", [1, 2, 4]],
-  ["pages 1, 2 & 4", [1, 2, 4]],
-  ["pp. 1 and 4", [1, 4]],
-  ["pp. 1, 2", [1, 2]],
-  ["p. 4", [4]],
-  ["page 1 and again on page 2", [1, 2]],
-  ["each of pages 1-2", [1, 2]],
-  ["第 1、2 页", [1, 2]],
-  ["第 1 页和第 4 页", [1, 4]],
-  ["分别检查第 1 至 2 页", [1, 2]],
-  ["pages 1-2, 4", [1, 2, 4]],
+  [
+    "pages 1, 2, and 4",
+    [
+      [1, 2],
+      [4, 4],
+    ],
+  ],
+  [
+    "pages 1, 2 & 4",
+    [
+      [1, 2],
+      [4, 4],
+    ],
+  ],
+  [
+    "pp. 1 and p. 4",
+    [
+      [1, 1],
+      [4, 4],
+    ],
+  ],
+  ["pp. 1, 2", [[1, 2]]],
+  ["p. 4", [[4, 4]]],
+  ["page 1 and again on page 2", [[1, 2]]],
+  ["each of pages 1-2", [[1, 2]]],
+  ["第 1、2 页", [[1, 2]]],
+  [
+    "第1页及第4页",
+    [
+      [1, 1],
+      [4, 4],
+    ],
+  ],
+  ["分别检查第 1 至 2 页", [[1, 2]]],
+  [
+    "pages 1-2, 4",
+    [
+      [1, 2],
+      [4, 4],
+    ],
+  ],
+  [
+    "page 1 and page 3",
+    [
+      [1, 1],
+      [3, 3],
+    ],
+  ],
 ] as const)("requires every page in %s", (locator, values) => {
   const spec = extractQueriedPageSpec([locator + " https://example.org:9/path"]);
-  expect(spec.pages).toEqual(new Set(values));
+  expect(spec.pages).toEqual(values);
   expect(spec.requiredPages).toEqual(spec.pages);
 });
 
-it.each(["pages 3–5", "pages 3 to 5", "pages 3-5"])("uses %s as a search range", (locator) => {
-  expect(extractQueriedPageSpec([locator]).requiredPages.size).toBe(0);
-  expect(extractQueriedPages([locator])).toEqual(new Set([3, 4, 5]));
+it.each([
+  "pages 3–5",
+  "pages from 3 to 5",
+  "pages 3-5",
+  "page 3 through page 5",
+  "pp. 3 thru p. 5",
+  "pages 3—5",
+  "第3页至第5页",
+])("uses %s as a search range", (locator) => {
+  expect(extractQueriedPageSpec([locator]).requiredPages).toEqual([]);
+  expect(extractQueriedPages([locator])).toEqual([[3, 5]]);
 });
 
 it.each([
@@ -162,6 +212,122 @@ it("assigns coordinated page lists to the exact filename in each branch", () => 
     "ledger/page-2.png",
     "survey/page-1.png",
   ]);
+});
+
+it.each([
+  ['"Unknown (v2).pdf"', "Unknown (v2).pdf"],
+  ["《Unknown (v2).pdf》", "Unknown (v2).pdf"],
+  ['"sub/Known (v2).pdf"', "sub/Known (v2).pdf"],
+  ["Unknown (v2).pdf", "Unknown (v2).pdf"],
+  ["Unknown [v2].pdf", "Unknown [v2].pdf"],
+  ["'O'Brien [v2].pdf'", "O'Brien [v2].pdf"],
+  ["sub/Harbor.pdf", "sub/Harbor.pdf"],
+  ["sub/Known (v2)[Final].pdf", "sub/Known (v2)[Final].pdf"],
+  ["«[A & B] + O'Brien, v2; final.pdf»", "[A & B] + O'Brien, v2; final.pdf"],
+])("consumes the entire unknown filename %s", (surface, file) => {
+  const library = corpus(report("edition", "Known (v2).pdf"), ...docs);
+  const query = `Read the original plots in ${surface}.`;
+  expect(extractResolvedTargets(library, [query])).toMatchObject([
+    { label: file, sourceFile: true, designatorVariants: [] },
+  ]);
+  expect(evaluateRouteCoverage(library, { query })).toMatchObject({
+    coveredTargets: [],
+    missingTargets: [file],
+    satisfiedModalities: [],
+    missingModalities: ["figure"],
+    evidenceHandles: [],
+  });
+});
+
+it("keeps ordinary words following a slash outside the filename", () => {
+  const query = "Read the ratio a/b in Report.pdf";
+  expect(extractResolvedTargets(wiki, [query]).map((t) => t.label)).toEqual(["Report.pdf"]);
+});
+
+it.each([
+  ["every page from page 1 to page 3", false],
+  ["pages 1-3 with a plot on every page", false],
+  ["pages 1-3 with a plot on each page", false],
+  ["第1页至第3页，每一页都需要有原图", false],
+  ["第1至3页，逐一页核查原图", false],
+  ["all pages 1-3", false],
+  ["in pages 1-3", true],
+] as const)("checks distributive coverage for %s", (locator, complete) => {
+  const route = evaluateRouteCoverage(wiki, {
+    query: `Read original plots in Harbor.pdf ${locator}.`,
+  });
+  expect(route.satisfiedModalities).toEqual(complete ? ["figure"] : []);
+  expect(route.missingModalities).toEqual(complete ? [] : ["figure"]);
+  if (!complete) expect(route.reasons.join(" ")).toContain("missing figure on page 3");
+});
+
+it.each([
+  ["1 to 502", [1, 251, 502], "2-250, 252-501"],
+  ["2 to 503", [251, 502], "2-250, 252-501, 503"],
+  ["1 to 520", [1, 251, 502], "2-250, 252-501, 503-520"],
+] as const)("returns every available figure and exact gaps on pages %s", (range, pages, gaps) => {
+  const doc = report("large", "Harbor.pdf", [1, 251, 502]);
+  doc.frontmatter.anchors!.push({ kind: "document", file: "Harbor.pdf", pageRange: [1, 503] });
+  const route = evaluateRouteCoverage(corpus(doc), {
+    query: `Read original plots in Harbor.pdf on each of pages ${range}.`,
+  });
+  expect(route).toMatchObject({ satisfiedModalities: [], missingModalities: ["figure"] });
+  expect(
+    route.evidenceHandles
+      .filter((h) => h.kind === "figure")
+      .map((h) => h.pageRange![0])
+      .sort((a, b) => a - b),
+  ).toEqual(pages);
+  expect(route.reasons.join(" ")).toContain(`(missing figure on page ${gaps})`);
+});
+
+it("subtracts overlapping, adjacent, and spanning intervals at safe bounds", () => {
+  const covered = normalizePageIntervals([
+    [8, 12],
+    [7, 7],
+    [9, 10],
+    [14, 1_000_000],
+    [0, 4],
+    [1, 1_000_001],
+    [1.5, 2],
+    [4, 3],
+    [1, NaN],
+  ]);
+  expect(covered).toEqual([
+    [7, 12],
+    [14, 1_000_000],
+  ]);
+  expect(
+    subtractIntervals(
+      [
+        [3, 8],
+        [10, 16],
+        [20, 1_000_000],
+      ],
+      covered,
+    ),
+  ).toEqual([
+    [3, 6],
+    [13, 13],
+  ]);
+});
+
+it.each([
+  ["figure", "original plots"],
+  ["table", "tables"],
+] as const)("retains known %s evidence when another file is unresolved", (kind, noun) => {
+  const doc = report("east", "east/Harbor.pdf", [1, 4]);
+  for (const a of doc.frontmatter.anchors!) a.kind = kind;
+  const route = evaluateRouteCoverage(corpus(doc), {
+    query: `Read ${noun} in "east/Harbor.pdf" on page 1 and "Absent.pdf" on page 4.`,
+  });
+  expect(route).toMatchObject({
+    coveredTargets: ["east/Harbor.pdf"],
+    missingTargets: ["Absent.pdf"],
+    satisfiedModalities: [],
+    missingModalities: [kind],
+    evidenceHandles: [{ kind, file: "east/Harbor.pdf", pageRange: [1, 1] }],
+  });
 });
 
 it("keeps figures and tables attached to their file in a scene with multiple documents", () => {

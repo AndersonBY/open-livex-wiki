@@ -16,7 +16,10 @@ import { resolveTargetVisualQueries, visualSentences } from "./coverage/subqueri
 import {
   anchorMatchesPages,
   extractQueriedPageSpec,
+  formatPageIntervals,
   mergePageSpecs,
+  normalizePageIntervals,
+  subtractIntervals,
   type QueriedPageSpec,
   resolveTargetQueriedPages,
   isRenderedPageAnchor,
@@ -232,17 +235,11 @@ export function evaluateRouteCoverage(
       sourcesByScene.set(scene.id, list);
     }
 
-  const scanRanges = modalityCandidateScenes.flatMap((scene) =>
-    (scene.frontmatter.anchors ?? []).flatMap((a) =>
-      isRenderedPageAnchor(a) && a.pageRange ? [a.pageRange] : [],
-    ),
-  );
-  const queriedSpec = extractQueriedPageSpec(queryTexts, scanRanges);
+  const queriedSpec = extractQueriedPageSpec(queryTexts);
   const targetQueriedPages = resolveTargetQueriedPages(
     queryTexts,
     resolvedTargets,
     queriedSpec.pages,
-    scanRanges,
   );
   const pageSpecForScene = (scene: SceneDoc, source?: ResolvedCoverageTarget): QueriedPageSpec => {
     const explicit = source && targetQueriedPages.get(source);
@@ -282,21 +279,21 @@ export function evaluateRouteCoverage(
           (anchor) => !source?.sourceFile || matchesAnchorSourceFile(scene, anchor, source),
         );
         const aligned = scope ? visuals.filter((anchor) => aligns(anchor, scope)) : visuals;
-        if (spec.requiredPages.size && isPageScopedVisualScene(scene, mod)) {
-          const missingPages = [...spec.requiredPages]
-            .sort((a, b) => a - b)
-            .filter((page) => {
-              const requested = new Set([page]);
-              return !aligned.some(
-                (anchor) =>
-                  anchorMatchesPages(anchor, requested) &&
-                  (!vq.hasVisualIntent || anchorSatisfiesVisualQuery(anchor, mod, vq, visuals).ok),
-              );
-            });
-          if (missingPages.length)
+        if (spec.requiredPages.length && isPageScopedVisualScene(scene, mod)) {
+          const coveredRanges = aligned.flatMap((anchor) =>
+            anchor.pageRange &&
+            (!vq.hasVisualIntent || anchorSatisfiesVisualQuery(anchor, mod, vq, visuals).ok)
+              ? [anchor.pageRange]
+              : [],
+          );
+          const missingRanges = subtractIntervals(
+            spec.requiredPages,
+            normalizePageIntervals(coveredRanges),
+          );
+          if (missingRanges.length)
             return {
               ok: false,
-              gaps: [`${label} (missing ${mod} on page ${missingPages.join(", ")})`],
+              gaps: [`${label} (missing ${mod} on page ${formatPageIntervals(missingRanges)})`],
             };
         }
         if (!aligned.length) {
@@ -347,9 +344,8 @@ export function evaluateRouteCoverage(
         for (const target of scopeTargets) requireWitness(covering.get(target)!, target);
       } else if (!resolvedTargets.length) {
         requireWitness(modalityCandidateScenes);
-      } else {
-        gaps.push(...missingTargets);
       }
+      gaps.push(...missingTargets);
       satisfied = modalityCandidateScenes.length > 0 && gaps.length === 0;
       if (gaps.length) {
         modalityReasons.push(`Missing ${mod} evidence for ${gaps.join(", ")}`);
@@ -413,7 +409,7 @@ export function evaluateRouteCoverage(
       for (const anchor of figures) {
         if (
           anchor.caption ||
-          (scenePages.size && isRenderedPageAnchor(anchor) && !triggered.has(anchor))
+          (scenePages.length && isRenderedPageAnchor(anchor) && !triggered.has(anchor))
         )
           continue;
         const legacyBookmark =

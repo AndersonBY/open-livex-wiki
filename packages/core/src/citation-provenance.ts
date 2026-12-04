@@ -107,5 +107,28 @@ export function findQuoteSpan(
   if (spaced !== compatible) range = undoEdits(range, replacements(compatible, /\s+/g, 1));
   if (compatible !== accentFixed) range = undoEdits(range, compatibilityEdits(accentFixed));
   if (accentFixed !== rawField) range = undoEdits(range, replacements(rawField, accents, 2));
-  return rawSpan(rawField, ...range);
+  const leadWs = /^\s+/.exec(rawQuote)?.[0] ?? "";
+  const trailWs = /\s+$/.exec(rawQuote)?.[0] ?? "";
+  const tokens = /\r\n|\n|\r|[^\S\r\n]+/g;
+  const horizontal = /[^\S\r\n]/;
+  let [start, end] = range;
+  for (const token of (leadWs.match(tokens) ?? []).reverse()) {
+    if (horizontal.test(token)) {
+      if (!horizontal.test(rawField[start - 1] ?? "")) break;
+      do start--;
+      while (horizontal.test(rawField[start - 1] ?? ""));
+    } else if (rawField[start - 1] === "\n") start -= rawField[start - 2] === "\r" ? 2 : 1;
+    else if (rawField[start - 1] === "\r") start--;
+    else break;
+  }
+  for (const token of trailWs.match(tokens) ?? []) {
+    if (horizontal.test(token)) {
+      if (!horizontal.test(rawField[end] ?? "")) break;
+      do end++;
+      while (horizontal.test(rawField[end] ?? ""));
+    } else if (rawField[end] === "\r") end += rawField[end + 1] === "\n" ? 2 : 1;
+    else if (rawField[end] === "\n") end++;
+    else break;
+  }
+  return rawSpan(rawField, start, end);
 }
