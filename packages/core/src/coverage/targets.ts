@@ -14,17 +14,20 @@ const filenameStart = String.raw`(?<![\p{L}\p{N}_./-])`;
 const filenameEnd = String.raw`(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}])`;
 const extension = /\.(?:pdf|docx?|md|markdown|txt|csv|tsv)/i;
 export const documentExtension = new RegExp(extension.source + "$", "i");
+const stem = String.raw`[\p{L}\p{N}][\p{L}\p{N}_-]*`;
+const group = String.raw`(?:[ \t]*\([\p{L}\p{N}. _-]+\)|[ \t]*\[[\p{L}\p{N}. _-]+\])`;
+const directory = String.raw`(?:[\p{L}\p{N}][\p{L}\p{N}._-]*/)`;
 const documentFilename = new RegExp(
-  filenameStart + String.raw`[\p{L}\p{N}][\p{L}\p{N}_-]*` + extension.source + filenameEnd,
+  filenameStart + directory + "*" + stem + group + "*" + extension.source + filenameEnd,
   "giu",
 );
 
 const quotedFilename = new RegExp(
-  String.raw`^[\p{L}\p{N}][\p{L}\p{N}. _/-]*` + extension.source + "$",
+  String.raw`^[\p{L}\p{N}(\[][\p{L}\p{N}. _/()[\]&+,;'-]*` + extension.source + "$",
   "iu",
 );
 export const delimited =
-  /《[^》\r\n]+》|«[^»\r\n]+»|"[^"\r\n]+"|'[^'\r\n]+'|“[^”\r\n]+”|‘[^’\r\n]+’|`[^`\r\n]+`/g;
+  /《[^》\r\n]+》|«[^»\r\n]+»|"[^"\r\n]+"|(?<![\p{L}\p{N}])'(?:[^'\r\n]|(?<=[\p{L}\p{N}])'(?=[\p{L}\p{N}]))+'(?![\p{L}\p{N}])|“[^”\r\n]+”|‘[^’\r\n]+’|`[^`\r\n]+`/gu;
 const normalizeFile = (path: string) =>
   path.trim().replaceAll("\\", "/").replace(/^\.\//, "").toLowerCase();
 const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -89,8 +92,12 @@ function extractFiles(text: string, known: readonly string[], register: (name: s
     hits.push({ start, label });
   }
   for (const match of paths.matchAll(delimited)) {
-    const inner = match[0].slice(1, -1).trim();
-    if (quotedFilename.test(inner)) consume(match, inner);
+    const inner = text
+      .slice(match.index + 1, match.index + match[0].length - 1)
+      .replaceAll("\\", "/")
+      .trim();
+    if (!/(?:^|\/)\.\.(?:\/|$)|:\/\//.test(inner) && quotedFilename.test(inner))
+      consume(match, inner);
   }
   for (const file of known)
     for (const match of paths.matchAll(fileBoundaryPattern(file, "giu"))) consume(match, match[0]);

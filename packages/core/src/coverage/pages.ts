@@ -3,12 +3,53 @@ import { sourcePages } from "../source-pages.js";
 import { sentences, targetClauses } from "./subqueries.js";
 import type { ResolvedCoverageTarget } from "./targets.js";
 
-export function anchorMatchesPages(anchor: Anchor, pages: ReadonlySet<number>) {
-  if (!pages.size) return true;
+export type PageInterval = readonly [number, number];
+export type PageIntervals = readonly PageInterval[];
+
+export function normalizePageIntervals(raw: PageIntervals): PageIntervals {
+  const sorted = raw
+    .filter(
+      ([a, b]) =>
+        Number.isSafeInteger(a) && Number.isSafeInteger(b) && a >= 1 && a <= b && b <= 1_000_000,
+    )
+    .sort(([a, b], [c, d]) => a - c || b - d);
+  const result: [number, number][] = [];
+  for (const [a, b] of sorted) {
+    const tail = result.at(-1);
+    if (tail && a <= tail[1] + 1) tail[1] = Math.max(tail[1], b);
+    else result.push([a, b]);
+  }
+  return result;
+}
+
+// Both inputs are normalized. A covering interval can span several required intervals.
+export function subtractIntervals(required: PageIntervals, covered: PageIntervals): PageIntervals {
+  const gaps: PageInterval[] = [];
+  let i = 0;
+  for (const [first, last] of required) {
+    let cursor = first;
+    while (i < covered.length) {
+      const [a, b] = covered[i]!;
+      if (a > last) break;
+      if (a > cursor) gaps.push([cursor, a - 1]);
+      cursor = Math.max(cursor, b + 1);
+      if (b >= last) break;
+      i++;
+    }
+    if (cursor <= last) gaps.push([cursor, last]);
+  }
+  return gaps;
+}
+
+export function formatPageIntervals(intervals: PageIntervals): string {
+  return intervals.map(([a, b]) => (a === b ? String(a) : a + "-" + b)).join(", ");
+}
+
+export function anchorMatchesPages(anchor: Anchor, pages: PageIntervals): boolean {
+  if (!pages.length) return true;
   if (!anchor.pageRange) return false;
   const [first, last] = anchor.pageRange;
-  for (const page of pages) if (page >= first && page <= last) return true;
-  return false;
+  return pages.some(([a, b]) => a <= last && first <= b);
 }
 
 export function isScannedPageAnchor(anchor: Anchor) {
@@ -20,79 +61,78 @@ export function isScannedPageAnchor(anchor: Anchor) {
 }
 
 export interface QueriedPageSpec {
-  pages: Set<number>;
-  requiredPages: Set<number>;
+  pages: PageIntervals;
+  requiredPages: PageIntervals;
 }
 
-export function mergePageSpecs(specs: QueriedPageSpec[]): QueriedPageSpec {
+export function mergePageSpecs(specs: readonly QueriedPageSpec[]): QueriedPageSpec {
   return {
-    pages: new Set(specs.flatMap((spec) => [...spec.pages])),
-    requiredPages: new Set(specs.flatMap((spec) => [...spec.requiredPages])),
+    pages: normalizePageIntervals(specs.flatMap((spec) => spec.pages)),
+    requiredPages: normalizePageIntervals(specs.flatMap((spec) => spec.requiredPages)),
   };
 }
 
-export function extractQueriedPageSpec(
-  texts: readonly string[],
-  scanRanges?: readonly [number, number][],
-): QueriedPageSpec {
-  const pages = new Set<number>();
-  const requiredPages = new Set<number>();
+const endpoint = (text: string) =>
+  Number(
+    text
+      .trim()
+      .replace(/^(?:pages?|pp?\.)\s*/i, "")
+      .replace(/[第页]/g, ""),
+  );
+
+export function extractQueriedPageSpec(texts: readonly string[]): QueriedPageSpec {
+  const pages: PageInterval[] = [];
+  const requiredPages: PageInterval[] = [];
   for (const text of texts.flatMap((raw) => sentences(raw.replace(/\b[\w+.-]+:\/\/\S+/g, " ")))) {
     for (const pattern of [
-      /\b(?:pages?|pp?\.)\s*(\d+(?:\s*(?:,\s*(?:and\s+)?|\band\b|&|-|–|\bto\b)\s*\d+)*)\b/gi,
-      /第\s*(\d+(?:\s*(?:[、,，]|和|及|与|-|–|至|到)\s*(?:第\s*)?\d+)*)\s*页/g,
+      /\b(?:pages?|pp?\.)\s*(?:from\s+)?(\d+(?:\s*(?:,\s*(?:and\s+)?|\band\b|&|-|–|—|\b(?:to|through|thru)\b)\s*(?:(?:pages?|pp?\.)\s*)?\d+)*)\b/gi,
+      /第\s*(\d+(?:\s*页?\s*(?:[、,，]|和|及|与|-|–|—|至|到)\s*(?:第\s*)?\d+)*)\s*页/g,
       /(?<![\w/-])[a-zA-Z][\w-]*:(\d+)(?![\w/-])/g,
     ]) {
       for (const hit of text.matchAll(pattern)) {
-        const items = hit[1]!.replaceAll("第", "").split(/,\s*(?:and\s+)?|[、，&和及与]|\band\b/i);
+        const items = hit[1]!.split(/,\s*(?:and\s+)?|[、，&和及与]|\band\b/i);
         const before = text.slice(0, hit.index);
         const distributive =
-          /\b(?:each(?:\s+of)?|every|both|all(?:\s+of)?)\s+(?:the\s+)?$/i.test(before) ||
-          /分别|各页|每页|逐页|\beach page\b/i.test(text);
+          /\b(?:each(?:\s+of)?|every(?:\s+(?:single\s+)?page\s+(?:from|in|of))?|both|all(?:\s+of)?)\s+(?:the\s+)?$/i.test(
+            before,
+          ) ||
+          /\b(?:each|every(?:\s+single)?)\s+page\b|\ball\s+pages\b|分别|各页|每(?:一|个|张)?页(?:面)?|逐(?:一)?页/i.test(
+            text,
+          );
         for (const item of items) {
-          const [start, end] = item.trim().split(/\s*(?:[-–至到]|\bto\b)\s*/i);
-          const first = Number(start),
-            last = Number(end ?? start);
-          if (first < 1 || last < first || !Number.isSafeInteger(last)) continue;
-          if (last - first <= 500) {
-            for (let p = first; p <= last; p++) {
-              pages.add(p);
-              if (!end || distributive || items.length > 1) requiredPages.add(p);
-            }
-          } else {
-            pages.add(first);
-            for (const [a, b] of scanRanges ?? [])
-              if (a <= last && first <= b) pages.add(Math.max(a, first));
-          }
+          const [start, end] = item.split(/\s*(?:[-–—至到]|\b(?:to|through|thru)\b)\s*/i);
+          const first = endpoint(start!);
+          const interval: PageInterval = [first, end ? endpoint(end) : first];
+          pages.push(interval);
+          if (!end || distributive || items.length > 1) requiredPages.push(interval);
         }
       }
     }
   }
-  return { pages, requiredPages };
+  return {
+    pages: normalizePageIntervals(pages),
+    requiredPages: normalizePageIntervals(requiredPages),
+  };
 }
 
-export function extractQueriedPages(
-  texts: readonly string[],
-  scanRanges?: readonly [number, number][],
-) {
-  return extractQueriedPageSpec(texts, scanRanges).pages;
+export function extractQueriedPages(texts: readonly string[]) {
+  return extractQueriedPageSpec(texts).pages;
 }
 
 export function resolveTargetQueriedPages(
   texts: readonly string[],
   targets: readonly ResolvedCoverageTarget[],
-  fallbackPages: ReadonlySet<number>,
-  scanRanges?: readonly [number, number][],
+  fallbackPages: PageIntervals,
 ) {
   const result = new Map<ResolvedCoverageTarget, QueriedPageSpec>();
-  if (targets.length <= 1 || !fallbackPages.size) return result;
+  if (targets.length <= 1 || !fallbackPages.length) return result;
   const clauses = targetClauses(texts, targets).map(({ text, owners }) => ({
     owners,
-    spec: extractQueriedPageSpec([text], scanRanges),
+    spec: extractQueriedPageSpec([text]),
   }));
   for (const target of targets) {
     const own = clauses.filter(
-      (clause) => clause.spec.pages.size && clause.owners.includes(target),
+      (clause) => clause.spec.pages.length && clause.owners.includes(target),
     );
     const exclusive = own.filter((clause) => clause.owners.length === 1);
     if (own.length)
@@ -101,7 +141,7 @@ export function resolveTargetQueriedPages(
   return result;
 }
 
-export function matchesScanPage(anchor: Anchor, pages: ReadonlySet<number>) {
+export function matchesScanPage(anchor: Anchor, pages: PageIntervals) {
   return isScannedPageAnchor(anchor) && matchesRenderedPage(anchor, pages);
 }
 
@@ -176,6 +216,6 @@ export function hybridPageNeedsPixelInspection(
   );
 }
 
-export function matchesRenderedPage(anchor: Anchor, pages: ReadonlySet<number>) {
-  return pages.size > 0 && isRenderedPageAnchor(anchor) && anchorMatchesPages(anchor, pages);
+export function matchesRenderedPage(anchor: Anchor, pages: PageIntervals) {
+  return pages.length > 0 && isRenderedPageAnchor(anchor) && anchorMatchesPages(anchor, pages);
 }

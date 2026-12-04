@@ -16,7 +16,7 @@ import {
 } from "./visuals.js";
 
 import { visualsFor } from "./modalities.js";
-import { anchorMatchesPages, isRenderedPageAnchor } from "./pages.js";
+import { anchorMatchesPages, isRenderedPageAnchor, type PageIntervals } from "./pages.js";
 import { indexAnchorHandles } from "./anchor-handles.js";
 
 export function buildEvidenceHandles(
@@ -29,7 +29,7 @@ export function buildEvidenceHandles(
   coveringSceneIds: ReadonlySet<string>,
   targetQueries: ReadonlyMap<ResolvedCoverageTarget, VisualQuery>,
   sourcesByScene: ReadonlyMap<string, ResolvedCoverageTarget[]>,
-  pagesForScene: (scene: SceneDoc) => ReadonlySet<number>,
+  pagesForScene: (scene: SceneDoc) => PageIntervals,
   includesAnchor: (scene: SceneDoc, anchor: Anchor) => boolean,
   requiresLivePixelInspection: boolean,
   targetOrderMap: ReadonlyMap<string, number>,
@@ -78,7 +78,7 @@ export function buildEvidenceHandles(
     for (const [idx, anchor] of allAnchors.entries()) {
       if (!includesAnchor(scene, anchor)) continue;
       if (
-        scenePages.size &&
+        scenePages.length &&
         ((kinds.some((mod) => visualAnchor(anchor, mod)) && !pageVisuals.has(anchor)) ||
           (anchor.mediaPath && anchor.pageRange && !anchorMatchesPages(anchor, scenePages)))
       )
@@ -87,7 +87,7 @@ export function buildEvidenceHandles(
       if (
         isRenderedPageAnchor(anchor) &&
         !targetedScan &&
-        (scenePages.size > 0 || (!scene.hasPendingConfirmations && !requested.includes("figure")))
+        (scenePages.length > 0 || (!scene.hasPendingConfirmations && !requested.includes("figure")))
       )
         continue;
       const dedupeKey = [

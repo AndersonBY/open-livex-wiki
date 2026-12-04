@@ -26,6 +26,8 @@ function detail(name: string, raw: string) {
 
 it.each([
   ["  first\r\n  second\r\n", "first second", "first\r\n  second", [1, 2]],
+  ["First paragraph.\r\n", "First paragraph.\n", "First paragraph.\r\n", [1, 1]],
+  ["x\t\r\n  A🙂B\r\n \ty", " \n A🙂B\n ", "\t\r\n  A🙂B\r\n \t", [1, 3]],
   ["line\nAn ofﬁce  note", "office note", "ofﬁce  note", [2, 2]],
   ["prefix\ncaf´  e listed", "café listed", "caf´  e listed", [2, 2]],
   [
@@ -290,6 +292,53 @@ it("prefers each verbatim occurrence to an earlier whitespace-equivalent passage
       matchedLocation: { charOffset: original.indexOf(quote), length: quote.length },
     });
 });
+
+it.each([
+  ["First paragraph.", "", "\r\n", "First paragraph.\n", 18],
+  ["A🙂B", "\r\n", "", "\nA🙂B", 6],
+] as const)(
+  "maps normalized page-edge whitespace around %s to the complete raw slice",
+  (page, lead, trail, quote, length) => {
+    const doc = scene("manual", "Manual");
+    const map = [{ rawStart: 0, leadTrim: lead.length, lead, trail, cr: [] }];
+    doc.frontmatter.anchors = [{ kind: "document", file: "manual.txt", pageRange: [1, 1] }];
+    doc.details = [
+      detail(
+        "pages",
+        [
+          "# Source Pages",
+          `<!-- olw-page-lengths: [${page.length}] -->`,
+          `<!-- olw-page-raw-map: ${JSON.stringify(map)} -->`,
+          "",
+          "## Page 1 (p.1)",
+          "",
+          page,
+          "",
+        ].join("\n"),
+      ),
+    ];
+    const check = (normalizeWhitespace: boolean) =>
+      verifyEvidenceCitations([doc], [{ ref: doc.domainId + ":1", quote }], { normalizeWhitespace })
+        .results[0]!;
+    const normalized = check(true);
+    expect(normalized).toMatchObject({
+      valid: true,
+      exactMatch: false,
+      provenanceStatus: "verified_normalized",
+      matchedLocation: {
+        kind: "page",
+        charOffset: 0,
+        length: page.length,
+        rawPageCharOffset: 0,
+        rawPageLength: length,
+      },
+    });
+    const raw = lead + page + trail;
+    const { rawPageCharOffset, rawPageLength } = normalized.matchedLocation!;
+    expect(raw.slice(rawPageCharOffset!, rawPageCharOffset! + rawPageLength!)).toBe(raw);
+    expect(check(false)).toMatchObject({ valid: false, issues: ["unverified_quote"] });
+  },
+);
 
 it("isolates manifest summaries without backing and preserves frozen directory citations", () => {
   const doc = scene("entry", "Entry");

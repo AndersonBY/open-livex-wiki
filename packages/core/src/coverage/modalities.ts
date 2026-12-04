@@ -1,6 +1,6 @@
 import { isMultiPageScene } from "../source-pages.js";
 import type { RouteModality, SceneDoc } from "../types.js";
-import { anchorMatchesPages } from "./pages.js";
+import { anchorMatchesPages, type PageIntervals } from "./pages.js";
 import { visualAnchor } from "./visuals.js";
 
 const FIGURE_MODALITY_EN_REGEX =
@@ -99,11 +99,11 @@ export function isPageScopedVisualScene(scene: SceneDoc, modality: VisualModalit
   );
 }
 
-export function visualsFor(scene: SceneDoc, modality: VisualModality, pages?: ReadonlySet<number>) {
+export function visualsFor(scene: SceneDoc, modality: VisualModality, pages?: PageIntervals) {
   const anchors = (scene.frontmatter.anchors ?? []).filter((anchor) =>
     visualAnchor(anchor, modality),
   );
-  return pages?.size && isPageScopedVisualScene(scene, modality)
+  return pages?.length && isPageScopedVisualScene(scene, modality)
     ? anchors.filter((anchor) => anchorMatchesPages(anchor, pages))
     : anchors;
 }
@@ -111,14 +111,14 @@ export function visualsFor(scene: SceneDoc, modality: VisualModality, pages?: Re
 export function sceneSatisfiesModality(
   scene: SceneDoc,
   modality: RouteModality,
-  pages?: ReadonlySet<number>,
+  pages?: PageIntervals,
 ): boolean {
   const anchors = scene.frontmatter.anchors ?? [];
   switch (modality) {
     case "figure":
     case "table": {
       if (visualsFor(scene, modality, pages).length) return true;
-      if (pages?.size && isPageScopedVisualScene(scene, modality)) return false;
+      if (pages?.length && isPageScopedVisualScene(scene, modality)) return false;
       const matches = modality === "figure" ? hasMarkdownImage : hasProseMarkdownTable;
       return matches(scene.content) || scene.details.some((d) => matches(d.content));
     }

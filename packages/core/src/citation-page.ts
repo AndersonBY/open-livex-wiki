@@ -16,15 +16,22 @@ export function matchCitationPage(
   pageNumber: number,
   entry: SourcePageRawMapEntry | undefined,
   quote: string,
-  locate: (text: string) => ReturnType<typeof findQuoteSpan>,
+  locate: (text: string, carrier?: "normalized_pages") => ReturnType<typeof findQuoteSpan>,
 ) {
   const rawCore = entry ? restoreCrlf(page, entry.cr) : page;
   const lead = entry?.lead ?? "";
   const fullRaw = lead + rawCore + (entry?.trail ?? "");
   const raw = locate(fullRaw);
   if (!raw) return;
-  const start = raw.charOffset;
+  let start = raw.charOffset;
   const end = start + raw.length;
+  const splitsCrlf = (i: number) => fullRaw[i - 1] === "\r" && fullRaw[i] === "\n";
+  if (entry && splitsCrlf(end)) return;
+  if (entry && splitsCrlf(start)) {
+    // A leading LF can match verbatim inside a preserved page-prefix CRLF.
+    if (start >= lead.length || !locate(fullRaw.slice(start, end), "normalized_pages")) return;
+    start--;
+  }
   const exactMatch = fullRaw.slice(start, end) === quote;
   const location: CitationMatchedLocation = {
     kind: "page",
@@ -35,8 +42,6 @@ export function matchCitationPage(
   };
   if (!entry) return { location, exactMatch };
 
-  const splitsCrlf = (i: number) => fullRaw[i - 1] === "\r" && fullRaw[i] === "\n";
-  if (splitsCrlf(start) || splitsCrlf(end)) return;
   const baseLeadOffset = entry.lead === undefined ? entry.leadTrim : 0;
   const lfOffset = (i: number) => {
     const coreIdx = Math.max(0, Math.min(rawCore.length, i - lead.length));
@@ -48,7 +53,7 @@ export function matchCitationPage(
       ...location,
       ...rawSpan(page, lfOffset(start), lfOffset(end)),
       rawPageCharOffset: baseLeadOffset + start,
-      rawPageLength: raw.length,
+      rawPageLength: end - start,
       rawSourceCharOffset: entry.rawStart + baseLeadOffset + start,
     },
   };
