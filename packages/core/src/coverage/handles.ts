@@ -7,7 +7,8 @@ import type {
   SceneDoc,
   SceneDiscoveryItem,
 } from "../types.js";
-import { aligns, type ResolvedCoverageTarget, type SectionScope } from "./targets.js";
+import { aligns, type SectionScope } from "./target-match.js";
+import type { ResolvedCoverageTarget } from "./targets.js";
 import {
   anchorSatisfiesVisualQuery,
   visualAnchor,

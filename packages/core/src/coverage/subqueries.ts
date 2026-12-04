@@ -118,7 +118,7 @@ export function visualSentences(texts: readonly string[]) {
 }
 
 export function resolveTargetVisualQueries(
-  options: RouteCoverageOptions,
+  options: RouteCoverageOptions & { query: string },
   targets: readonly ResolvedCoverageTarget[],
   global: VisualQuery,
   modalities: readonly RouteModality[],
@@ -219,4 +219,29 @@ export function resolveTargetVisualQueries(
     result.set(target, vq);
   }
   return result;
+}
+
+export function targetMentionOrder(
+  options: RouteCoverageOptions & { query: string },
+  resolvedTargets: readonly ResolvedCoverageTarget[],
+) {
+  const request = options.queries?.length ? options.queries.join("\n") : options.query;
+  const lower = request.toLowerCase();
+  return new Map(
+    resolvedTargets.map((target, idx) => {
+      let positions: number[];
+      if (target.sourceYear) {
+        const [prefix, year] = target.label.split(/\s+/);
+        const edition = new RegExp(
+          `(?<![a-z0-9])${escapeRegExp(prefix!)}[ \\t_-]*(?:年[ \\t]*)?(?:fy)?${year}(?![0-9])`,
+          "i",
+        );
+        const literal = new RegExp(`(?<![a-z0-9])${escapeRegExp(target.label)}(?![a-z0-9])`, "i");
+        positions = [request.search(edition), request.search(literal)];
+      } else if (target.literalDesignator) positions = [request.search(target.literalDesignator)];
+      else positions = target.normalizedTerms.map((term) => lower.indexOf(term));
+      const found = positions.filter((p) => p >= 0);
+      return [target.label, found.length ? Math.min(...found) : 1_000_000 + idx];
+    }),
+  );
 }

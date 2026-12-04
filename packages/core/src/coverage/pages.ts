@@ -6,8 +6,8 @@ import {
   matchesSourcePath,
   normalizeFile,
   sceneSourceFiles,
-  type ResolvedCoverageTarget,
-} from "./targets.js";
+} from "./source-files.js";
+import type { ResolvedCoverageTarget } from "./targets.js";
 
 export type PageInterval = readonly [number, number];
 export type PageIntervals = readonly PageInterval[];

@@ -1,4 +1,10 @@
-import { evaluateRouteCoverage, loadWiki, type RouteModality } from "@open-livex-wiki/core";
+import {
+  evaluateRouteCoverage,
+  loadWiki,
+  RouteEvidenceRequestSchema,
+  type RouteEvidenceRequest,
+  type RouteModality,
+} from "@open-livex-wiki/core";
 import pc from "picocolors";
 import { type CliContext, writeErrorLine, writeJson, writeLine } from "../io.js";
 import { resolveCliWikiAndRepos } from "../repo-utils.js";
@@ -10,6 +16,7 @@ export interface CoverageCommandOptions {
   domain?: string;
   queries?: string[];
   targets?: string[];
+  requests?: string;
   modality?: string[];
   topK?: string | number;
   minConfidence?: string | number;
@@ -28,17 +35,29 @@ function fail(ctx: CliContext, json: boolean | undefined, msg: string): void {
 }
 
 /**
- * `olw coverage <query>` — deterministic Tier-0 route coverage gate (`fast_path` vs `escalate_to_agent`).
+ * `olw coverage [query]` — deterministic Tier-0 route coverage gate (`fast_path` vs `escalate_to_agent`).
  * Exit code is always 0 on a successful evaluation; the decision is reported in output / JSON.
  */
 export async function runCoverageCommand(
-  query: string,
+  query: string | undefined,
   options: CoverageCommandOptions,
   ctx: CliContext,
 ): Promise<void> {
   const trimmedQuery = query?.trim();
-  if (!trimmedQuery) {
-    fail(ctx, options.json, "Missing required <query> argument.");
+  let requests: RouteEvidenceRequest[] | undefined;
+  if (options.requests !== undefined) {
+    try {
+      requests = RouteEvidenceRequestSchema.array().parse(JSON.parse(options.requests));
+    } catch (error) {
+      return fail(
+        ctx,
+        options.json,
+        "Invalid --requests: " + (error instanceof Error ? error.message : String(error)),
+      );
+    }
+  }
+  if (!trimmedQuery && !requests?.length) {
+    fail(ctx, options.json, "Provide either query or a non-empty requests array.");
     return;
   }
 
@@ -89,6 +108,7 @@ export async function runCoverageCommand(
 
   const result = evaluateRouteCoverage(wiki, {
     query: trimmedQuery,
+    requests,
     expandRelations: depth ? { depth } : undefined,
     ...(queries ? { queries } : {}),
     ...(targets ? { targets } : {}),
@@ -104,7 +124,7 @@ export async function runCoverageCommand(
     writeJson(ctx.io, {
       ok: true,
       wikiName: wiki.config.name,
-      query: trimmedQuery,
+      query: trimmedQuery ?? null,
       queries: queries ?? null,
       targets: targets ?? null,
       domainId: domainId ?? null,
@@ -117,8 +137,10 @@ export async function runCoverageCommand(
   const badge = (result.decision === "fast_path" ? pc.green : pc.yellow)(
     result.decision.toUpperCase(),
   );
-  const totalTargets = result.coveredTargets.length + result.missingTargets.length;
+  const totalTargets =
+    requests?.length || result.coveredTargets.length + result.missingTargets.length;
   writeLine(ctx.io, `${pc.bold("Route Coverage:")} ${badge} ${pc.dim(`— ${wiki.config.name}`)}`);
+  writeLine(ctx.io, "Resolution Mode: " + result.resolutionMode);
   writeLine(
     ctx.io,
     pc.dim(
@@ -152,6 +174,11 @@ export async function runCoverageCommand(
     ctx.io,
     `${pc.bold("Modalities:")} required=[${result.requiredModalities.join(", ")}] satisfied=[${result.satisfiedModalities.join(", ")}] missing=[${result.missingModalities.join(", ")}]`,
   );
+  if (result.ambiguousSources) {
+    writeLine(ctx.io, "Ambiguous Sources:");
+    for (const [source, paths] of Object.entries(result.ambiguousSources))
+      writeLine(ctx.io, "  - " + source + ": " + paths.join(", "));
+  }
   if (result.ambiguousVisualSceneIds?.length)
     writeLine(ctx.io, "Ambiguous Visual Candidates: " + result.ambiguousVisualSceneIds.join(", "));
   if (result.lowConfidenceScenes.length > 0) {

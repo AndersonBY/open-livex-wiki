@@ -15,6 +15,16 @@
 - **Route deterministically before spending agent turns.** Use Tier-0 `olw coverage` / MCP `evaluate_route_coverage` to choose `fast_path` vs. `escalate_to_agent` based on target completeness and target-×-section `figure`/`table`/`section`/`code` modality sufficiency.
 - **Verify against code and documents.** Pin scenes to Git `repositories` (`commitId`) and/or content-addressed `sources` (`sha256`) with multimodal `section`/`figure` anchors (`pageRange`, `assetId`, `[FIG-1]` handles, `scopeNote`), verbatim source unit guardrails, and Git CI gates.
 
+### What's New in v0.3.0
+
+Agents and file pickers can pass one structured evidence request per file, catalog scene, or report edition. Each item carries its own physical pages, modalities and optional `visualHint`. A closed range searches for evidence anywhere in the range. Set `everyPage: true` to require evidence on each page, or omit `pages` with that flag to check the whole document.
+
+```sh
+olw coverage --requests '[{"source":"archive/Survey.pdf","pages":[[2,4]],"everyPage":true,"modalities":["figure"]}]' --json
+```
+
+A non-empty `requests` array takes precedence over `targets` and works without a query. The report identifies the `resolutionMode`. An exact corpus path takes priority. If a shorter name matches multiple paths, `ambiguousSources` lists the candidates. Submit the relative path to select one.
+
 ### Try in 30 Seconds (`npx`)
 
 ```bash
@@ -291,7 +301,7 @@ Every read and validation command supports `--json` for deterministic agent and 
 | `olw repos list` | List all unique source repositories declared across `wiki.config.yaml` and scenes | `--wiki <dir>`, `--json` |
 | `olw repos sync` | Clone or fetch declared source repositories into `--repos-dir` for CI diff-impact & anchor checks | `--repos-dir <dir>` (`".repos"` or `OLW_REPOS_DIR`), `--wiki <dir>`, `--json` |
 | `olw discover` | Level-1 domain discovery and Level-2 scene discovery with designator normalization, Corpus IDF, Multi-Query RRF, and sub-scene pinpointing (`matchedChains`, `matchedDetails`, `matchedAnchors`) | `--domain <id>`, `--query <q>`, `--queries <q...>`, `--limit <n>`, `--kind <scene\|infrastructure\|all>`, `--wiki <dir>`, `--json` |
-| `olw coverage <query>` | Tier-0 deterministic route coverage gate returning `fast_path` vs. `escalate_to_agent`, target/modality checks, and deterministic `evidenceHandles` | `--queries <q...>`, `--targets <t...>`, `--modality <figure\|table\|section\|code...>`, `--top-k <n>`, `--min-confidence <n>`, `--domain <id>`, `--wiki <dir>`, `--json` |
+| `olw coverage [query]` | Tier-0 deterministic route coverage gate returning `fast_path` vs. `escalate_to_agent`, target/modality checks, and deterministic `evidenceHandles` | `--requests <json>`, `--queries <q...>`, `--targets <t...>`, `--modality <figure\|table\|section\|code...>`, `--top-k <n>`, `--min-confidence <n>`, `--domain <id>`, `--wiki <dir>`, `--json` |
 | `olw ingest-docs <inputPath>` | Import Markdown, text, CSV/TSV, PDF, DOCX, or a JSON manifest as SHA-256-pinned scenes | `--domain <id>`, `--source <sourceId>`, `--maintainers <csv>`, `--keep-edge "from->to"` (repeatable), `--preserve-unmarked-derived`, `--wiki <dir>`, `--json` |
 | `olw rows <sceneId>` | Read original CSV/TSV records by text or one-based row range | `--query <q>`, `--range <start:end>`, `--context <n>`, `--limit <n>`, `--wiki <dir>`, `--json` |
 | `olw relations <sceneId>` | Follow dependencies or dependents. `both` and `undirected` follow either direction at each hop. | `--direction <both\|deps\|dependents\|undirected>` (default `"both"`), `--depth <n>` (default `"1"`), `--wiki <dir>`, `--json` |
@@ -348,7 +358,7 @@ olw eval logs --file examples/demo-wiki/eval/consumption-logs.json
 
 1. `discover_domains` — Compact one-line-per-domain catalog with aliases, scene counts, relevance scores, optional multi-query RRF (`queries`) & `limit`, match snippets, and automatic full-catalog fallback on zero-hit queries.
 2. `discover_scenes` — High-recall, sub-25ms inverted-index scene and infrastructure discovery supporting `domainId`, `query`, claim-decomposed multi-query RRF `queries`, `limit`, `kind`, CJK & alphanumeric designator normalization (`FFG-62` ↔ `FFG 62`), domain-local IDF weighting, numbered figure/table phrase preservation, and sub-scene pinpointing (`matchedChains`, `matchedDetails`, `matchedAnchors`).
-3. `evaluate_route_coverage` — Tier-0 deterministic coverage gate returning `fast_path` vs. `escalate_to_agent` after checking target completeness, target-×-section required modalities (`figure`, `table`, `section`, `code`), `minConfidence`, and active `Pending Confirmations`, with short citation `evidenceHandles` (`[FIG-1]`, `[SEC-1]`), `scopeNote` qualifiers, and verbatim source unit guidance.
+3. `evaluate_route_coverage` — Pass `requests` for file, report, page and modality references. Each item identifies a `source`, `sceneId`, or `target`. The Tier-0 deterministic coverage gate returns `fast_path` vs. `escalate_to_agent` after checking target completeness, target-×-section required modalities (`figure`, `table`, `section`, `code`), `minConfidence`, and active `Pending Confirmations`, with short citation `evidenceHandles` (`[FIG-1]`, `[SEC-1]`), `scopeNote` qualifiers, and verbatim source unit guidance.
 4. `read_domain` — Read full domain `index.md` identity, boundaries, and member scene list.
 5. `read_scene` — Read scene or infrastructure `index.md` (or a specific sibling detail file via `detailName`) with token-budgeted progressive disclosure: `detailLevel` (`"frontmatter" | "chains" | "full"`), optional `chainId`, resolved local repository & corpus `Sources` (`localPath`), multimodal `Anchors` (`[handle]`, `pageRange`, `assetId`, `scopeNote`), `maxChars` cap, verbatim numeric/unit guardrails, and prominent `Pending Confirmations` warnings.
 6. `read_scenes` — Batch-read 1 to 10 scenes/infrastructure entries inside a **single** `<untrusted_wiki_content>` envelope to eliminate repeated per-call framing overhead when comparing candidate scenes or expanding direct dependencies.
