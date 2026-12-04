@@ -4,14 +4,29 @@ import {
   sourceYearMentions,
 } from "../discover/designators.js";
 import type { Anchor, LoadedWiki, SceneDoc } from "../types.js";
+import { escapeRegExp } from "../utils/regexp.js";
 import { percentilePattern } from "./qualifiers.js";
 import { stripUnitTerms } from "./units.js";
 
 const standalonePercentile = new RegExp(`(?<![-_/])(?:${percentilePattern.source})(?![-_/])`, "gi");
 
+const filenameStart = String.raw`(?<![\p{L}\p{N}_.-])`;
+const filenameEnd = String.raw`(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}])`;
+const extension = /\.(?:pdf|docx?|md|markdown|txt|csv|tsv)/i;
+const documentExtension = new RegExp(extension.source + "$", "i");
+const documentFilename = new RegExp(
+  filenameStart + String.raw`[\p{L}\p{N}][\p{L}\p{N}_-]*` + extension.source + filenameEnd,
+  "giu",
+);
+
+function fileBoundaryPattern(filename: string) {
+  return new RegExp(filenameStart + escapeRegExp(filename) + filenameEnd, "iu");
+}
+
 export interface ResolvedCoverageTarget {
   label: string;
   literalDesignator?: RegExp;
+  sourceFile?: boolean;
   sourceYear?: { prefix: RegExp; year: RegExp; short: string };
   designatorVariants: string[];
   normalizedTerms: string[];
@@ -30,6 +45,7 @@ export function extractResolvedTargets(
     label: string,
     designatorVariants: string[],
     normalizedTerms: string[],
+    literalPattern?: RegExp,
   ): void {
     const trimmedLabel = label.trim();
     if (!trimmedLabel) {
@@ -59,14 +75,15 @@ export function extractResolvedTargets(
           }
         : {}),
       label: trimmedLabel,
-      ...(designatorVariants.length
-        ? {
-            literalDesignator: new RegExp(
-              `(?<![a-z0-9])(?:${normalizedTerms.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})(?![a-z0-9])`,
+      ...(literalPattern && { sourceFile: true }),
+      literalDesignator:
+        literalPattern ??
+        (designatorVariants.length
+          ? new RegExp(
+              `(?<![a-z0-9])(?:${normalizedTerms.map(escapeRegExp).join("|")})(?![a-z0-9])`,
               "i",
-            ),
-          }
-        : {}),
+            )
+          : undefined),
       designatorVariants,
       normalizedTerms,
     });
@@ -84,7 +101,12 @@ export function extractResolvedTargets(
     const terms = Array.from(new Set([lower, ...(spaced !== lower ? [spaced] : [])])).filter(
       (t) => t.length > 0,
     );
-    registerTarget(trimmed, desigs, terms);
+    registerTarget(
+      trimmed,
+      desigs,
+      terms,
+      documentExtension.test(trimmed) ? fileBoundaryPattern(trimmed) : undefined,
+    );
   }
 
   // 2. Auto-extracted designators from query + queries
@@ -97,7 +119,12 @@ export function extractResolvedTargets(
     for (const mention of extractDesignatorMentions(prose)) {
       if (visual && !stripUnitTerms(mention.raw).trim()) continue;
       const lower = mention.raw.toLowerCase();
-      registerTarget(mention.raw, mention.variants, [lower]);
+      registerTarget(
+        mention.raw,
+        mention.variants,
+        [lower],
+        documentExtension.test(mention.raw) ? fileBoundaryPattern(mention.raw) : undefined,
+      );
     }
   }
 
@@ -130,6 +157,19 @@ export function extractResolvedTargets(
       registerTarget(match[0], [], [match[0].toLowerCase()]);
     }
   }
+  for (const text of texts) {
+    const prose = text.replace(/\b[\w+.-]+:\/\/\S+/g, " ");
+    for (const [filename] of prose.matchAll(documentFilename)) {
+      const pattern = fileBoundaryPattern(filename);
+      if ([...wiki.scenes.values()].some((scene) => pattern.test(sourceIdentity(scene))))
+        registerTarget(
+          filename,
+          extractDesignatorTokens(filename),
+          [filename.toLowerCase()],
+          pattern,
+        );
+    }
+  }
   return targets;
 }
 
@@ -144,6 +184,7 @@ export function matchesTarget(
   if (!target.literalDesignator)
     return target.normalizedTerms.some((term) => term.length >= 2 && lower.includes(term));
   if (target.literalDesignator.test(text)) return true;
+  if (!target.designatorVariants.length) return false;
   const keys = designators ?? new Set(extractDesignatorTokens(text));
   return target.designatorVariants.some((key) => keys.has(key));
 }
@@ -158,7 +199,7 @@ export function sourceIdentity(scene: SceneDoc): string {
     ...(meta.sources ?? []).flatMap((source) => [source.source, source.path]),
     ...new Set(
       meta.anchors
-        ?.filter((anchor) => anchor.kind === "document" || /\.(pdf|docx?)$/i.test(anchor.file))
+        ?.filter((anchor) => anchor.kind === "document" || documentExtension.test(anchor.file))
         .map((anchor) => anchor.file),
     ),
   ].join("\n");

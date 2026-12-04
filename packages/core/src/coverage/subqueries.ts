@@ -4,7 +4,7 @@ import { matchesTarget, type ResolvedCoverageTarget } from "./targets.js";
 import { prepareVisualQuery, type VisualQuery } from "./visuals.js";
 
 const quotes = /["“«‘][^"“”«»‘’\n]*["”»’]/g;
-const abbreviations = /\b(?:figs?|secs?|tabs?|nos?|pp|vol|ch|chap|vs|ca|approx|pct|pts|cu|sq)\./gi;
+const abbreviations = /\b(?:figs?|secs?|tabs?|nos?|pp?|vol|ch|chap|vs|ca|approx|pct|pts|cu|sq)\./gi;
 const coordination = /[,，、]|\b(?:and|versus|vs)\b\.?|以及|[与和及]/gi;
 const glue =
   /\b(?:show|find|compare|give|in|for|across|between|the|a|an|original|figures?|charts?|tables?|and|versus|both|reports?)\b|原图|图表|[图表年的与和及取]/gi;
@@ -19,7 +19,7 @@ function segments(text: string, divider: RegExp, sentence = false) {
   if (sentence)
     masked = masked
       .replace(abbreviations, (s) => `${s.slice(0, -1)}_`)
-      .replace(/(?<=\d)\.(?=\d)/g, "_");
+      .replace(/(?<=[\p{L}\p{N}_-])\.(?=[\p{L}\p{N}])/gu, "_");
   let offset = 0;
   const parts: string[] = [];
   for (const m of masked.matchAll(divider)) {
@@ -46,6 +46,42 @@ export function clauseMatchesTarget(
 }
 
 const sentences = (s: string) => segments(s, /[.!?;。！？；\n]+/g, true);
+
+function targetBranches(
+  body: string,
+  mentions: (text: string) => ResolvedCoverageTarget[],
+  count: number,
+) {
+  const branches: { target: ResolvedCoverageTarget; text: string }[] = [];
+  let prefix = "";
+  for (const part of segments(body, coordination)) {
+    const owners = mentions(part);
+    if (owners.length > 1) return;
+    const last = branches.at(-1);
+    if (!owners.length || last?.target === owners[0]) {
+      if (last) last.text += ` ${part}`;
+      else prefix += ` ${part}`;
+    } else {
+      branches.push({ target: owners[0]!, text: `${prefix} ${part}` });
+      prefix = "";
+    }
+  }
+  if (new Set(branches.map((b) => b.target)).size === count) return branches;
+}
+
+export function targetClauses(
+  texts: readonly string[],
+  targets: readonly ResolvedCoverageTarget[],
+) {
+  const mentions = (text: string) => targets.filter((t) => clauseMatchesTarget(text, t, targets));
+  return texts.flatMap(sentences).flatMap((text) => {
+    const owners = mentions(text);
+    const branches = owners.length > 1 && targetBranches(text, mentions, owners.length);
+    return branches
+      ? branches.map((branch) => ({ text: branch.text, owners: [branch.target] }))
+      : [{ text, owners }];
+  });
+}
 
 export function visualSentences(texts: readonly string[]) {
   const all = texts.flatMap(sentences);
@@ -98,21 +134,8 @@ export function resolveTargetVisualQueries(
         break;
       }
     }
-    const branches: { target: ResolvedCoverageTarget; text: string }[] = [];
-    let prefix = "";
-    for (const part of segments(body, coordination)) {
-      const owners = mentions(part);
-      if (owners.length > 1) return [sentence];
-      const last = branches.at(-1);
-      if (!owners.length || last?.target === owners[0]) {
-        if (last) last.text += ` ${part}`;
-        else prefix += ` ${part}`;
-      } else {
-        branches.push({ target: owners[0]!, text: `${prefix} ${part}` });
-        prefix = "";
-      }
-    }
-    if (new Set(branches.map((b) => b.target)).size !== matched.length) return [sentence];
+    const branches = targetBranches(body, mentions, matched.length);
+    if (!branches) return [sentence];
     for (const { text } of branches) {
       const bare = stripLabels(text);
       if (!prepareVisualQuery([bare, `figure ${bare.replace(glue, " ")}`]).hasVisualIntent)

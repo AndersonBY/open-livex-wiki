@@ -91,11 +91,16 @@ export function findQuoteSpan(
     return i < 0 ? undefined : rawSpan(rawField, i, i + rawQuote.length);
   }
   const quote = rawQuote.replace(accents, accentText).normalize("NFKC").replace(/\s+/g, " ").trim();
+  const passage = quote.length >= 30 && quote.split(" ").length >= 5;
+  for (let i = rawField.indexOf(rawQuote); i >= 0; i = rawField.indexOf(rawQuote, i + 1)) {
+    if (!passage || bounded(rawField, i, i + rawQuote.length - 1))
+      return rawSpan(rawField, i, i + rawQuote.length);
+  }
   const accentFixed = rawField.replace(accents, accentText);
   const compatible = accentFixed.normalize("NFKC");
   const spaced = compatible.replace(/\s+/g, " ");
   const field = spaced.trim();
-  let range = findRange(field, quote, quote.length >= 30 && quote.split(" ").length >= 5);
+  let range = findRange(field, quote, passage);
   if (!range) return;
   const leading = spaced.startsWith(" ") ? 1 : 0;
   range = [range[0] + leading, range[1] + leading];

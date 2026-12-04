@@ -187,10 +187,13 @@ it("keeps source, page, anchor and derived evidence distinct", () => {
 
 it("maps strict and normalized single-page quotes to both LF and original CRLF offsets", () => {
   const doc = scene("manual", "Manual");
-  const pages = ["title\nFirst observation.", "page two\nWater rose 7 cm."];
+  const originalPages = ["🙂 title\nFirst observation.", "", "  page two\r\nWater rose 7 cm."];
+  const original = originalPages.join("\f");
+  const pages = originalPages.map((p) => p.trim().replaceAll("\r\n", "\n"));
   const rawMap = [
-    { rawStart: 0, leadTrim: 0, cr: [5] },
-    { rawStart: 26, leadTrim: 0, cr: [8] },
+    { rawStart: 0, leadTrim: 0, cr: [] },
+    { rawStart: original.indexOf("\f") + 1, leadTrim: 0, cr: [] },
+    { rawStart: original.lastIndexOf("\f") + 1, leadTrim: 2, cr: [8] },
   ];
   const framed = (map: string) =>
     [
@@ -202,41 +205,86 @@ it("maps strict and normalized single-page quotes to both LF and original CRLF o
     ]
       .join("\n")
       .replaceAll("\n", "\r\n");
-  doc.frontmatter.anchors = [{ kind: "document", file: "manual.txt", pageRange: [1, 2] }];
+  doc.frontmatter.anchors = [{ kind: "document", file: "manual.txt", pageRange: [1, 3] }];
   doc.details = [detail("pages", framed(JSON.stringify(rawMap)))];
   expect(sourcePagesWithRawMap(doc)).toEqual({ pages, rawMap });
   for (const normalizeWhitespace of [true, false]) {
-    for (const [quote, charOffset, length, rawPageCharOffset, rawPageLength] of [
-      ["Water rose 7 cm.", 9, 16, 10, 16],
-      ["page two\r\nWater rose 7 cm.", 0, 25, 0, 26],
-      ["page two\nWater rose 7 cm.", 0, 25, 0, 26],
+    for (const [page, quote, originalText, charOffset] of [
+      [1, pages[0]!, pages[0]!, 0],
+      [1, "🙂 title\r\nFirst observation.", pages[0]!, 0],
+      [3, "Water rose 7 cm.", "Water rose 7 cm.", 9],
+      [3, "page two\r\nWater rose 7 cm.", "page two\r\nWater rose 7 cm.", 0],
+      [3, pages[2]!, "page two\r\nWater rose 7 cm.", 0],
     ] as const) {
-      const result = verifyEvidenceCitations([doc], [{ ref: doc.domainId + ":2", quote }], {
+      const item = verifyEvidenceCitations([doc], [{ ref: doc.domainId + ":" + page, quote }], {
         normalizeWhitespace,
-      });
-      expect(result.results[0]).toMatchObject({
+      }).results[0]!;
+      const exactMatch = quote === originalText;
+      if (!normalizeWhitespace && !exactMatch) {
+        expect(item).toMatchObject({ valid: false, issues: ["unverified_quote"] });
+        continue;
+      }
+      expect(item).toMatchObject({
         valid: true,
-        exactMatch: true,
-        provenanceStatus: "verified_verbatim",
+        exactMatch,
+        provenanceStatus: exactMatch ? "verified_verbatim" : "verified_normalized",
         matchedLocation: {
           kind: "page",
-          page: 2,
+          page,
           carrier: "pages_detail",
           lineEnding: "lf",
           charOffset,
-          length,
-          rawPageCharOffset,
-          rawPageLength,
-          rawSourceCharOffset: 26 + rawPageCharOffset,
+          length: originalText.replaceAll("\r\n", "\n").length,
+          rawPageCharOffset: originalPages[page - 1]!.indexOf(originalText),
+          rawPageLength: originalText.length,
+          rawSourceCharOffset: original.indexOf(originalText),
         },
       });
+      const { rawSourceCharOffset, rawPageLength } = item.matchedLocation!;
+      expect(original.slice(rawSourceCharOffset!, rawSourceCharOffset! + rawPageLength!)).toBe(
+        originalText,
+      );
     }
+    for (const quote of ["page two\r", "\nWater rose"]) {
+      const partial = verifyEvidenceCitations([doc], [{ sceneId: doc.id, quote }], {
+        normalizeWhitespace,
+      });
+      expect(partial.results[0]).toMatchObject({ valid: false, issues: ["unverified_quote"] });
+    }
+    const crossPage = verifyEvidenceCitations(
+      [doc],
+      [{ sceneId: doc.id, quote: "observation.\n\npage two" }],
+      { normalizeWhitespace },
+    ).results[0];
+    expect(crossPage).toMatchObject(
+      normalizeWhitespace
+        ? { valid: true, exactMatch: false, provenanceStatus: "verified_normalized" }
+        : { valid: false, issues: ["unverified_quote"] },
+    );
   }
-  for (const map of ["[invalid]", "[]", JSON.stringify([rawMap[0], { ...rawMap[1], cr: [0] }])]) {
+  for (const map of [
+    "[invalid]",
+    "[]",
+    JSON.stringify([rawMap[0], rawMap[1], { ...rawMap[2], cr: [0] }]),
+  ]) {
     doc.details = [detail("pages", framed(map))];
     expect(sourcePagesWithRawMap(doc)).toEqual({ pages });
     expect(sourcePages(doc)).toEqual(pages);
   }
+});
+
+it("prefers each verbatim occurrence to an earlier whitespace-equivalent passage", () => {
+  const doc = scene("report", "Report");
+  const quotes = ["The first team filed a report.", "The first  team filed a report."];
+  const original = quotes.join("\r\n");
+  doc.details = [detail("source", sourceHeader + original)];
+  for (const quote of quotes)
+    expect(verifyEvidenceCitations([doc], [{ sceneId: doc.id, quote }]).results[0]).toMatchObject({
+      valid: true,
+      exactMatch: true,
+      provenanceStatus: "verified_verbatim",
+      matchedLocation: { charOffset: original.indexOf(quote), length: quote.length },
+    });
 });
 
 it("isolates manifest summaries without backing and preserves frozen directory citations", () => {

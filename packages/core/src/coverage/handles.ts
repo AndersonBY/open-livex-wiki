@@ -4,6 +4,7 @@ import type {
   EvidenceHandleItem,
   LoadedWiki,
   RouteModality,
+  SceneDoc,
   SceneDiscoveryItem,
 } from "../types.js";
 import { aligns, type ResolvedCoverageTarget, type SectionScope } from "./targets.js";
@@ -14,7 +15,8 @@ import {
   type VisualQuery,
 } from "./visuals.js";
 
-import { isRenderedPageAnchor } from "./pages.js";
+import { visualsFor } from "./modalities.js";
+import { anchorMatchesPages, isRenderedPageAnchor } from "./pages.js";
 import { indexAnchorHandles } from "./anchor-handles.js";
 
 export function buildEvidenceHandles(
@@ -26,7 +28,7 @@ export function buildEvidenceHandles(
   coveringSceneIds: ReadonlySet<string>,
   targetQueries: ReadonlyMap<ResolvedCoverageTarget, VisualQuery>,
   sourcesByScene: ReadonlyMap<string, ResolvedCoverageTarget[]>,
-  queriedPages: ReadonlySet<number>,
+  pagesForScene: (scene: SceneDoc) => ReadonlySet<number>,
   requiresLivePixelInspection: boolean,
   targetOrderMap: ReadonlyMap<string, number>,
   triggered: ReadonlySet<Anchor>,
@@ -49,7 +51,7 @@ export function buildEvidenceHandles(
   >();
   for (const [sceneOrder, item] of matchedScenes.entries()) {
     const scene = wiki.scenes.get(item.id);
-    if (!scene) {
+    if (!scene || (coveringSceneIds.size > 0 && !coveringSceneIds.has(scene.id))) {
       continue;
     }
     const sourceOrders = (sourcesByScene.get(scene.id) ?? []).map(
@@ -64,18 +66,25 @@ export function buildEvidenceHandles(
     // Prioritize query-pinpointed anchors first, followed by remaining anchors on the matched scene
     const matchedLabels = new Set(item.matchedAnchors?.map((anchor) => anchor.label));
 
-    const eligibleScene = !coveringSceneIds?.size || coveringSceneIds.has(scene.id);
+    const scenePages = pagesForScene(scene);
     const byKind = {
-      figure: allAnchors.filter((a) => visualAnchor(a, "figure")),
-      table: allAnchors.filter((a) => visualAnchor(a, "table")),
+      figure: visualsFor(scene, "figure", scenePages),
+      table: visualsFor(scene, "table", scenePages),
     };
+    const pageVisuals = new Set([...byKind.figure, ...byKind.table]);
     const sceneHandles = handleIndex.handles.get(scene.id)!;
     for (const [idx, anchor] of allAnchors.entries()) {
+      if (
+        scenePages.size &&
+        ((kinds.some((mod) => visualAnchor(anchor, mod)) && !pageVisuals.has(anchor)) ||
+          (anchor.mediaPath && anchor.pageRange && !anchorMatchesPages(anchor, scenePages)))
+      )
+        continue;
       const targetedScan = requiresLivePixelInspection && triggered.has(anchor);
       if (
         isRenderedPageAnchor(anchor) &&
         !targetedScan &&
-        (queriedPages.size > 0 || (!scene.hasPendingConfirmations && !requested.includes("figure")))
+        (scenePages.size > 0 || (!scene.hasPendingConfirmations && !requested.includes("figure")))
       )
         continue;
       const dedupeKey = [
@@ -113,7 +122,6 @@ export function buildEvidenceHandles(
             (targetOrderMap.get(target?.label ?? "") ?? sceneOrder),
           score: visualRelevance(vq, anchor),
           ok:
-            eligibleScene &&
             (!scopes.size || !!target) &&
             visualKinds.some((mod) => anchorSatisfiesVisualQuery(anchor, mod, vq, byKind[mod]).ok),
         };

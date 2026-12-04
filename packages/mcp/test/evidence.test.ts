@@ -1,11 +1,14 @@
 import fs from "node:fs/promises";
 import os from "node:os";
+import { fileURLToPath } from "node:url";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import path from "node:path";
 import { ingestDocs } from "../../cli/src/commands/ingest-docs.js";
 import { createWikiMcpServer } from "../src/index.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { extractText } from "./response-text.js";
 import { expect, it } from "vitest";
 import { registerReadTools } from "../src/read-tools.js";
 import { registerInspectionTools } from "../src/inspection-tools.js";
@@ -210,6 +213,52 @@ it("returns native delimited source rows through full read_scene with details", 
   } finally {
     await client.close();
     await server.close();
+    await fs.rm(wiki, { recursive: true, force: true });
+  }
+});
+
+it("verifies original paginated line endings over stdio", async () => {
+  const wiki = await fs.mkdtemp(path.join(os.tmpdir(), "olw-mcp-pages-"));
+  const client = new Client({ name: "page-reader", version: "1" });
+  try {
+    const docs = path.join(wiki, "inputs");
+    await fs.mkdir(docs);
+    await fs.writeFile(path.join(wiki, "wiki.config.yaml"), "name: test\ndomainsDir: domains\n");
+    const quote = "page two\r\nWater rose 7 cm.";
+    await fs.writeFile(path.join(docs, "report.txt"), "Title\f" + quote);
+    await ingestDocs(docs, { wiki, domain: "library" });
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [fileURLToPath(new URL("../dist/stdio.js", import.meta.url)), "--wiki", wiki],
+        stderr: "pipe",
+      }),
+    );
+    const response = await client.callTool({
+      name: "verify_citations",
+      arguments: {
+        normalizeWhitespace: false,
+        citations: [quote.replace("\r\n", "\n"), quote].map((text) => ({
+          ref: "library:2",
+          quote: text,
+        })),
+      },
+    });
+    expect(response.isError).toBeFalsy();
+    expect(JSON.parse(extractText(response))).toMatchObject({
+      verifiedCount: 1,
+      results: [
+        { valid: false, issues: ["unverified_quote"] },
+        {
+          valid: true,
+          exactMatch: true,
+          provenanceStatus: "verified_verbatim",
+          matchedLocation: { page: 2, rawPageLength: 26 },
+        },
+      ],
+    });
+  } finally {
+    await client.close();
     await fs.rm(wiki, { recursive: true, force: true });
   }
 });

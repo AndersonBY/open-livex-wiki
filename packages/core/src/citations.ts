@@ -1,7 +1,7 @@
+import { isMultiPageScene } from "./source-pages.js";
 import { findQuoteSpan } from "./citation-provenance.js";
 import { type AnchorHandleEntry, indexAnchorHandles } from "./coverage/anchor-handles.js";
 import {
-  isMultiPageScene,
   matchesWholeScene,
   singlePage,
   soleScenePageRef,
@@ -162,8 +162,11 @@ export function verifyEvidenceCitations(
       }
     }
     const quote = input.quote?.trim() ? input.quote : undefined;
-    const locate = (field: string) =>
-      quote === undefined ? undefined : findQuoteSpan(field, quote, options);
+    const locate = (field: string, carrier?: "normalized_pages") =>
+      quote === undefined ||
+      (carrier === "normalized_pages" && options.normalizeWhitespace === false)
+        ? undefined
+        : findQuoteSpan(field, quote, options);
     const match = (fields: (string | undefined)[]) =>
       fields.some((field) => field !== undefined && locate(field) !== undefined);
     const sceneId = input.sceneId?.trim(),
