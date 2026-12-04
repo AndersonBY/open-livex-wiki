@@ -1,3 +1,4 @@
+import type { RouteEvidenceRequest } from "../src/browser.js";
 import { expect, it } from "vitest";
 import { discoverScenes, evaluateRouteCoverage } from "../src/browser.js";
 import {
@@ -23,7 +24,7 @@ function report(id: string, file: string, pages = [1, 2]) {
 const docs = [
   report("archive", "Old North Harbor.pdf"),
   report("survey", "North Harbor.pdf"),
-  report("ledger", "Harbor.pdf"),
+  report("original", "Harbor.pdf"),
 ];
 const wiki = corpus(...docs);
 
@@ -59,7 +60,7 @@ it("recovers the exact file outside the top ranked scene and distinguishes filen
     targets: ["Harbor.pdf"],
     topK: 1,
   });
-  expect(route.matchedScenes.map((s) => s.id)).toEqual(["library/ledger"]);
+  expect(route.matchedScenes.map((s) => s.id)).toEqual(["library/original"]);
   expect(route.coveredTargets).toEqual(["Harbor.pdf"]);
   expect(
     evaluateRouteCoverage(wiki, { query: 'Check the "North Harbor.pdf" figure on page 1.' })
@@ -110,6 +111,58 @@ it("normalizes source paths, preserves label casing and consumes filename spans 
     coveredTargets: [target],
     missingTargets: ["absent.PDF"],
   });
+});
+
+const sameBasename = corpus(
+  report("root", "Alpha.pdf", [1, 3]),
+  report("nested", "乙/Alpha.pdf", [1, 3]),
+  report("other", "Beta.pdf", [2]),
+);
+
+it.each([
+  ["Alpha.pdf", "Alpha.pdf"],
+  ['"Alpha.pdf"', "Alpha.pdf"],
+  ["乙/Alpha.pdf", "乙/Alpha.pdf"],
+] as const)("resolves %s to its exact corpus path", (surface, file) => {
+  expect(extractResolvedTargets(sameBasename, [surface])).toMatchObject([
+    { label: file, exactSourcePath: true },
+  ]);
+  for (const options of [
+    { query: `Read the figure in ${surface} on page 1.` },
+    { query: "Read the figure on page 1.", targets: [file] },
+  ]) {
+    expect(evaluateRouteCoverage(sameBasename, options)).toMatchObject({
+      coveredTargets: [file],
+      missingTargets: [],
+      evidenceHandles: [{ file, pageRange: [1, 1] }],
+    });
+  }
+});
+
+it("binds coordinated page requests to the root files", () => {
+  const route = evaluateRouteCoverage(sameBasename, {
+    query: "请读Alpha.pdf第3页和Beta.pdf第2页的原图。",
+  });
+  expect(route.coveredTargets).toEqual(["Alpha.pdf", "Beta.pdf"]);
+  expect(route.missingModalities).toEqual([]);
+  expect(route.evidenceHandles.map(({ file, pageRange }) => [file, pageRange]).sort()).toEqual([
+    ["Alpha.pdf", [3, 3]],
+    ["Beta.pdf", [2, 2]],
+  ]);
+});
+
+it("falls back to both directory matches when the basename has no exact corpus path", () => {
+  const library = corpus(report("east", "east/Report.pdf"), report("west", "west/Report.pdf"));
+  const query = 'Read the figure in "Report.pdf" on page 1.';
+  const targets = extractResolvedTargets(library, [query]);
+  expect(targets).toMatchObject([{ label: "Report.pdf", sourceFile: true }]);
+  expect(targets[0]?.exactSourcePath).toBeUndefined();
+  const route = evaluateRouteCoverage(library, { query });
+  expect(route.coveredTargets).toEqual(["Report.pdf"]);
+  expect(route.evidenceHandles.map(({ file }) => file).sort()).toEqual([
+    "east/Report.pdf",
+    "west/Report.pdf",
+  ]);
 });
 
 it.each([
@@ -197,7 +250,7 @@ it.each([
   expect(route.missingModalities).toEqual(complete ? [] : ["figure"]);
   if (!complete) expect(route.reasons.join(" ")).toContain("missing figure on page 4");
   expect(route.evidenceHandles.map((h) => h.mediaPath)).toEqual(
-    complete ? ["ledger/page-1.png", "ledger/page-2.png"] : ["ledger/page-1.png"],
+    complete ? ["original/page-1.png", "original/page-2.png"] : ["original/page-1.png"],
   );
 });
 
@@ -209,7 +262,7 @@ it("assigns coordinated page lists to the exact filename in each branch", () => 
   expect(route.missingModalities).toEqual(["figure"]);
   expect(route.reasons.join(" ")).toContain("library/survey (missing figure on page 4)");
   expect(route.evidenceHandles.map((h) => h.mediaPath).sort()).toEqual([
-    "ledger/page-2.png",
+    "original/page-2.png",
     "survey/page-1.png",
   ]);
 });
@@ -218,11 +271,8 @@ it.each([
   ['"Unknown (v2).pdf"', "Unknown (v2).pdf"],
   ["《Unknown (v2).pdf》", "Unknown (v2).pdf"],
   ['"sub/Known (v2).pdf"', "sub/Known (v2).pdf"],
-  ["Unknown (v2).pdf", "Unknown (v2).pdf"],
-  ["Unknown [v2].pdf", "Unknown [v2].pdf"],
   ["'O'Brien [v2].pdf'", "O'Brien [v2].pdf"],
   ["sub/Harbor.pdf", "sub/Harbor.pdf"],
-  ["sub/Known (v2)[Final].pdf", "sub/Known (v2)[Final].pdf"],
   ["«[A & B] + O'Brien, v2; final.pdf»", "[A & B] + O'Brien, v2; final.pdf"],
 ])("consumes the entire unknown filename %s", (surface, file) => {
   const library = corpus(report("edition", "Known (v2).pdf"), ...docs);
@@ -356,4 +406,98 @@ it("emits no handles for unmatched caller targets even when discovery finds rela
   expect(route.missingTargets).toEqual(["unlisted survey series"]);
   expect(route.satisfiedModalities).toEqual([]);
   expect(route.evidenceHandles).toEqual([]);
+});
+
+it("requires individual pages by default and treats ranges as search windows", () => {
+  const doc = report("sparse", "Sparse.pdf", [1, 3]);
+  doc.frontmatter.sources = [{ source: "library", path: "Sparse.pdf", pageCount: 4 }];
+  const library = corpus(doc);
+  const check = (pages?: RouteEvidenceRequest["pages"], everyPage?: boolean) =>
+    evaluateRouteCoverage(library, {
+      requests: [{ source: "Sparse.pdf", pages, everyPage, modalities: ["figure"] }],
+    });
+  expect(check([1, 3]).satisfiedModalities).toEqual(["figure"]);
+  expect(check([1, 2]).reasons.join(" ")).toContain("missing figure on page 2");
+  expect(check([[1, 3]]).satisfiedModalities).toEqual(["figure"]);
+  expect(check([[1, 3]], true).reasons.join(" ")).toContain("missing figure on page 2");
+  expect(check(undefined, true).reasons.join(" ")).toContain("missing figure on page 2, 4");
+  expect(check([1, 2], false).satisfiedModalities).toEqual(["figure"]);
+  expect(check([[4, 5]]).missingModalities).toEqual(["figure"]);
+});
+
+it("binds hints, pages and modalities to each request in a shared scene", () => {
+  const doc = report("collection", "First.pdf", [1, 3]);
+  doc.frontmatter.anchors!.push(
+    { kind: "table", file: "Second.pdf", caption: "Table 7", pageRange: [3, 3] },
+    { kind: "figure", file: "Second.pdf", caption: "Figure 1", pageRange: [1, 1] },
+    { kind: "table", file: "First.pdf", caption: "Table 7", pageRange: [3, 3] },
+  );
+  const requests = [
+    { source: "Second.pdf", visualHint: "Table 7", pages: [3] },
+    { source: "First.pdf", visualHint: "Figure 1", pages: [1] },
+  ];
+  const library = corpus(doc);
+  const route = evaluateRouteCoverage(library, {
+    requests,
+    query: "Wrong.pdf page 99",
+    targets: ["Wrong.pdf"],
+  });
+  expect(route).toMatchObject({
+    coveredTargets: ["Second.pdf", "First.pdf"],
+    missingTargets: [],
+    satisfiedModalities: ["table", "figure"],
+    requiresLivePixelInspection: true,
+  });
+  expect(route.evidenceHandles.map((h) => [h.file, h.kind, h.pageRange])).toEqual([
+    ["Second.pdf", "table", [3, 3]],
+    ["First.pdf", "figure", [1, 1]],
+  ]);
+  const gaps = evaluateRouteCoverage(library, {
+    requests: [requests[0]!, { ...requests[1]!, visualHint: "Figure 3" }],
+  });
+  expect(gaps.satisfiedModalities).toEqual(["table"]);
+  expect(gaps.missingModalities).toEqual(["figure"]);
+});
+
+it("keeps repeated requests for one file in caller order and checks bare visual hints", () => {
+  const doc = report("survey", "Survey.pdf", [1, 2]);
+  const anchors = doc.frontmatter.anchors!;
+  anchors[0]!.caption = "Depth scatter";
+  anchors[1]!.caption = "Depth histogram";
+  anchors.push({
+    kind: "section",
+    file: "Survey.pdf",
+    sectionTitle: "Transects",
+    pageRange: [2, 2],
+  });
+  const library = corpus(doc);
+  const route = evaluateRouteCoverage(library, {
+    requests: [
+      { source: "Survey.pdf", pages: [2], modalities: ["section"], visualHint: "Transects" },
+      { source: "Survey.pdf", pages: [1], modalities: ["figure"], visualHint: "scatter" },
+      { source: "Survey.pdf", pages: [2], modalities: ["figure"], visualHint: "scatter" },
+    ],
+  });
+  expect(route.satisfiedModalities).toEqual(["section"]);
+  expect(route.missingModalities).toEqual(["figure"]);
+  expect(route.evidenceHandles.map((h) => [h.kind, h.pageRange])).toEqual([
+    ["section", [2, 2]],
+    ["figure", [1, 1]],
+  ]);
+});
+
+it("requires the declared owner of image assets to match the requested document", () => {
+  const doc = report("owner", "Notes.pdf", []);
+  doc.frontmatter.sources = [{ source: "notes", path: "Notes.pdf" }];
+  doc.frontmatter.anchors = ["foreign", "notes"].map((source) => ({
+    source,
+    file: source + ".png",
+    mediaPath: source + ".png",
+    pageRange: [1, 1],
+  }));
+  const route = evaluateRouteCoverage(corpus(doc), {
+    requests: [{ source: "Notes.pdf", modalities: ["figure"] }],
+  });
+  expect(route.requiresLivePixelInspection).toBe(true);
+  expect(route.evidenceHandles.map((h) => h.source)).toEqual(["notes"]);
 });

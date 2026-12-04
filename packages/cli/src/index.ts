@@ -75,7 +75,7 @@ import {
   yamlQuote,
 } from "./repo-utils.js";
 
-export const CLI_VERSION = "0.2.21";
+export const CLI_VERSION = "0.3.0";
 
 export interface RunCliOptions {
   io?: CliIo;
@@ -337,7 +337,8 @@ export function createProgram(ctx?: CliContext): Command {
     .description(
       "Tier-0 route coverage gate: decide fast_path vs escalate_to_agent for a query (targets, modalities, confidence)",
     )
-    .argument("<query>", "User question or short keyword query")
+    .argument("[query]", "User question or short keyword query")
+    .option("--requests <json>", "JSON array of structured evidence requests")
     .option(
       "-w, --wiki <dir>",
       "Path to wiki repository root (defaults to OLW_WIKI_DIR, linked .mcp.json, or cwd)",
@@ -356,7 +357,7 @@ export function createProgram(ctx?: CliContext): Command {
     .option("--top-k <number>", "Number of candidate scenes to inspect (1-50)")
     .option("--min-confidence <number>", "Minimum trusted scene confidence in [0, 1] (default 0.7)")
     .option("--json", "Output machine-readable JSON", false)
-    .action(async (query: string, opts) => {
+    .action(async (query: string | undefined, opts) => {
       await runCoverageCommand(query, opts, context);
     });
 

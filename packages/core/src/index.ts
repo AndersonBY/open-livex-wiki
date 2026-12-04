@@ -1,3 +1,4 @@
+export { RouteEvidenceRequestSchema } from "./coverage/requests.js";
 export { evaluateRouteCoverage } from "./coverage.js";
 export {
   querySceneTableRows,
@@ -117,6 +118,9 @@ export type {
   RepositoryRef,
   ResolveLocalRepoOptions,
   ResolveLocalSourceOptions,
+  PageRangeInput,
+  RouteEvidenceRequest,
+  RouteResolutionMode,
   RouteCoverageOptions,
   RouteCoverageResult,
   RouteDecision,

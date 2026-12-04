@@ -22,7 +22,7 @@ Use either the MCP server (`@open-livex-wiki/mcp`) or CLI (`olw ... --json`):
 | --- | --- | --- |
 | Discover domains | `discover_domains` | `olw discover --json` |
 | Discover scenes (single or multi-query) | `discover_scenes` (`query` or `queries: [...]`) | `olw discover --domain <domainId> --query "<q>" --json` |
-| Check Tier-0 route coverage & escalation | `evaluate_route_coverage` | `olw coverage --query "<q>" --json` |
+| Check Tier-0 route coverage & escalation | `evaluate_route_coverage` | `olw coverage [query] --requests <json> --json` |
 | Read domain / scene / sibling detail | `read_domain`, `read_scene` (`detailName`) | Read `domains/<domainId>/index.md`, `<sceneId>/index.md`, or `<detailName>.md` |
 | Batch-read 2–10 scenes (single envelope) | `read_scenes` | Read matched scene `index.md` files |
 | Look up CSV/TSV rows | `query_table_rows` (`query`, `rowRange`, `column`) or `read_scene` (`rowQuery`, `rowRange`, `rowColumn`) | `olw rows <sceneId> [--query <q>] [--range <start:end>] [--column <nameOrIndex>]` |
@@ -46,6 +46,16 @@ Use `render_pdf_page` or `olw render-page <sceneId> --page 2 --out page.png` to 
 
 ## Tier-0 Fast-Path vs. Agent Escalation Protocol
 
+When the user names files, reports, pages or evidence modalities, parse those references into one `requests` item per target. Use the exact relative `source`, catalog `sceneId`, or entity/edition `target`. Attach `pages`, `everyPage`, `modalities` and `visualHint` to the item they qualify. On `ambiguousSources`, resolve the relative path before citing evidence.
+
+```js
+evaluate_route_coverage({ requests: [{"source":"archive/Survey.pdf","pages":[[2,4]],"everyPage":true,"modalities":["figure"]}] })
+```
+
+```sh
+olw coverage --requests '[{"source":"archive/Survey.pdf","pages":[[2,4]],"everyPage":true,"modalities":["figure"]}]' --json
+```
+
 Before answering a multi-entity, multi-report, or visual/figure-dependent question from wiki summaries alone, run `evaluate_route_coverage` (MCP) / `olw coverage` (CLI) with claim-decomposed `queries: [...]` (and required modalities such as `figure` / `table` when applicable) to verify **target-×-section modality sufficiency** before fast-path answering:
 
 - **`decision === "fast_path"`**: Every requested entity/report and required target-×-section evidence modality is covered by matched scenes/anchors (unrelated cover/overview images do not satisfy a section chart requirement) — proceed directly with targeted `read_scene` / `read_scenes` and live source verification.
@@ -63,7 +73,7 @@ When citing document sections, tables, figures, metrics, or sidecar assets from 
 
 1. **Discover Domains & Check Coverage**
    - Call `discover_domains` (or `olw discover --json`) and match against domain titles, business-jargon `aliases`, and 1-line `summary`.
-   - For multi-entity/multi-report or visual/table audits, call `evaluate_route_coverage` (`olw coverage --json`) with `queries: [...]`; if `decision === "escalate_to_agent"`, escalate immediately rather than answering with incomplete coverage.
+   - For multi-entity/multi-report or visual/table audits, call `evaluate_route_coverage` (`olw coverage --json`) with structured `requests` and optional discovery `queries`; if `decision === "escalate_to_agent"`, escalate immediately rather than answering with incomplete coverage.
 2. **Select Scene & Sub-Scene Slice**
    - Call `discover_scenes` (`query` or `queries: [...]`) for candidate domain(s) and inspect `matchedChains`, `matchedDetails`, and `matchedAnchors`.
    - If answering a catalog/coverage overview question, **stop here** and summarize.

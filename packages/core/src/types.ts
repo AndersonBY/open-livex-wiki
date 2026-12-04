@@ -266,9 +266,29 @@ export interface DiscoverScenesOptions {
 export type RouteDecision = "fast_path" | "escalate_to_agent";
 export type RouteModality = "figure" | "table" | "section" | "code";
 
+export type PageRangeInput = number | readonly [number, number];
+
+export interface RouteEvidenceRequest {
+  /** Relative document path or filename supplied by the caller. */
+  source?: string;
+  /** Canonical domainId/sceneId from the wiki catalog. */
+  sceneId?: string;
+  /** Non-file entity or report edition. */
+  target?: string;
+  /** Physical 1-based page numbers and closed search ranges. */
+  pages?: ReadonlyArray<PageRangeInput>;
+  /** Require a witness on every selected page, or across the whole document. */
+  everyPage?: boolean;
+  modalities?: ReadonlyArray<RouteModality>;
+  visualHint?: string;
+}
+
+export type RouteResolutionMode = "structured_requests" | "explicit_targets" | "heuristic_query";
+
 export interface RouteCoverageOptions {
   expandRelations?: ExpandRelationsOption;
-  query: string;
+  query?: string;
+  requests?: ReadonlyArray<RouteEvidenceRequest>;
   queries?: string[];
   targets?: string[];
   requireModality?: Array<"figure" | "table" | "section" | "code">;
@@ -296,6 +316,8 @@ export interface EvidenceHandleItem {
 }
 
 export interface RouteCoverageResult {
+  resolutionMode: RouteResolutionMode;
+  ambiguousSources?: Record<string, string[]>;
   ambiguousVisualSceneIds?: string[];
   requiresLivePixelInspection?: boolean;
   decision: "fast_path" | "escalate_to_agent";

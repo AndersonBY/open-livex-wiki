@@ -1,5 +1,5 @@
 import { isMultiPageScene } from "../source-pages.js";
-import type { RouteModality, SceneDoc } from "../types.js";
+import type { Anchor, RouteModality, SceneDoc } from "../types.js";
 import { anchorMatchesPages, type PageIntervals } from "./pages.js";
 import { visualAnchor } from "./visuals.js";
 
@@ -122,29 +122,30 @@ export function sceneSatisfiesModality(
       const matches = modality === "figure" ? hasMarkdownImage : hasProseMarkdownTable;
       return matches(scene.content) || scene.details.some((d) => matches(d.content));
     }
-    case "section": {
-      return anchors.some(
-        (a) =>
-          a.kind === "section" ||
-          a.kind === "document" ||
-          a.pageRange !== undefined ||
-          Boolean(a.sectionTitle),
-      );
-    }
-    case "code": {
+    case "section":
+    case "code":
       return (
-        scene.frontmatter.repositories.length > 0 ||
-        anchors.some(
-          (a) =>
-            Boolean(a.repo) ||
-            a.kind === "interface" ||
-            a.kind === "class" ||
-            a.kind === "function" ||
-            a.kind === "config",
-        )
+        (modality === "code" && scene.frontmatter.repositories.length > 0) ||
+        anchors.some((a) => anchorSatisfiesModality(a, modality))
       );
-    }
   }
+}
+
+export function anchorSatisfiesModality(a: Anchor, modality: "section" | "code"): boolean {
+  if (modality === "section")
+    return (
+      a.kind === "section" ||
+      a.kind === "document" ||
+      a.pageRange !== undefined ||
+      Boolean(a.sectionTitle)
+    );
+  return (
+    Boolean(a.repo) ||
+    a.kind === "interface" ||
+    a.kind === "class" ||
+    a.kind === "function" ||
+    a.kind === "config"
+  );
 }
 
 export function detectRequiredModalities(

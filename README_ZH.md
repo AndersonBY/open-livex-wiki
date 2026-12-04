@@ -15,6 +15,16 @@
 - **让知识有源码依据。** 用 Git 提交锁定基线，源码变更后定位受影响的场景。
 - **让变更按规则过门禁。** 用两种布局看清同一张图，再由 Git 门禁判断哪些修订可以自动合入。
 
+### v0.3.0 更新内容
+
+Agent 或文件选择器可以为每个文件、目录中的场景或报告版本提交一项 `requests`，分别指定物理页码、证据类型和可选的 `visualHint`。闭区间表示在范围内查找证据。`everyPage: true` 要求逐页核验，省略 `pages` 时核验整份文档。
+
+```sh
+olw coverage --requests '[{"source":"archive/Survey.pdf","pages":[[2,4]],"everyPage":true,"modalities":["figure"]}]' --json
+```
+
+非空 `requests` 优先于 `targets`，可省略查询文本。结果中的 `resolutionMode` 标明解析方式。优先匹配完整的相对路径。简称对应多条路径时，`ambiguousSources` 列出候选项，传入相对路径即可选定文件。
+
 ### 30 秒快速体验（`npx`）
 
 ```bash
@@ -265,6 +275,7 @@ npm install @open-livex-wiki/core
 
 | 命令 | 说明 | 常用选项 |
 | --- | --- | --- |
+| `olw coverage [query]` | 核查每个请求的页码和证据类型，返回证据句柄与缺口 | `--requests <json>`、`--targets`、`--modality`、`--json` |
 | `olw init [dir]` | 初始化新的 Open LiveX Wiki 仓库（支持带示例或纯净 `--bare` 空库模式） | `--bare`、`--repo <localRepoDir>`（可重复）、`--name <name>`、`--template <dir>`、`--force`、`--json` |
 | `olw domain new <domainId>` | 创建符合规范的领域文档 `domains/<domainId>/index.md`（`domain-index/v1`） | `--title <title>`、`--summary <text>`、`--aliases <csv>`、`--maintainers <csv>`、`--infra`、`--force`、`--wiki <dir>`、`--json` |
 | `olw scene new <sceneRef>` | 创建严格合规的 `scene-index/v1` 或 `infrastructure-index/v1`（自动锁定源码 `HEAD` SHA 并生成 `###` 链路模板，默认 `0.85` 草稿置信度以防未核实草稿自动合入） | `--title <title>`、`--kind <scene\|infrastructure>`、`--repo <dirOrName>`（可重复）、`--paths <csv>`、`--depends-on <csv>`、`--confidence <n>`、`--verified`、`--wiki <dir>`、`--json` |
@@ -329,7 +340,7 @@ olw eval logs --file examples/demo-wiki/eval/consumption-logs.json
 6. `get_relations` — 支持 `direction`、有界深度 `depth`（`1..5`）与 `visited` 防环跟踪的依赖关系查询。
 7. `validate_wiki` — 执行结构、Schema、必填章节、依赖图谱以及可选实时代码锚点校验（支持 `OLW_REPOS_DIR` 环境变量）。
 8. `analyze_diff_impact` — 结合本地源码仓检出目录，识别陈旧场景、失效锚点、远端跟踪分支漂移与受影响的 1 跳反向依赖（支持 `OLW_REPOS_DIR` 环境变量）。
-9. `evaluate_route_coverage` — 按目标核查证据与模态覆盖。
+9. `evaluate_route_coverage` — 对文件、报告、页码和证据类型的要求，逐项填入 `requests`。每项用 `source`、`sceneId` 或 `target` 标识，非空时可省略 `query`。
 10. `trace_references` — 在指定跳数和场景数内沿引用编号跨文档追踪。
 11. `verify_citations` — 核验引用是否指向已交付的场景、页码或锚点，以及逐字引文是否连续。
 12. `query_table_rows` — 按文本或行号读取 CSV/TSV 记录，可附带相邻行。`read_scene` 也接受 `rowQuery` 和 `rowRange`，省略筛选时按字符预算显示表格首尾。

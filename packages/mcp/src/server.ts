@@ -8,6 +8,7 @@ import {
   discoverDomains,
   discoverScenes,
   evaluateRouteCoverage,
+  RouteEvidenceRequestSchema,
   type LoadedWiki,
   type RelationsDirection,
   toPosixPath,
@@ -31,7 +32,7 @@ export { computeWikiFingerprint, type WikiMcpCacheStats } from "./cache-fingerpr
 export { DEFAULT_READ_SCENE_MAX_CHARS, wrapUntrustedWikiContent } from "./content-safety.js";
 export { allocateSceneAnchorHandles, formatRouteCoverageReport } from "./formatters.js";
 
-export const MCP_PACKAGE_VERSION = "0.2.21";
+export const MCP_PACKAGE_VERSION = "0.3.0";
 
 export interface WikiMcpServerOptions {
   wikiDir: string;
@@ -51,7 +52,7 @@ export const PROGRESSIVE_CONSUMPTION_INSTRUCTIONS = [
   "1. Query Wiki BEFORE Grepping Code: Always call discover_domains / discover_scenes FIRST before scanning codebases with rg, grep, or broad file searches.",
   '2. Short Keyword Queries & Claim Decomposition: Pass 1-3 core domain, feature, or code-symbol keywords to query (e.g. "高超音速", "settings_api", "check-in"), NEVER full natural-language sentences. For multi-claim or multi-report audits, pass one focused sub-query per required claim/entity in queries: [...] (e.g. ["AX-12 throughput", "AX-12 power draw", "BX-24 throughput"]) rather than concatenating unrelated claims into one string.',
   "3. Catalog Overview Fast-Path (Stop Early!): When the user asks what domains/scenes the wiki covers, discover_domains() + discover_scenes() ALREADY gives the complete catalog — summarize directly and DO NOT call read_scene on every scene!",
-  "4. Tier-0 Route Gate: For factual/report questions, call evaluate_route_coverage(query, queries?, targets?, requireModality?) once with claim-decomposed queries: [...]. Decision fast_path => answer from the listed scenes/evidence handles; escalate_to_agent => treat Missing Targets/Modalities as knowledge gaps and investigate live sources instead of guessing.",
+  "4. Tier-0 Route Gate: For factual/report questions, call evaluate_route_coverage once. Always parse file, report, page and modality references into requests: [...]. Attach pages, everyPage, modalities and visualHint to each item. Use queries for claim-decomposed discovery. Decision fast_path => answer from the listed scenes/evidence handles; escalate_to_agent => treat Missing Targets/Modalities as knowledge gaps and investigate live sources instead of guessing.",
   "5. Targeted Deep Read & Local Checkout Paths: Call read_scene (or batch read_scenes for 2-10 scenes) ONLY on the 1-3 task-relevant scenes; use chainId or detailName (sibling detail doc, from matchedChains/matchedDetails) to read just the pinpointed part. Expand direct dependsOn via get_relations (with a visited list and bounded depth), and use the reported localPath on Repositories/Sources to verify exact files (Assertion -> Live Evidence -> Verdict; never blind-crawl parent directories like '..' or drive roots!).",
   "6. Baseline Drift & Diff-Impact Fast-Path: Whenever checking what changed since the wiki's baseline commitIds, repository freshness, or direct/indirect scene blast radius, call analyze_diff_impact FIRST in 1 deterministic call instead of manually looping git rev-parse/git log across repositories.",
   "Citation & Verbatim Numeric/Unit Guardrail: Cite evidence with the exact [handle] labels (e.g. [FIG-1], [SEC-2]), assetId, and pageRange verbatim, and preserve every scopeNote qualifier — never broaden a figure/section claim beyond its scopeNote. Whenever citing financial, engineering, or statistical numbers across unit systems (e.g. million/billion -> 亿/万), ALWAYS retain the verbatim source figure and unit alongside any conversion (e.g. $250 million (2.5 亿美元); 1,000 million = 1 billion = 10 亿) so 10x unit slips never occur silently.",
@@ -376,10 +377,17 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
     {
       title: "Evaluate Route Coverage (Tier-0 Gate)",
       description:
-        "Deterministic Tier-0 gate: checks whether the wiki covers every target entity/designator and required target-x-section evidence modality (figure/table/section/code) at sufficient confidence. For multi-claim or multi-report audits, pass one focused sub-query per required claim/entity in queries: [...]. Returns Decision fast_path (answer from wiki with cited [handles] and verbatim source figures/units) or escalate_to_agent (treat gaps as unknown and investigate live sources).",
+        "Deterministic Tier-0 gate: checks whether the wiki covers every target entity/designator and required target-x-section evidence modality (figure/table/section/code) at sufficient confidence. Always populate requests: [...] using your language understanding when the user references files, reports, pages, or visual modalities. For multi-claim or multi-report audits, pass one focused sub-query per required claim/entity in queries: [...]. Returns Decision fast_path (answer from wiki with cited [handles] and verbatim source figures/units) or escalate_to_agent (treat gaps as unknown and investigate live sources).",
       inputSchema: {
         ...relationInputs,
-        query: z.string().min(1).describe("The user question or short keyword query"),
+        query: z.string().min(1).optional().describe("The user question or short keyword query"),
+        requests: z
+          .array(RouteEvidenceRequestSchema)
+          .max(20)
+          .optional()
+          .describe(
+            "Preferred LLM-parsed evidence requests. Supply the exact file, scene or entity, physical pages, everyPage and modalities for each item.",
+          ),
         queries: z
           .array(z.string().min(1))
           .optional()
@@ -417,28 +425,37 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
       query,
       queries,
       targets,
+      requests,
       requireModality,
       domainId,
       topK,
       minConfidence,
       ...relations
     }) => {
+      if (!query?.trim() && !requests?.length)
+        return textResult("Provide either query or a non-empty requests array.", true);
       const wiki = await resolveWiki();
       const trimmedDomain = domainId?.trim();
-      const result = evaluateRouteCoverage(wiki, {
-        expandRelations: expansion(relations),
-        query,
-        ...(queries && queries.length > 0 ? { queries } : {}),
-        ...(targets && targets.length > 0 ? { targets } : {}),
-        ...(requireModality && requireModality.length > 0 ? { requireModality } : {}),
-        ...(trimmedDomain ? { domainId: trimmedDomain } : {}),
-        ...(topK !== undefined ? { topK } : {}),
-        ...(minConfidence !== undefined ? { minConfidence } : {}),
-      });
+      try {
+        const result = evaluateRouteCoverage(wiki, {
+          expandRelations: expansion(relations),
+          query,
+          requests,
+          ...(queries && queries.length > 0 ? { queries } : {}),
+          ...(targets && targets.length > 0 ? { targets } : {}),
+          ...(requireModality && requireModality.length > 0 ? { requireModality } : {}),
+          ...(trimmedDomain ? { domainId: trimmedDomain } : {}),
+          ...(topK !== undefined ? { topK } : {}),
+          ...(minConfidence !== undefined ? { minConfidence } : {}),
+        });
 
-      const report = formatRouteCoverageReport(result);
-      const healthWarning = formatWikiHealthWarning(wiki);
-      return textResult(healthWarning ? `${healthWarning}\n${report}` : report);
+        const report = formatRouteCoverageReport(result, requests?.length);
+        const healthWarning = formatWikiHealthWarning(wiki);
+        return textResult(healthWarning ? `${healthWarning}\n${report}` : report);
+      } catch (err) {
+        if (!(err instanceof Error)) throw err;
+        return textResult(err.message, true);
+      }
     },
   );
 

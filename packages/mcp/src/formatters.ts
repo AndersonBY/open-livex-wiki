@@ -147,11 +147,19 @@ function formatEvidenceHandle(e: EvidenceHandleItem): string {
   return `[${e.handle}] ${e.sceneId}${e.sceneTitle ? ` (${e.sceneTitle})` : ""} | ${formatAnchorLocation(e)}${formatAnchorQualifiers(e)}`;
 }
 
-export function formatRouteCoverageReport(result: RouteCoverageResult): string {
-  const totalTargets = result.coveredTargets.length + result.missingTargets.length;
+export function formatRouteCoverageReport(
+  result: RouteCoverageResult,
+  requestCount?: number,
+): string {
+  const totalTargets =
+    requestCount ||
+    result.coveredTargets.length +
+      result.missingTargets.length +
+      Object.keys(result.ambiguousSources ?? {}).length;
   const lines: string[] = [
     `Decision: ${result.decision}`,
     `Coverage: ${result.coveredTargets.length}/${totalTargets} target(s) (ratio=${result.coverageRatio}) | matchedScenes=${result.matchedScenes.length} | evidenceHandles=${result.evidenceHandles.length}`,
+    "Resolution Mode: " + result.resolutionMode,
     "Reasons:",
     ...result.reasons.map((r) => `  - ${escapeUntrustedBoundaryTags(r)}`),
     `Covered Targets (${result.coveredTargets.length}): ${
@@ -162,6 +170,16 @@ export function formatRouteCoverageReport(result: RouteCoverageResult): string {
     }`,
     `Modalities: required=[${result.requiredModalities.join(", ")}] satisfied=[${result.satisfiedModalities.join(", ")}] missing=[${result.missingModalities.join(", ")}]`,
   ];
+  if (result.ambiguousSources) {
+    lines.push("Ambiguous Sources:");
+    for (const [source, paths] of Object.entries(result.ambiguousSources))
+      lines.push(
+        "  - " +
+          escapeUntrustedBoundaryTags(source) +
+          ": " +
+          paths.map((p) => escapeUntrustedBoundaryTags(p)).join(", "),
+      );
+  }
   if (result.ambiguousVisualSceneIds?.length)
     lines.push("Ambiguous Visual Candidates: " + result.ambiguousVisualSceneIds.join(", "));
   if (result.lowConfidenceScenes.length > 0) {

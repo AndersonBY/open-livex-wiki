@@ -1,7 +1,7 @@
 import type { Anchor } from "../types.js";
 import { extractDesignatorMentions, sourceYearMentions } from "../discover/designators.js";
 import { escapeRegExp } from "../utils/regexp.js";
-import { documentExtension } from "./targets.js";
+import { documentExtension } from "./source-files.js";
 import {
   describeFacet,
   extractVisualFacets,
@@ -37,6 +37,7 @@ interface VisualName {
 }
 
 export interface VisualQuery {
+  strict?: boolean;
   names: VisualName[];
   terms: string[];
   requiredUnits: string[];
@@ -233,7 +234,7 @@ export function anchorSatisfiesVisualQuery(
   const units = extractCanonicalUnits(text);
   for (const unit of query.excludedUnits)
     if (units.includes(unit)) reasons.push(`excluded unit ${unit.toUpperCase()}`);
-  if (sceneVisuals.some((a) => a.caption)) {
+  if (query.strict || sceneVisuals.some((a) => a.caption)) {
     const facets = extractVisualFacets(text, true);
     for (const category of facetCategories)
       for (const value of query.facets[category])
@@ -261,7 +262,9 @@ export function anchorSatisfiesVisualQuery(
         reasons.push(`missing metric ${concept.replaceAll("_", " ")}`);
     }
   }
-  const names = query.names.filter((name) => name.kind === kind && enforceName(name, sceneVisuals));
+  const names = query.names.filter(
+    (name) => name.kind === kind && (query.strict || enforceName(name, sceneVisuals)),
+  );
   if (names.length && !names.some((name) => identifies(anchor, name)))
     reasons.push(`missing ${names.map((n) => n.label).join(" or ")}`);
   return { ok: !reasons.length, reasons };
@@ -273,7 +276,9 @@ export function missingVisualRequirements(
   visuals: readonly Anchor[],
   aligned: readonly Anchor[],
 ): string[] {
-  const names = query.names.filter((name) => name.kind === kind && enforceName(name, visuals));
+  const names = query.names.filter(
+    (name) => name.kind === kind && (query.strict || enforceName(name, visuals)),
+  );
   const eligible = aligned.filter(
     (anchor) => anchorSatisfiesVisualQuery(anchor, kind, query, visuals).ok,
   );

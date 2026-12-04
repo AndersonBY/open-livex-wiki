@@ -208,10 +208,11 @@ it.each(["pdf", "doc", "docx", "md", "markdown", "txt", "csv", "tsv"])(
     const otherFile = "My" + file;
     expect(targets(otherFile).map((t) => t.label)).toEqual([otherFile]);
     expect(matchesTarget(otherFile, target!)).toBe(false);
-    for (const text of ["foo." + file, file + ".bak"]) {
-      expect(targets(text)).toEqual([]);
-      expect(matchesTarget(text, target!)).toBe(false);
-    }
+    const dotted = "foo." + file;
+    expect(targets(dotted).map((t) => t.label)).toEqual([dotted]);
+    expect(matchesTarget(dotted, target!)).toBe(false);
+    expect(targets(file + ".bak")).toEqual([]);
+    expect(matchesTarget(file + ".bak", target!)).toBe(false);
     expect(targets("https://example.org/" + file)).toEqual([]);
   },
 );
