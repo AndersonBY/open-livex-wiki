@@ -18,41 +18,32 @@ export function matchCitationPage(
   quote: string,
   locate: (text: string) => ReturnType<typeof findQuoteSpan>,
 ) {
-  let span = locate(page);
-  let rawCore: string | undefined;
-  if (!span && entry && quote.includes("\r\n")) {
-    rawCore = restoreCrlf(page, entry.cr);
-    const raw = locate(rawCore);
-    if (!raw) return;
-    const start = raw.charOffset,
-      end = start + raw.length;
-    const splitsCrlf = (i: number) => rawCore![i - 1] === "\r" && rawCore![i] === "\n";
-    if (splitsCrlf(start) || splitsCrlf(end)) return;
-    const lfOffset = (i: number) => i - entry.cr.filter((c, j) => c + j < i).length;
-    span = rawSpan(page, lfOffset(start), lfOffset(end));
-  }
-  if (!span) return;
-  const start = span.charOffset,
-    end = start + span.length;
+  const rawCore = entry ? restoreCrlf(page, entry.cr) : page;
+  const raw = locate(rawCore);
+  if (!raw) return;
+  const start = raw.charOffset;
+  const end = start + raw.length;
+  const exactMatch = rawCore.slice(start, end) === quote;
   const location: CitationMatchedLocation = {
     kind: "page",
     page: pageNumber,
     carrier: "pages_detail",
     lineEnding: "lf",
-    ...span,
+    ...raw,
   };
-  let exactMatch = page.slice(start, end) === quote;
-  if (entry) {
-    const rawOffset = (i: number) => i + entry.cr.filter((c) => c < i).length;
-    const rawStart = rawOffset(start),
-      rawEnd = rawOffset(end);
-    location.rawPageCharOffset = entry.leadTrim + rawStart;
-    location.rawPageLength = rawEnd - rawStart;
-    location.rawSourceCharOffset = entry.rawStart + location.rawPageCharOffset;
-    if (!exactMatch && quote.includes("\r\n")) {
-      rawCore ??= restoreCrlf(page, entry.cr);
-      exactMatch = rawCore.slice(rawStart, rawEnd) === quote;
-    }
-  }
-  return { location, exactMatch };
+  if (!entry) return { location, exactMatch };
+
+  const splitsCrlf = (i: number) => rawCore[i - 1] === "\r" && rawCore[i] === "\n";
+  if (splitsCrlf(start) || splitsCrlf(end)) return;
+  const lfOffset = (i: number) => i - entry.cr.filter((c, j) => c + j < i).length;
+  return {
+    exactMatch,
+    location: {
+      ...location,
+      ...rawSpan(page, lfOffset(start), lfOffset(end)),
+      rawPageCharOffset: entry.leadTrim + start,
+      rawPageLength: raw.length,
+      rawSourceCharOffset: entry.rawStart + entry.leadTrim + start,
+    },
+  };
 }

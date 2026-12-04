@@ -1,6 +1,6 @@
 import { type findQuoteSpan, rawSpan } from "./citation-provenance.js";
 import { verbatimSourceDoc } from "./verbatim-source.js";
-import { sourcePages, sourcePagesWithRawMap } from "./source-pages.js";
+import { isMultiPageScene, sourcePages, sourcePagesWithRawMap } from "./source-pages.js";
 import { matchCitationPage } from "./citation-page.js";
 import { findExactTableRecord, tableRecordAt, sceneTableSource } from "./tabular-query.js";
 import { scanMarkdownDocument } from "./utils/markdown-scanner.js";
@@ -14,18 +14,6 @@ import type {
 export function singlePage(scene: SceneDoc) {
   const page = /^p-0*(\d+)$/i.exec(scene.sceneId)?.[1];
   return page === undefined ? undefined : `${scene.domainId}:${Number(page)}`;
-}
-
-export function isMultiPageScene(scene: SceneDoc) {
-  if (scene.frontmatter.sources?.some((source) => (source.pageCount ?? 0) > 1)) return true;
-  let first: number | undefined;
-  for (const { pageRange } of scene.frontmatter.anchors ?? []) {
-    if (!pageRange) continue;
-    if (pageRange[0] !== pageRange[1] || (first !== undefined && first !== pageRange[0]))
-      return true;
-    first = pageRange[0];
-  }
-  return false;
 }
 
 export function soleScenePageRef(scene: SceneDoc) {
@@ -107,7 +95,7 @@ const prose = (s: SceneDoc) => [
   ...s.details.map((d) => d.content),
 ];
 type QuoteMatch = (fields: (string | undefined)[]) => boolean;
-type Locate = (field: string) => ReturnType<typeof findQuoteSpan>;
+type Locate = (field: string, carrier?: "normalized_pages") => ReturnType<typeof findQuoteSpan>;
 
 function hasBacking(scene: SceneDoc) {
   return Boolean(verbatimSourceDoc(scene) || sourcePages(scene) || sceneTableSource(scene));
@@ -301,6 +289,8 @@ function backedMatch(
     pages = pageDetail?.pages,
     table = sceneTableSource(scene),
     source = verbatimSourceDoc(scene);
+  // Joining projected pages loses the original form feeds and line endings.
+  const joinedCarrier = pageDetail?.rawMap ? "normalized_pages" : undefined;
   const range = anchor?.pageRange;
   const multi = isMultiPageScene(scene);
   const scopedPage = page !== undefined && multi;
@@ -329,7 +319,7 @@ function backedMatch(
         first < range[0] ||
         last > range[1] ||
         (!pages.slice(first - 1, last).some((_, i) => onPage(first + i)) &&
-          !locate(pages.slice(first - 1, last).join("\n")))
+          !locate(pages.slice(first - 1, last).join("\n"), joinedCarrier))
       )
         return;
     }
@@ -366,7 +356,7 @@ function backedMatch(
     }
     if (first < last) {
       const joined = pages.slice(first - 1, last).join("\n");
-      const span = locate(joined);
+      const span = locate(joined, joinedCarrier);
       if (span) {
         let p = first,
           begin = 0;
@@ -374,20 +364,21 @@ function backedMatch(
           begin += pages[p - 1]!.length + 1;
           p++;
         }
-        return {
-          exactMatch: false,
-          location: {
-            kind: "page",
-            carrier: "pages_detail",
-            lineEnding: "lf",
-            page: p,
-            ...rawSpan(
-              joined.slice(begin),
-              span.charOffset - begin,
-              span.charOffset - begin + span.length,
-            ),
-          },
-        };
+        if (span.charOffset + span.length > begin + pages[p - 1]!.length)
+          return {
+            exactMatch: false,
+            location: {
+              kind: "page",
+              carrier: "pages_detail",
+              lineEnding: "lf",
+              page: p,
+              ...rawSpan(
+                joined.slice(begin),
+                span.charOffset - begin,
+                span.charOffset - begin + span.length,
+              ),
+            },
+          };
       }
     }
   }

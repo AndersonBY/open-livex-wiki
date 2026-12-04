@@ -1,6 +1,18 @@
 import { z } from "zod";
 import type { SceneDoc, SourcePageRawMapEntry } from "./types.js";
 
+export function isMultiPageScene(scene: SceneDoc) {
+  if (scene.frontmatter.sources?.some((source) => (source.pageCount ?? 0) > 1)) return true;
+  let first: number | undefined;
+  for (const { pageRange } of scene.frontmatter.anchors ?? []) {
+    if (!pageRange) continue;
+    if (pageRange[0] !== pageRange[1] || (first !== undefined && first !== pageRange[0]))
+      return true;
+    first = pageRange[0];
+  }
+  return false;
+}
+
 const offset = z.number().int().nonnegative();
 const pageMapSchema = z.array(
   z.object({ rawStart: offset, leadTrim: offset, cr: z.array(offset) }),

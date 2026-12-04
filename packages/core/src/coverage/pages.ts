@@ -1,5 +1,15 @@
 import type { Anchor, SceneDoc } from "../types.js";
 import { sourcePages } from "../source-pages.js";
+import { targetClauses } from "./subqueries.js";
+import type { ResolvedCoverageTarget } from "./targets.js";
+
+export function anchorMatchesPages(anchor: Anchor, pages: ReadonlySet<number>) {
+  if (!pages.size) return true;
+  if (!anchor.pageRange) return false;
+  const [first, last] = anchor.pageRange;
+  for (const page of pages) if (page >= first && page <= last) return true;
+  return false;
+}
 
 export function isScannedPageAnchor(anchor: Anchor) {
   return (
@@ -9,7 +19,6 @@ export function isScannedPageAnchor(anchor: Anchor) {
   );
 }
 
-// Only pages that distinguish an actual scan need materializing, even for a very long query range.
 export function extractQueriedPages(
   texts: readonly string[],
   scanRanges?: readonly [number, number][],
@@ -29,14 +38,39 @@ export function extractQueriedPages(
         if (first < 1 || last < first || !Number.isSafeInteger(last)) continue;
         pages.add(first);
         if (first === last) continue;
-        if (scanRanges) {
+        if (last - first <= 500) {
+          for (let page = first + 1; page <= last; page++) pages.add(page);
+        } else if (scanRanges) {
           for (const [a, b] of scanRanges)
             if (a <= last && first <= b) pages.add(Math.max(a, first));
-        } else for (let page = first + 1; page <= last; page++) pages.add(page);
+        }
       }
     }
   }
   return pages;
+}
+
+export function resolveTargetQueriedPages(
+  texts: readonly string[],
+  targets: readonly ResolvedCoverageTarget[],
+  fallbackPages: ReadonlySet<number>,
+  scanRanges?: readonly [number, number][],
+) {
+  const result = new Map<ResolvedCoverageTarget, Set<number>>();
+  if (targets.length <= 1 || !fallbackPages.size) return result;
+  const clauses = targetClauses(texts, targets).map(({ text, owners }) => ({
+    owners,
+    pages: extractQueriedPages([text], scanRanges),
+  }));
+  for (const target of targets) {
+    const own = clauses.filter((clause) => clause.pages.size && clause.owners.includes(target));
+    const exclusive = own.filter((clause) => clause.owners.length === 1);
+    const pages = new Set(
+      (exclusive.length ? exclusive : own).flatMap((clause) => [...clause.pages]),
+    );
+    if (pages.size) result.set(target, pages);
+  }
+  return result;
 }
 
 export function matchesScanPage(anchor: Anchor, pages: ReadonlySet<number>) {
@@ -115,8 +149,5 @@ export function hybridPageNeedsPixelInspection(
 }
 
 export function matchesRenderedPage(anchor: Anchor, pages: ReadonlySet<number>) {
-  if (!isRenderedPageAnchor(anchor) || !anchor.pageRange) return false;
-  const [first, last] = anchor.pageRange;
-  for (const page of pages) if (page >= first && page <= last) return true;
-  return false;
+  return pages.size > 0 && isRenderedPageAnchor(anchor) && anchorMatchesPages(anchor, pages);
 }

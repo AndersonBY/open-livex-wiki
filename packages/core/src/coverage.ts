@@ -13,19 +13,25 @@ import {
 import { resolveTargetVisualQueries, visualSentences } from "./coverage/subqueries.js";
 import {
   extractQueriedPages,
+  resolveTargetQueriedPages,
   isRenderedPageAnchor,
   isHybridPageAnchor,
   hybridPageNeedsPixelInspection,
   matchesRenderedPage,
   matchesScanPage,
 } from "./coverage/pages.js";
+import {
+  detectRequiredModalities,
+  requestsPixelInspection,
+  sceneSatisfiesModality,
+  visualsFor,
+} from "./coverage/modalities.js";
 import { buildEvidenceHandles } from "./coverage/handles.js";
 import {
   identifies,
   prepareVisualQuery,
   anchorSatisfiesVisualQuery,
   missingVisualRequirements,
-  visualAnchor,
   type VisualQuery,
 } from "./coverage/visuals.js";
 import type {
@@ -33,177 +39,8 @@ import type {
   LoadedWiki,
   RouteCoverageOptions,
   RouteCoverageResult,
-  RouteModality,
   SceneDoc,
 } from "./types.js";
-
-const FIGURE_MODALITY_EN_REGEX =
-  /\b(?:figures?|fig\.?|charts?|graphs?|plots?|scatter(?:\s+plots?)?|histograms?|diagrams?)\b/i;
-const PIXEL_INSPECTION_EN_REGEX =
-  /\b(?:inspect|verify|check|examine|read)\s+(?:against\s+)?(?:the\s+)?(?:original|raw)\s+(?:[a-z0-9_-]+\s+){0,2}(?:images?|figures?|fig\.?|charts?|graphs?|plots?|scatter(?:\s+plots?)?|histograms?|diagrams?|photos?|scans?|pixels?)\b|\bread\s+(?:the\s+)?raw\s+(?:images?|pixels?)\b|\bwhat\b[^.!?\n]{0,80}\bin\s+(?:the\s+)?(?:original|raw)\s+(?:[a-z0-9_-]+\s+){0,2}(?:images?|figures?|fig\.?|charts?|graphs?|plots?|scatter(?:\s+plots?)?|histograms?|diagrams?|photos?|scans?)\b/i;
-const ORIGINAL_FIGURE_EN_REGEX =
-  /\b(?:original|raw)\s+(?:[a-z0-9_-]+\s+){0,2}(?:images?|figures?|fig\.?|charts?|graphs?|plots?|scatter(?:\s+plots?)?|histograms?|diagrams?|photos?|scans?)\b/i;
-const ORIGINAL_VISUAL_CJK_REGEX =
-  /(?:原图|原始(?:图[像片表]?|散点图|走势图|柱状图|条形图|折线图)|本页原图)/;
-const PIXEL_INSPECTION_CJK_REGEX =
-  /(?:检查|核对|查看|实读|读取|查)\s*(?:本页)?(?:原图|原始(?:图[像片表]?|散点图|走势图|柱状图|条形图|折线图)|像素)/;
-const FIGURE_MODALITY_CJK_REGEX = /(?:原图|图题|图表|配图|条形图|柱状图|折线图|散点图|走势图)/;
-
-const TABLE_MODALITY_EN_REGEX = /\btables?\b/i;
-const TABLE_MODALITY_CJK_REGEX = /数据表/;
-
-const MARKDOWN_IMAGE_REGEX = /!\[[^\]]*\]\([^)\s]+(?:\s+"[^"]*")?\)/;
-
-const PENDING_HEADING_REGEX =
-  /^ {0,3}#{1,6}\s+(?:4\s*[.、:：)\]]\s*)?(?:待确认项|Pending Confirmations)(?:$|\s|[:：(/（-])/i;
-const ANY_HEADING_REGEX = /^ {0,3}#{1,6}\s+\S/;
-const GFM_TABLE_SEP_REGEX = /^\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?$/;
-
-function stripFencedCodeBlocks(markdown: string): string {
-  const lines = markdown.split(/\r?\n/);
-  const out: string[] = [];
-  let inFence = false;
-  let fenceChar = "";
-  let fenceLen = 0;
-
-  for (const rawLine of lines) {
-    if (!inFence) {
-      const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(rawLine);
-      if (open?.[1] && !(open[1][0] === "`" && (open[2] ?? "").includes("`"))) {
-        inFence = true;
-        fenceChar = open[1][0] ?? "`";
-        fenceLen = open[1].length;
-        continue;
-      }
-      out.push(rawLine);
-    } else {
-      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(rawLine);
-      if (close?.[1] && close[1][0] === fenceChar && close[1].length >= fenceLen) {
-        inFence = false;
-      }
-    }
-  }
-
-  return out.join("\n");
-}
-
-function hasProseMarkdownTable(markdown: string): boolean {
-  const withoutCode = stripFencedCodeBlocks(markdown);
-  const lines = withoutCode.split(/\r?\n/);
-  let inPendingSection = false;
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] ?? "";
-    if (ANY_HEADING_REGEX.test(line)) {
-      inPendingSection = PENDING_HEADING_REGEX.test(line.trim());
-      continue;
-    }
-    if (inPendingSection) {
-      continue;
-    }
-    const trimmed = line.trim();
-    if (GFM_TABLE_SEP_REGEX.test(trimmed)) {
-      const prev = (lines[i - 1] ?? "").trim();
-      const next = (lines[i + 1] ?? "").trim();
-      if (prev.includes("|") && next.includes("|")) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-function hasMarkdownImage(markdown: string): boolean {
-  const withoutCode = stripFencedCodeBlocks(markdown);
-  return MARKDOWN_IMAGE_REGEX.test(withoutCode);
-}
-
-function sceneSatisfiesModality(scene: SceneDoc, modality: RouteModality): boolean {
-  const anchors = scene.frontmatter.anchors ?? [];
-  switch (modality) {
-    case "figure": {
-      if (anchors.some((anchor) => visualAnchor(anchor, modality))) {
-        return true;
-      }
-      if (
-        hasMarkdownImage(scene.content) ||
-        scene.details.some((d) => hasMarkdownImage(d.content))
-      ) {
-        return true;
-      }
-      return false;
-    }
-    case "table": {
-      if (anchors.some((anchor) => visualAnchor(anchor, modality))) {
-        return true;
-      }
-      if (
-        hasProseMarkdownTable(scene.content) ||
-        scene.details.some((d) => hasProseMarkdownTable(d.content))
-      ) {
-        return true;
-      }
-      return false;
-    }
-    case "section": {
-      return anchors.some(
-        (a) =>
-          a.kind === "section" ||
-          a.kind === "document" ||
-          a.pageRange !== undefined ||
-          Boolean(a.sectionTitle),
-      );
-    }
-    case "code": {
-      return (
-        scene.frontmatter.repositories.length > 0 ||
-        anchors.some(
-          (a) =>
-            Boolean(a.repo) ||
-            a.kind === "interface" ||
-            a.kind === "class" ||
-            a.kind === "function" ||
-            a.kind === "config",
-        )
-      );
-    }
-  }
-}
-
-function detectRequiredModalities(
-  texts: readonly string[],
-  explicitModalities?: ReadonlyArray<RouteModality>,
-): RouteModality[] {
-  const ordered: RouteModality[] = [];
-  const add = (m: RouteModality): void => {
-    if (!ordered.includes(m)) {
-      ordered.push(m);
-    }
-  };
-
-  for (const m of explicitModalities ?? []) {
-    add(m);
-  }
-
-  for (const text of texts) {
-    if (!text) {
-      continue;
-    }
-    if (
-      FIGURE_MODALITY_EN_REGEX.test(text) ||
-      FIGURE_MODALITY_CJK_REGEX.test(text) ||
-      ORIGINAL_VISUAL_CJK_REGEX.test(text) ||
-      ORIGINAL_FIGURE_EN_REGEX.test(text)
-    ) {
-      add("figure");
-    }
-    if (TABLE_MODALITY_EN_REGEX.test(text) || TABLE_MODALITY_CJK_REGEX.test(text)) {
-      add("table");
-    }
-  }
-
-  return ordered;
-}
 
 /**
  * Deterministic Tier-0 Route Coverage & Escalation Gate (`fast_path` vs `escalate_to_agent`).
@@ -216,9 +53,7 @@ export function evaluateRouteCoverage(
 ): RouteCoverageResult {
   const minConfidence = options.minConfidence ?? 0.7;
   const queryTexts = [options.query, ...(options.queries ?? [])];
-  let requiresLivePixelInspection = queryTexts.some(
-    (text) => PIXEL_INSPECTION_EN_REGEX.test(text) || PIXEL_INSPECTION_CJK_REGEX.test(text),
-  );
+  let requiresLivePixelInspection = queryTexts.some(requestsPixelInspection);
 
   const requiredModalities = detectRequiredModalities(queryTexts, options.requireModality);
   const needsVisual = requiredModalities.includes("figure") || requiredModalities.includes("table");
@@ -270,8 +105,21 @@ export function evaluateRouteCoverage(
   };
   const matchedScenes = discoverScenes(wiki, { ...discoveryBase, limit: effectiveTopK });
 
+  const files = resolvedTargets.filter((target) => target.sourceFile);
+  const allFiles = files.length > 0 && files.length === resolvedTargets.length;
+  const withinFiles = (items: typeof matchedScenes) =>
+    allFiles
+      ? items.filter((item) => {
+          const identity = sourceIdentity(wiki.scenes.get(item.id)!);
+          return files.some((target) => target.literalDesignator!.test(identity));
+        })
+      : items;
+  const evidenceScenes = withinFiles(matchedScenes);
+
   function targetMatch(scene: SceneDoc, target: ResolvedCoverageTarget) {
-    if (matchesTarget(sourceIdentity(scene), target)) return "source";
+    const identity = sourceIdentity(scene);
+    if (target.sourceFile) return target.literalDesignator!.test(identity) ? "source" : undefined;
+    if (matchesTarget(identity, target)) return "source";
     const data = inspectSceneCoverageData(wiki, scene.id)!;
     if (matchesTarget(data.allTextLower, target, data.designators)) return "text";
   }
@@ -288,7 +136,7 @@ export function evaluateRouteCoverage(
     const locatedDocs: SceneDoc[] = [];
     const sectionMatches = new Map<string, Anchor[]>();
     let matchedSource = false;
-    for (const item of matchedScenes) {
+    for (const item of evidenceScenes) {
       const scene = wiki.scenes.get(item.id)!;
       const meta = scene.frontmatter;
       const anchors = meta.anchors ?? [];
@@ -346,17 +194,9 @@ export function evaluateRouteCoverage(
         : 0
       : Number((coveredTargets.length / resolvedTargets.length).toFixed(4));
 
-  // Evaluate modalities across target-covering scenes when targets matched, otherwise across all matchedScenes
-  const modalityCandidateScenes: SceneDoc[] = [];
-  for (const item of matchedScenes) {
-    if (coveringSceneIds.size > 0 && !coveringSceneIds.has(item.id)) {
-      continue;
-    }
-    const scene = wiki.scenes.get(item.id);
-    if (scene) {
-      modalityCandidateScenes.push(scene);
-    }
-  }
+  const modalityCandidateScenes = evidenceScenes
+    .filter((item) => !coveringSceneIds.size || coveringSceneIds.has(item.id))
+    .map((item) => wiki.scenes.get(item.id)!);
 
   const satisfiedModalities: string[] = [];
   const missingModalities: string[] = [];
@@ -366,12 +206,44 @@ export function evaluateRouteCoverage(
   const scopeTargets = covered.filter((target) => scoped.has(target));
   const sourceTargets = covered.filter((target) => !scoped.has(target));
 
+  const sourcesByScene = new Map<string, ResolvedCoverageTarget[]>();
+  for (const source of sourceTargets)
+    for (const scene of covering.get(source)!) {
+      const list = sourcesByScene.get(scene.id) ?? [];
+      list.push(source);
+      sourcesByScene.set(scene.id, list);
+    }
+
+  const scanRanges = modalityCandidateScenes.flatMap((scene) =>
+    (scene.frontmatter.anchors ?? []).flatMap((a) =>
+      isRenderedPageAnchor(a) && a.pageRange ? [a.pageRange] : [],
+    ),
+  );
+  const queriedPages = extractQueriedPages(queryTexts, scanRanges);
+  const targetQueriedPages = resolveTargetQueriedPages(
+    queryTexts,
+    resolvedTargets,
+    queriedPages,
+    scanRanges,
+  );
+  const pagesForScene = (scene: SceneDoc, source?: ResolvedCoverageTarget): ReadonlySet<number> => {
+    const explicit = source && targetQueriedPages.get(source);
+    if (explicit) return explicit;
+    if (targetQueriedPages.size) {
+      const pages = new Set(
+        (sourcesByScene.get(scene.id) ?? []).flatMap((target) => [
+          ...(targetQueriedPages.get(target) ?? []),
+        ]),
+      );
+      if (pages.size) return pages;
+    }
+    return queriedPages;
+  };
+
   for (const mod of requiredModalities) {
     let satisfied: boolean;
     if (mod === "figure" || mod === "table") {
       const gaps: string[] = [];
-      const visualsFor = (scene: SceneDoc) =>
-        (scene.frontmatter.anchors ?? []).filter((anchor) => visualAnchor(anchor, mod));
       const evaluateVisuals = (
         label: string,
         visuals: Anchor[],
@@ -381,10 +253,14 @@ export function evaluateRouteCoverage(
         const missing = missingVisualRequirements(vq, mod, visuals, aligned);
         return { ok: !missing.length, gaps: missing.map((reason) => `${label} (${reason})`) };
       };
-      const sceneQualifiesUnscoped = (scene: SceneDoc, vq: VisualQuery) => {
-        if (!sceneSatisfiesModality(scene, mod)) return { ok: false, gaps: [scene.id] };
+      const sceneQualifiesUnscoped = (
+        scene: SceneDoc,
+        vq: VisualQuery,
+        pages: ReadonlySet<number>,
+      ) => {
+        if (!sceneSatisfiesModality(scene, mod, pages)) return { ok: false, gaps: [scene.id] };
         if (!vq.hasVisualIntent) return { ok: true, gaps: [] };
-        const visuals = visualsFor(scene);
+        const visuals = visualsFor(scene, mod, pages);
         if (!visuals.length) return { ok: false, gaps: [scene.id] };
         return evaluateVisuals(scene.id, visuals, visuals, vq);
       };
@@ -392,11 +268,12 @@ export function evaluateRouteCoverage(
         scene: SceneDoc,
         target: ResolvedCoverageTarget,
         vq: VisualQuery,
+        pages: ReadonlySet<number>,
       ) => {
         const label = `${scene.id}: ${target.label}`;
         const scope = scopes.get(scene.id)?.find((s) => s.target === target);
         if (!scope) return { ok: false, gaps: [label] };
-        const visuals = visualsFor(scene);
+        const visuals = visualsFor(scene, mod, pages);
         const aligned = visuals.filter((anchor) => aligns(anchor, scope));
         if (!aligned.length) return { ok: false, gaps: [label] };
         return evaluateVisuals(label, visuals, aligned, vq);
@@ -410,11 +287,12 @@ export function evaluateRouteCoverage(
         let bestRank = -1;
         let bestGaps = source ? [source.label] : [];
         for (const scene of scenes) {
+          const pages = pagesForScene(scene, source ?? target);
           const result = target
-            ? sceneQualifiesForScope(scene, target, vq)
-            : sceneQualifiesUnscoped(scene, vq);
+            ? sceneQualifiesForScope(scene, target, vq, pages)
+            : sceneQualifiesUnscoped(scene, vq, pages);
           if (result.ok) return;
-          const visuals = visualsFor(scene);
+          const visuals = visualsFor(scene, mod, pages);
           const hasTitle = vq.names.some(
             (name) => name.kind === mod && visuals.some((anchor) => identifies(anchor, name)),
           );
@@ -471,23 +349,17 @@ export function evaluateRouteCoverage(
     }
   }
 
-  const queriedPages = extractQueriedPages(
-    queryTexts,
-    modalityCandidateScenes.flatMap((scene) =>
-      (scene.frontmatter.anchors ?? []).flatMap((a) =>
-        isRenderedPageAnchor(a) && a.pageRange ? [a.pageRange] : [],
-      ),
-    ),
-  );
   const triggered = new Set<Anchor>();
   const reasons: string[] = [...modalityReasons];
   for (const scene of modalityCandidateScenes) {
+    const scenePages = pagesForScene(scene);
     for (const anchor of scene.frontmatter.anchors ?? []) {
       if (
-        matchesScanPage(anchor, queriedPages) ||
+        matchesScanPage(anchor, scenePages) ||
         (isHybridPageAnchor(anchor) &&
-          matchesRenderedPage(anchor, queriedPages) &&
-          hybridPageNeedsPixelInspection(scene, anchor, queryTexts))
+          matchesRenderedPage(anchor, scenePages) &&
+          (requiredModalities.includes("figure") ||
+            hybridPageNeedsPixelInspection(scene, anchor, queryTexts)))
       ) {
         requiresLivePixelInspection = true;
         triggered.add(anchor);
@@ -503,14 +375,14 @@ export function evaluateRouteCoverage(
     )
       requiresLivePixelInspection = true;
     if (requiredModalities.includes("figure")) {
-      const figures = (scene.frontmatter.anchors ?? []).filter(
+      const figures = visualsFor(scene, "figure", scenePages).filter(
         (anchor) => anchor.kind === "figure",
       );
       const sceneScopes = scopes.get(scene.id);
       for (const anchor of figures) {
         if (
           anchor.caption ||
-          (queriedPages.size && isRenderedPageAnchor(anchor) && !triggered.has(anchor))
+          (scenePages.size && isRenderedPageAnchor(anchor) && !triggered.has(anchor))
         )
           continue;
         const legacyBookmark =
@@ -586,14 +458,6 @@ export function evaluateRouteCoverage(
     );
   }
 
-  const sourcesByScene = new Map<string, ResolvedCoverageTarget[]>();
-  for (const source of sourceTargets)
-    for (const scene of covering.get(source)!) {
-      const list = sourcesByScene.get(scene.id) ?? [];
-      list.push(source);
-      sourcesByScene.set(scene.id, list);
-    }
-
   const request = options.queries?.length ? options.queries.join("\n") : options.query;
   const lower = request.toLowerCase();
   const targetOrderMap = new Map(
@@ -630,25 +494,27 @@ export function evaluateRouteCoverage(
       ),
       targetVisualQueries,
       sourcesByScene,
-      queriedPages,
+      pagesForScene,
       requiresLivePixelInspection,
       targetOrderMap,
       triggered,
     );
 
-  const evidenceHandles = handlesFor(matchedScenes, covering);
+  const evidenceHandles = handlesFor(evidenceScenes, covering);
   let ambiguousVisualSceneIds: string[] | undefined;
   if (requiresLivePixelInspection || requiredModalities.includes("figure")) {
     const discoveredScenes =
       effectiveTopK < 6 ? discoverScenes(wiki, { ...discoveryBase, limit: 6 }) : matchedScenes;
-    const extra = discoveredScenes.slice(matchedScenes.length).map((s) => wiki.scenes.get(s.id)!);
+    const extra = withinFiles(discoveredScenes.slice(matchedScenes.length)).map(
+      (s) => wiki.scenes.get(s.id)!,
+    );
     let probeCovering = covering,
       probeHandles = evidenceHandles;
     if (extra.length) {
       probeCovering = new Map();
       for (const [target, owners] of covering)
         probeCovering.set(target, [...owners, ...extra.filter((s) => targetMatch(s, target))]);
-      probeHandles = handlesFor(discoveredScenes, probeCovering);
+      probeHandles = handlesFor(withinFiles(discoveredScenes), probeCovering);
     }
     ambiguousVisualSceneIds = ambiguousVisualCandidates(
       wiki,
