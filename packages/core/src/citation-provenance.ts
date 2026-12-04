@@ -80,22 +80,31 @@ export function rawSpan(raw: string, start: number, end: number) {
   };
 }
 
+function splitsCrlf(text: string, index: number): boolean {
+  return text[index - 1] === "\r" && text[index] === "\n";
+}
+
 export function findQuoteSpan(
   rawField: string,
   rawQuote: string,
   options: Pick<VerifyEvidenceCitationsOptions, "normalizeWhitespace"> = {},
 ) {
   if (!rawQuote.trim()) return;
-  if (options.normalizeWhitespace === false) {
-    const i = rawField.indexOf(rawQuote);
-    return i < 0 ? undefined : rawSpan(rawField, i, i + rawQuote.length);
-  }
-  const quote = rawQuote.replace(accents, accentText).normalize("NFKC").replace(/\s+/g, " ").trim();
-  const passage = quote.length >= 30 && quote.split(" ").length >= 5;
+  const strict = options.normalizeWhitespace === false;
+  const quote = strict
+    ? rawQuote
+    : rawQuote.replace(accents, accentText).normalize("NFKC").replace(/\s+/g, " ").trim();
+  const passage = !strict && quote.length >= 30 && quote.split(" ").length >= 5;
   for (let i = rawField.indexOf(rawQuote); i >= 0; i = rawField.indexOf(rawQuote, i + 1)) {
-    if (!passage || bounded(rawField, i, i + rawQuote.length - 1))
-      return rawSpan(rawField, i, i + rawQuote.length);
+    const end = i + rawQuote.length;
+    if (
+      !splitsCrlf(rawField, i) &&
+      !splitsCrlf(rawField, end) &&
+      (!passage || bounded(rawField, i, end - 1))
+    )
+      return rawSpan(rawField, i, end);
   }
+  if (strict) return;
   const accentFixed = rawField.replace(accents, accentText);
   const compatible = accentFixed.normalize("NFKC");
   const spaced = compatible.replace(/\s+/g, " ");

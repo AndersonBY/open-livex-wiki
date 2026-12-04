@@ -15,11 +15,33 @@ const filenameEnd = String.raw`(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}])`;
 const extension = /\.(?:pdf|docx?|md|markdown|txt|csv|tsv)/i;
 export const documentExtension = new RegExp(extension.source + "$", "i");
 const stem = String.raw`[\p{L}\p{N}][\p{L}\p{N}_-]*`;
-const group = String.raw`(?:[ \t]*\([\p{L}\p{N}. _-]+\)|[ \t]*\[[\p{L}\p{N}. _-]+\])`;
+const group = String.raw`(?:\([\p{L}\p{N}. _+&,'-]+\)|\[[\p{L}\p{N}. _+&,'-]+\])`;
 const directory = String.raw`(?:[\p{L}\p{N}][\p{L}\p{N}._-]*/)`;
 const documentFilename = new RegExp(
-  filenameStart + directory + "*" + stem + group + "*" + extension.source + filenameEnd,
+  filenameStart + directory + "*" + stem + `(?:[ \\t]*${group})*` + extension.source + filenameEnd,
   "giu",
+);
+
+const clauseWord = /and|or|vs|versus|in|on|from|of|for|to|at|by|with|into|onto|per|via|the|a|an/;
+const pathToken = String.raw`(?!(?:${clauseWord.source})\b)[\p{L}\p{N}][\p{L}\p{N}._'&+-]*`;
+const pathAtom = `(?:${group}|${pathToken})`;
+const subpathFilename = new RegExp(
+  filenameStart +
+    String.raw`(?:(?:\./)?${directory}+|\./)(?:${pathAtom}(?<!${extension.source})(?:[ \t]+|,[ \t]*))*${pathAtom}` +
+    extension.source +
+    filenameEnd,
+  "giu",
+);
+
+const proseStart =
+  /Inspect|Read|Verify|Check|Show|Examine|Compare|Find|List|Review|Open|See|Render|Please|Return|Cite|Give|Get|Locate|Extract|Confirm|Validate|In|On|Of|From|For|To|At|By|With|Into|Onto|Through|During|Before|After|Between|Within|Across|About|Under|Over|Using|Via|And|Or|Both|Each|Every|All|The|A|An|This|That|These|Those|I|We|You|He|She|It|They|Figure|Table|Section|Chapter|Appendix|Page|Exhibit|Chart|Plot|Graph|Diagram/;
+const titleToken = String.raw`\p{Lu}[\p{L}\p{N}_'-]*`;
+const titleAtom = `(?:${titleToken}|${group})`;
+const bareMultiWordFilename = new RegExp(
+  filenameStart +
+    String.raw`(?!(?:${proseStart.source})\b)${titleAtom}(?:(?:[ \t]+|(?<=[)\]]),[ \t]+)${titleAtom})+\.[a-zA-Z]+` +
+    filenameEnd,
+  "gu",
 );
 
 const quotedFilename = new RegExp(
@@ -28,7 +50,7 @@ const quotedFilename = new RegExp(
 );
 export const delimited =
   /《[^》\r\n]+》|«[^»\r\n]+»|"[^"\r\n]+"|(?<![\p{L}\p{N}])'(?:[^'\r\n]|(?<=[\p{L}\p{N}])'(?=[\p{L}\p{N}]))+'(?![\p{L}\p{N}])|“[^”\r\n]+”|‘[^’\r\n]+’|`[^`\r\n]+`/gu;
-const normalizeFile = (path: string) =>
+export const normalizeFile = (path: string) =>
   path.trim().replaceAll("\\", "/").replace(/^\.\//, "").toLowerCase();
 const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
@@ -41,7 +63,7 @@ export function sceneSourceFiles(scene: SceneDoc): string[] {
   ].map(normalizeFile);
 }
 
-function matchesSourcePath(candidate: string, target: ResolvedCoverageTarget): boolean {
+export function matchesSourcePath(candidate: string, target: ResolvedCoverageTarget): boolean {
   const file = normalizeFile(target.label);
   return file.includes("/")
     ? candidate === file || candidate.endsWith("/" + file)
@@ -99,9 +121,15 @@ function extractFiles(text: string, known: readonly string[], register: (name: s
     if (!/(?:^|\/)\.\.(?:\/|$)|:\/\//.test(inner) && quotedFilename.test(inner))
       consume(match, inner);
   }
-  for (const file of known)
-    for (const match of paths.matchAll(fileBoundaryPattern(file, "giu"))) consume(match, match[0]);
-  for (const match of paths.matchAll(documentFilename)) consume(match, match[0]);
+  const candidates = [
+    ...paths.matchAll(subpathFilename),
+    ...Array.from(paths.matchAll(bareMultiWordFilename)).filter((match) =>
+      documentExtension.test(match[0]),
+    ),
+    ...known.flatMap((file) => [...paths.matchAll(fileBoundaryPattern(file, "giu"))]),
+    ...paths.matchAll(documentFilename),
+  ].sort((a, b) => b[0].length - a[0].length || a.index - b.index);
+  for (const match of candidates) consume(match, match[0]);
   for (const hit of hits.sort((a, b) => a.start - b.start)) register(hit.label);
   let remaining = prose;
   for (const [s, e] of consumed)
@@ -210,8 +238,7 @@ export function extractResolvedTargets(
           known.add(basename(file));
         }
   }
-  const longestFirst = [...known].sort((a, b) => b.length - a.length);
-  const remainder = texts.map((text) => extractFiles(text, longestFirst, registerFile));
+  const remainder = texts.map((text) => extractFiles(text, [...known], registerFile));
   for (const text of remainder) {
     if (!text) {
       continue;

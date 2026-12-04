@@ -16,22 +16,17 @@ export function matchCitationPage(
   pageNumber: number,
   entry: SourcePageRawMapEntry | undefined,
   quote: string,
-  locate: (text: string, carrier?: "normalized_pages") => ReturnType<typeof findQuoteSpan>,
+  locate: (text: string) => ReturnType<typeof findQuoteSpan>,
 ) {
   const rawCore = entry ? restoreCrlf(page, entry.cr) : page;
   const lead = entry?.lead ?? "";
   const fullRaw = lead + rawCore + (entry?.trail ?? "");
   const raw = locate(fullRaw);
   if (!raw) return;
-  let start = raw.charOffset;
+  const start = raw.charOffset;
   const end = start + raw.length;
   const splitsCrlf = (i: number) => fullRaw[i - 1] === "\r" && fullRaw[i] === "\n";
-  if (entry && splitsCrlf(end)) return;
-  if (entry && splitsCrlf(start)) {
-    // A leading LF can match verbatim inside a preserved page-prefix CRLF.
-    if (start >= lead.length || !locate(fullRaw.slice(start, end), "normalized_pages")) return;
-    start--;
-  }
+  if (entry && (splitsCrlf(start) || splitsCrlf(end))) return;
   const exactMatch = fullRaw.slice(start, end) === quote;
   const location: CitationMatchedLocation = {
     kind: "page",
