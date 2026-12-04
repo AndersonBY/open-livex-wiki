@@ -51,6 +51,29 @@ export interface ChainSummary {
   markdown: string;
 }
 
+export interface TableRowMatch {
+  /** One-based data row, excluding the header. */
+  rowNumber: number;
+  rawLine: string;
+  cells: string[];
+}
+export interface QuerySceneTableRowsOptions {
+  query?: string;
+  rowRange?: [number, number];
+  limit?: number;
+  contextRows?: number;
+}
+export interface QuerySceneTableRowsResult {
+  sceneId: string;
+  file?: string;
+  delimiter: "," | "\t";
+  headers: string[];
+  totalRows: number;
+  matchedCount: number;
+  truncated: boolean;
+  matches: TableRowMatch[];
+}
+
 export interface DetailDoc {
   name: string;
   title: string;
@@ -253,6 +276,7 @@ export interface RouteCoverageOptions {
 }
 
 export interface EvidenceHandleItem {
+  sceneTitle?: string;
   mediaPath?: string;
   mediaSha256?: string;
   handle: string;

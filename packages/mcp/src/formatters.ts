@@ -143,7 +143,7 @@ function formatMatchedAnchor(a: MatchedAnchorSummary): string {
 export { allocateSceneAnchorHandles } from "@open-livex-wiki/core";
 
 function formatEvidenceHandle(e: EvidenceHandleItem): string {
-  return `[${e.handle}] ${e.sceneId} | ${formatAnchorLocation(e)}${formatAnchorQualifiers(e)}`;
+  return `[${e.handle}] ${e.sceneId}${e.sceneTitle ? ` (${e.sceneTitle})` : ""} | ${formatAnchorLocation(e)}${formatAnchorQualifiers(e)}`;
 }
 
 export function formatRouteCoverageReport(result: RouteCoverageResult): string {
@@ -225,6 +225,7 @@ export function buildSceneUntrustedLines(options: {
   wiki: LoadedWiki;
   effectiveDetailLevel: "frontmatter" | "chains" | "full";
   includeDetails?: boolean;
+  rowsContent?: string;
   matchedChains?: ChainSummary[];
   trimmedChainId?: string;
   resolvedRepoPaths: Record<string, string>;
@@ -385,11 +386,15 @@ export function buildSceneUntrustedLines(options: {
       for (const detail of scene.details) {
         bodyLines.push("");
         bodyLines.push(`### ${detail.title} (${detail.relativePath})`);
-        bodyLines.push(detail.content.trim());
+        bodyLines.push(
+          detail.name === "rows" && options.rowsContent !== undefined
+            ? options.rowsContent
+            : detail.content.trim(),
+        );
       }
     }
     untrustedLines.push("");
-    untrustedLines.push(bodyLines.join("\n").trim());
+    untrustedLines.push(bodyLines.join("\n"));
   } else if (effectiveDetailLevel === "full") {
     const bodyLines: string[] = ["## Document Content", scene.content.trim()];
 
@@ -399,11 +404,15 @@ export function buildSceneUntrustedLines(options: {
       for (const detail of scene.details) {
         bodyLines.push("");
         bodyLines.push(`### ${detail.title} (${detail.relativePath})`);
-        bodyLines.push(detail.content.trim());
+        bodyLines.push(
+          detail.name === "rows" && options.rowsContent !== undefined
+            ? options.rowsContent
+            : detail.content.trim(),
+        );
       }
     }
     untrustedLines.push("");
-    untrustedLines.push(bodyLines.join("\n").trim());
+    untrustedLines.push(bodyLines.join("\n"));
   }
 
   return untrustedLines;

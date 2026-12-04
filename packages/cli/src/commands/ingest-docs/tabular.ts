@@ -1,59 +1,20 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
-import { computeFileSha256, extractReferenceLabels } from "@open-livex-wiki/core";
-import { buildPaginatedDetailMarkdown, oneLine, rowsHeader, stripFileExt } from "./documents.js";
-import { IngestError, type IngestManifestDocument } from "./manifest.js";
+import {
+  computeFileSha256,
+  extractReferenceLabels,
+  rowsHeader,
+  delimitedRecords,
+} from "@open-livex-wiki/core";
+import { buildPaginatedDetailMarkdown, oneLine, stripFileExt } from "./documents.js";
+import type { IngestManifestDocument } from "./manifest.js";
 
-function* records(text: string, delimiter: string, partial = false): Generator<string[], void> {
-  let row: string[] = [],
-    field = "",
-    quoted = false,
-    endedQuote = false,
-    started = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]!;
-    if (quoted) {
-      if (ch !== '"') field += ch;
-      else if (text[i + 1] === '"') {
-        field += '"';
-        i++;
-      } else {
-        quoted = false;
-        endedQuote = true;
-      }
-    } else if (ch === delimiter) {
-      row.push(field);
-      field = "";
-      started = true;
-      endedQuote = false;
-    } else if (ch === "\n" || ch === "\r" || ch === "\f") {
-      if (ch === "\r" && text[i + 1] === "\n") i++;
-      yield started || field ? [...row, field] : [];
-      row = [];
-      field = "";
-      started = endedQuote = false;
-    } else if (ch === '"' && !field && !endedQuote) {
-      quoted = started = true;
-    } else {
-      if (endedQuote || ch === '"')
-        throw new IngestError("Unexpected character in delimited field");
-      started = true;
-      field += ch;
-    }
-  }
-  if (quoted && !partial) throw new IngestError("Unclosed quoted field in delimited record");
-  if (started) yield [...row, field];
-}
+export const MAX_INLINE_TABLE_BYTES = 16 * 1024 * 1024;
 
-function dimensionSummary(headers: string[], rows: string[][]) {
+function dimensionSummary(headers: string[], valuesByColumn: Set<string>[]) {
   const dimensions: string[] = [];
   for (const [i, header] of headers.entries()) {
-    const values = new Set<string>();
-    for (const row of rows) {
-      const value = row[i]?.trim();
-      if (value) values.add(value);
-      if (values.size > 16) break;
-    }
+    const values = valuesByColumn[i];
     if (!values.size || values.size > 16) continue;
     const labels = [...values];
     const years = labels.every((v) => /^\d{4}$/.test(v) && +v >= 1900 && +v <= 2100);
@@ -74,16 +35,24 @@ export async function prepareTable(
   size: number,
   delimiter: string,
   linkRefs: boolean,
+  options?: { maxInlineBytes?: number; warnings?: string[]; pendingItems?: string[] },
 ) {
-  if (size > 512 * 1024) {
+  const maxInlineBytes = options?.maxInlineBytes ?? MAX_INLINE_TABLE_BYTES;
+  if (size > maxInlineBytes) {
+    options?.warnings?.push(
+      `Tabular file "${doc.file}" (${size} bytes) exceeds inline row budget (${maxInlineBytes} bytes); full row index omitted — inspect raw source file directly`,
+    );
+    options?.pendingItems?.push(
+      `Tabular source \`${doc.file}\` (${size} bytes) exceeds inline row budget (${maxInlineBytes} bytes); inspect the raw source file before certifying row values, completeness, or missing records.`,
+    );
     const handle = await fs.open(abs, "r");
     try {
       const sample = Buffer.alloc(65536);
       const { bytesRead } = await handle.read(sample);
       const text = sample.toString("utf8", 0, bytesRead);
-      const first = records(text.replace(/^\uFEFF/, ""), delimiter, true).next();
-      const headers = first.done ? [] : first.value;
-      doc.summary = oneLine(
+      const first = delimitedRecords(text.replace(/^\uFEFF/, ""), delimiter, true).next();
+      const headers = first.done ? [] : first.value.cells;
+      doc.summary ??= oneLine(
         `Columns: ${headers
           .map((s) => s.trim())
           .filter(Boolean)
@@ -99,29 +68,43 @@ export async function prepareTable(
     }
   }
   const bytes = await fs.readFile(abs);
-  const text = bytes.toString("utf8");
-  doc.intro = "";
-  const rows = [...records(text.replace(/^\uFEFF/, ""), delimiter)];
-  while (rows.at(-1)?.length === 0) rows.pop();
-  const headers = rows.shift() ?? [];
+  const text = bytes.toString("utf8").replace(/^\uFEFF/, "");
+  const records = delimitedRecords(text, delimiter);
+  const header = records.next(),
+    headers = header.done ? [] : header.value.cells;
+  const values = headers.map(() => new Set<string>());
+  const head: string[][] = [],
+    tail: string[][] = [];
+  let count = 0;
+  for (const { cells } of records) {
+    count++;
+    for (let i = 0; i < headers.length; i++) {
+      if (values[i].size > 16) continue;
+      const value = cells[i]?.trim();
+      if (value) values[i].add(value);
+    }
+    if (count <= 30) head.push(cells);
+    else {
+      if (tail.length === 10) tail.shift();
+      tail.push(cells);
+    }
+  }
   const columns = headers.join(", ");
-  doc.summary = oneLine(
-    `Columns: ${columns} (${rows.length} rows).${dimensionSummary(headers, rows)}`,
+  if (!doc.summary) doc.intro = "";
+  doc.summary ??= oneLine(
+    `Columns: ${columns} (${count} rows).${dimensionSummary(headers, values)}`,
     560,
   );
   const section = "Table Data";
-  doc.sections = [
-    {
+  doc.sections ??= [];
+  if (!doc.sections.some((s) => s.title === section))
+    doc.sections.push({
       title: section,
-      summary: `${rows.length} row(s) across columns: ${columns}`,
+      summary: `${count} row(s) across columns: ${columns}`,
       tables: [
-        {
-          assetId: stripFileExt(doc.file),
-          caption: `${doc.file} (${rows.length} rows: ${columns})`,
-        },
+        { assetId: stripFileExt(doc.file), caption: `${doc.file} (${count} rows: ${columns})` },
       ],
-    },
-  ];
+    });
   const format = (row: string[]) =>
     `| ${row
       .map((cell) =>
@@ -134,7 +117,15 @@ export async function prepareTable(
   const markdown = [
     format(headers),
     format(headers.map(() => "---")),
-    ...rows.slice(0, 500).map(format),
+    ...head.map(format),
+    ...(count > 40
+      ? [
+          format(
+            headers.map((_, i) => (i === 0 ? `… (${count - 40} middle rows in rows.md)` : "…")),
+          ),
+        ]
+      : []),
+    ...tail.map(format),
   ].join("\n");
   const pages = text.includes("\f") ? text.split("\f") : undefined;
   if (pages) doc.pageCount ??= pages.length;
@@ -142,8 +133,7 @@ export async function prepareTable(
     sha256: createHash("sha256").update(bytes).digest("hex"),
     tables: [{ section, markdown }],
     references: linkRefs ? extractReferenceLabels(text) : undefined,
-    ...(pages
-      ? { pagesMarkdown: buildPaginatedDetailMarkdown(pages) }
-      : { rowsMarkdown: rowsHeader + text.replace(/\r\n/g, "\n").trimEnd() + "\n" }),
+    ...(pages ? { pagesMarkdown: buildPaginatedDetailMarkdown(pages) } : {}),
+    rowsMarkdown: rowsHeader + text,
   };
 }

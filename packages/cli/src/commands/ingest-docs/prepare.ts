@@ -6,6 +6,8 @@ import {
   buildPaginatedDetailMarkdown,
   extractDocumentOutline,
   isRegularFile,
+  oneLine,
+  stripFileExt,
 } from "./documents.js";
 import { extractDocx, type EmbeddedImage } from "./docx-extractor.js";
 import { type IngestManifestDocument, IngestError } from "./manifest.js";
@@ -31,6 +33,7 @@ export async function prepareDocument(
   warnings: string[],
 ): Promise<PreparedDocument> {
   const result: PreparedDocument = { images: [], pendingItems: [] };
+  const hadExplicitSummary = Boolean(doc.summary);
   const abs = path.resolve(sourceDir, doc.file);
   if (!(await isRegularFile(abs))) {
     warnings.push(
@@ -43,10 +46,13 @@ export async function prepareDocument(
   const size = (await fs.stat(abs)).size;
   if (native && size > DOCUMENT_LIMIT)
     throw new IngestError(`Document "${doc.file}" exceeds 64 MiB`);
-  if ((ext === ".csv" || ext === ".tsv") && !doc.summary && !doc.sections) {
+  if (ext === ".csv" || ext === ".tsv") {
     Object.assign(
       result,
-      await prepareTable(doc, abs, size, ext === ".csv" ? "," : "\t", linkRefs),
+      await prepareTable(doc, abs, size, ext === ".csv" ? "," : "\t", linkRefs, {
+        warnings,
+        pendingItems: result.pendingItems,
+      }),
     );
     return result;
   }
@@ -80,7 +86,11 @@ export async function prepareDocument(
     }
     if (pdf.scannedPages.length)
       warnings.push(
-        `PDF "${doc.file}" contains ${pdf.scannedPages.length} scanned or image-only page(s) without extractable text (p.${pdf.scannedPages.join(", p.")}); extracted ${pdf.images.length} page asset(s) for visual inspection`,
+        `PDF "${doc.file}" contains ${pdf.scannedPages.length} scanned or image-only page(s) without extractable text (p.${pdf.scannedPages.join(", p.")}); extracted ${pdf.scannedPages.length} page asset(s) for visual inspection`,
+      );
+    if (pdf.hybridPages.length)
+      warnings.push(
+        `PDF "${doc.file}" contains ${pdf.hybridPages.length} hybrid text+raster page(s) with unindexed visual content (p.${pdf.hybridPages.join(", p.")}); rendered ${pdf.hybridPages.length} physical page asset(s) for visual inspection`,
       );
     pages = pdf.pages;
     text = pdf.text;
@@ -104,6 +114,21 @@ export async function prepareDocument(
     if (!doc.summary) doc.intro = outline.intro ?? "";
     doc.summary ??= outline.summary ?? outline.firstParagraph;
     doc.sections ??= outline.sectionDetails;
+    const stem = stripFileExt(doc.file),
+      title = doc.title ?? stem;
+    const normalize = (s: string) =>
+      s
+        .toLowerCase()
+        .replace(/[^a-z0-9\u4e00-\u9fff]+/g, " ")
+        .trim();
+    if (
+      !hadExplicitSummary &&
+      doc.summary &&
+      normalize(title) &&
+      normalize(title) !== normalize(stem) &&
+      !doc.summary.toLowerCase().startsWith(title.toLowerCase())
+    )
+      doc.summary = oneLine(title, 100) + " — " + doc.summary;
   }
   return result;
 }

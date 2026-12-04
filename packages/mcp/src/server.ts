@@ -21,6 +21,7 @@ import {
 } from "./formatters.js";
 import { registerInspectionTools } from "./inspection-tools.js";
 import { registerReadTools } from "./read-tools.js";
+import { registerTableTools } from "./table-tools.js";
 import { READ_ONLY_ANNOTATIONS, textResult } from "./tool-result.js";
 
 export { computeWikiFingerprint, type WikiMcpCacheStats } from "./cache-fingerprint.js";
@@ -43,6 +44,7 @@ export type WikiMcpServer = McpServer & {
 export const PROGRESSIVE_CONSUMPTION_INSTRUCTIONS = [
   "Open LiveX Wiki MCP Server (strictly read-only).",
   "Mandatory Consumption & Token-Efficiency Protocol:",
+  "For large tabular scenes use query_table_rows or read_scene with rowQuery or rowRange.",
   "1. Query Wiki BEFORE Grepping Code: Always call discover_domains / discover_scenes FIRST before scanning codebases with rg, grep, or broad file searches.",
   '2. Short Keyword Queries & Claim Decomposition: Pass 1-3 core domain, feature, or code-symbol keywords to query (e.g. "高超音速", "settings_api", "check-in"), NEVER full natural-language sentences. For multi-claim or multi-report audits, pass one focused sub-query per required claim/entity in queries: [...] (e.g. ["AX-12 throughput", "AX-12 power draw", "BX-24 throughput"]) rather than concatenating unrelated claims into one string.',
   "3. Catalog Overview Fast-Path (Stop Early!): When the user asks what domains/scenes the wiki covers, discover_domains() + discover_scenes() ALREADY gives the complete catalog — summarize directly and DO NOT call read_scene on every scene!",
@@ -344,6 +346,7 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
   );
 
   registerReadTools(server, resolveWiki, resolveEffectiveReposDir);
+  registerTableTools(server, resolveWiki);
   registerInspectionTools(server, resolveWiki, resolveEffectiveReposDir);
 
   // 9. evaluate_route_coverage (Tier-0 fast_path vs escalate_to_agent gate)

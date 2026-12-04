@@ -121,6 +121,17 @@ export {
 export { normalizeReferenceCode, referenceCandidate } from "./reference-groups.js";
 export { evaluateRouteCoverage } from "./coverage.js";
 export {
+  querySceneTableRows,
+  sceneTableSource,
+  delimitedRecords,
+  rowsHeader,
+} from "./tabular-query.js";
+export type {
+  TableRowMatch,
+  QuerySceneTableRowsOptions,
+  QuerySceneTableRowsResult,
+} from "./types.js";
+export {
   discoverScenes,
   discoverDomains,
   discoverScenesWithRelations,

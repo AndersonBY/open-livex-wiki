@@ -84,6 +84,10 @@ export function pdf(pages: (string | null)[], rasterWidths: number[] = []) {
       `<< /Type /XObject /Subtype /Image /Width ${width} /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length ${pixels.length} >>\nstream\n${pixels}\nendstream`,
     );
   }
+  return buildPdf(objects);
+}
+
+export function buildPdf(objects: string[]) {
   let output = "%PDF-1.4\n";
   const offsets = ["0000000000 65535 f \n"];
   for (const [idx, obj] of objects.entries()) {

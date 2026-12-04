@@ -7,7 +7,7 @@ export interface Raster {
   kind?: number;
 }
 
-function layout({ width, height, data, kind }: Raster) {
+export function rasterLayout({ width, height, data, kind }: Raster) {
   const pixels = width * height;
   const packedStride = Math.ceil(width / 8);
   if (![width, height].every((n) => Number.isSafeInteger(n) && n > 0) || !data.length) return;
@@ -29,7 +29,7 @@ export function isRaster(value: unknown): value is Raster {
     "data" in value &&
     (value.data instanceof Uint8Array || value.data instanceof Uint8ClampedArray) &&
     (!("kind" in value) || typeof value.kind === "number") &&
-    !!layout({
+    !!rasterLayout({
       width: value.width,
       height: value.height,
       data: value.data,
@@ -48,7 +48,7 @@ function chunk(type: string, data: Buffer) {
 }
 
 export function encodePng(image: Raster): Buffer {
-  const format = layout(image);
+  const format = rasterLayout(image);
   if (!format) throw new Error("Invalid raster dimensions or pixel buffer length");
   const { width, height, data } = image;
   const { channels, packed } = format;

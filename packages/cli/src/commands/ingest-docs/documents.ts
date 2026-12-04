@@ -3,6 +3,7 @@ import path from "node:path";
 import {
   type Anchor,
   AnchorSchema,
+  rowsHeader,
   extractReferenceLabels,
   toPosixPath,
 } from "@open-livex-wiki/core";
@@ -208,8 +209,6 @@ export function isGeneratedPageDetail(detail: { name: string; raw: string }): bo
   );
 }
 
-export const rowsHeader = "# Verbatim Source Rows\n<!-- olw-generated-rows: v1 -->\n\n";
-
 export function isGeneratedRowsDetail(detail: { name: string; raw: string }) {
   return detail.name === "rows" && detail.raw.replace(/\r\n/g, "\n").startsWith(rowsHeader);
 }
@@ -280,7 +279,7 @@ export function buildSceneMarkdown(options: {
               ? summary
               : `Source document: ${doc.file}`)
         : summary,
-      600,
+      640,
     ),
     "",
     `- **Corpus Source**: \`${source}\` → \`${doc.file}\`${shaShort ? ` (sha256 \`${shaShort}…\`)` : ""}${
@@ -303,7 +302,7 @@ export function buildSceneMarkdown(options: {
     lines.push(`### Document Overview (${doc.file})`);
     lines.push("");
     lines.push(`- **Location**: \`${doc.file}\`${doc.pageCount ? ` pp.1-${doc.pageCount}` : ""}`);
-    lines.push(`- **Summary**: ${oneLine(summary, 600)}`);
+    lines.push(`- **Summary**: ${oneLine(summary, 640)}`);
     lines.push("");
   } else {
     sections.forEach((section, idx) => {
