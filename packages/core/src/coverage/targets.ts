@@ -10,39 +10,103 @@ import { stripUnitTerms } from "./units.js";
 
 const standalonePercentile = new RegExp(`(?<![-_/])(?:${percentilePattern.source})(?![-_/])`, "gi");
 
-const filenameStart = String.raw`(?<![\p{L}\p{N}_./-])`;
-const filenameEnd = String.raw`(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}])`;
+const filenameStart = String.raw`(?:(?<![\p{L}\p{N}_./-])|(?<=\p{Script=Han})(?=[A-Za-z0-9.(\[]))`;
+const filenameEnd = String.raw`(?![A-Za-z0-9_-]|\.[A-Za-z0-9])`;
 const extension = /\.(?:pdf|docx?|md|markdown|txt|csv|tsv)/i;
 export const documentExtension = new RegExp(extension.source + "$", "i");
-const stem = String.raw`[\p{L}\p{N}][\p{L}\p{N}_-]*`;
+const fileEnding = extension.source + filenameEnd;
+
+// An adjacent ASCII name can follow Chinese prose without intervening whitespace.
+function scriptToken(punctuation: string) {
+  const nonHan = String.raw`(?!\p{Script=Han})`;
+  return String.raw`(?:${nonHan}[\p{L}\p{N}](?:${nonHan}[\p{L}\p{N}${punctuation}])*|\p{Script=Han}[\p{Script=Han}\p{N}${punctuation}]*)`;
+}
+const stem = scriptToken("_-");
 const group = String.raw`(?:\([\p{L}\p{N}. _+&,'-]+\)|\[[\p{L}\p{N}. _+&,'-]+\])`;
-const directory = String.raw`(?:[\p{L}\p{N}][\p{L}\p{N}._-]*/)`;
+
+const container = /in|of|from|within|inside|into|under|against/;
+const clauseWord =
+  /and|or|vs|versus|in|on|from|of|for|to|at|by|with|into|onto|within|inside|under|against|across|between|through|during|per|via|the|a|an|this|that|these|those|both|each|every|all|any|either|neither|only/;
+const metaNoun =
+  /pages?|pp|sections?|chapters?|parts?|items?|rows?|columns?|lines?|figures?|figs?|plots?|charts?|graphs?|diagrams?|images?|photos?|scans?|tables?|files?|documents?|docs?|sources?|appendix|exhibit/;
+const imperativeVerb =
+  /use|using|consult|apply|load|take|grab|pull|fetch|scan|parse|query|search|analyze|analyse|evaluate|assess|audit|study|inspect|read|verify|check|show|examine|compare|find|list|review|open|see|render|display|view|plot|print|include|exclude|skip|ignore|select|choose|pick|prefer|keep|drop|match|summarize|summarise|count|compute|calculate|test|run|pass|provide|consider|assume|ensure|confirm|validate|look|refer|please|return|cite|give|get|locate|extract/;
+const fileIntro = String.raw`(?<=(?:^|[\s([{"'《«“‘,;:])(?:${container.source})[ \t]+|\p{Script=Han}[ \t]*)`;
+const word = String.raw`${scriptToken("._'&+-")}(?<!\.)`;
+const pathToken = String.raw`(?!(?:${clauseWord.source})\b)${word}`;
 const documentFilename = new RegExp(
-  filenameStart + directory + "*" + stem + `(?:[ \\t]*${group})*` + extension.source + filenameEnd,
+  filenameStart + String.raw`(?:${pathToken}/)*${stem}(?:[ \t]*${group})*` + fileEnding,
   "giu",
 );
-
-const clauseWord = /and|or|vs|versus|in|on|from|of|for|to|at|by|with|into|onto|per|via|the|a|an/;
-const pathToken = String.raw`(?!(?:${clauseWord.source})\b)[\p{L}\p{N}][\p{L}\p{N}._'&+-]*`;
 const pathAtom = `(?:${group}|${pathToken})`;
+const pathSegment = String.raw`${pathAtom}(?:(?<!${extension.source})(?:[ \t]+|,[ \t]*)${pathAtom})*`;
+const directoryLead = String.raw`(?!(?:${metaNoun.source}|${imperativeVerb.source})\b)`;
 const subpathFilename = new RegExp(
   filenameStart +
-    String.raw`(?:(?:\./)?${directory}+|\./)(?:${pathAtom}(?<!${extension.source})(?:[ \t]+|,[ \t]*))*${pathAtom}` +
-    extension.source +
-    filenameEnd,
+    String.raw`(?:\./|${fileIntro}${directoryLead}${pathSegment}/|${pathToken}/)` +
+    `(?:${pathSegment}/)*${pathSegment}` +
+    fileEnding,
   "giu",
 );
 
-const proseStart =
-  /Inspect|Read|Verify|Check|Show|Examine|Compare|Find|List|Review|Open|See|Render|Please|Return|Cite|Give|Get|Locate|Extract|Confirm|Validate|In|On|Of|From|For|To|At|By|With|Into|Onto|Through|During|Before|After|Between|Within|Across|About|Under|Over|Using|Via|And|Or|Both|Each|Every|All|The|A|An|This|That|These|Those|I|We|You|He|She|It|They|Figure|Table|Section|Chapter|Appendix|Page|Exhibit|Chart|Plot|Graph|Diagram/;
-const titleToken = String.raw`\p{Lu}[\p{L}\p{N}_'-]*`;
+const atomSeparator = String.raw`(?:[ \t]+|(?<=[)\]]),[ \t]+)`;
+function modifiedFilename(intro: string, excluded: string) {
+  const modifier = String.raw`(?!(?:${excluded})\b)${pathAtom}(?<!${extension.source})`;
+  return new RegExp(
+    filenameStart + intro + `(?:${modifier}${atomSeparator}){1,6}(?:${word}|${group})` + fileEnding,
+    "giu",
+  );
+}
+const introducedFilename = modifiedFilename(fileIntro, metaNoun.source);
+const coordinatedFilename = modifiedFilename(
+  String.raw`(?<=\b(?:and|or)[ \t]+)`,
+  `${metaNoun.source}|${imperativeVerb.source}`,
+);
+const sentenceBreak = /[!?;。！？；\r\n]|\.(?![\p{L}\p{N}])/u;
+const earlierFile = new RegExp(fileEnding, "iu");
+
+const nonFilenameLead = new RegExp(
+  String.raw`^(?:${clauseWord.source}|${metaNoun.source}|before|after|about|over|i|we|you|he|she|it|they)\b`,
+  "i",
+);
+const commandLead = new RegExp(String.raw`^(?:${imperativeVerb.source})\b`, "i");
+const clauseStart = /(?:(?:^|[.!?;:。！？；：,\r\n])[ \t]*|\b(?:and|or|please)[ \t]+)$/i;
+const sentenceStart = /(?:^|[.!?;。！？；\r\n])[ \t]*$/;
+const titleToken = String.raw`\p{Lu}(?:(?!\p{Script=Han})[\p{L}\p{N}_'-])*`;
 const titleAtom = `(?:${titleToken}|${group})`;
 const bareMultiWordFilename = new RegExp(
-  filenameStart +
-    String.raw`(?!(?:${proseStart.source})\b)${titleAtom}(?:(?:[ \t]+|(?<=[)\]]),[ \t]+)${titleAtom})+\.[a-zA-Z]+` +
-    filenameEnd,
+  filenameStart + `(${titleAtom})(?:${atomSeparator}${titleAtom})+\\.[a-zA-Z]+` + filenameEnd,
   "gu",
 );
+const listSeparator = String.raw`[ \t]*(?:,[ \t]*(?:(?:and|or)[ \t]+)?|\b(?:and|or)\b|&)[ \t]*`;
+const fileListTail = new RegExp(
+  `^(?:${listSeparator}${word}${fileEnding})+[ \\t]*(?=$|${sentenceBreak.source})`,
+  "iu",
+);
+
+function* bareFilenames(text: string, known: ReadonlySet<string>) {
+  const pattern = new RegExp(bareMultiWordFilename);
+  for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+    const lead = match[1]!;
+    const before = text.slice(0, match.index);
+    if (nonFilenameLead.test(lead) || (commandLead.test(lead) && clauseStart.test(before))) {
+      // Retry at the next word so a command can introduce a multi-word title.
+      pattern.lastIndex = match.index + lead.length;
+      continue;
+    }
+    if (!documentExtension.test(match[0])) continue;
+    if (
+      sentenceStart.test(before) &&
+      /^\p{Lu}\p{L}*$/u.test(lead) &&
+      !/ed$/i.test(lead) &&
+      !/\s/.test(match[0].slice(lead.length).trimStart()) &&
+      !known.has(normalizeFile(match[0])) &&
+      fileListTail.test(text.slice(pattern.lastIndex))
+    )
+      continue;
+    yield match;
+  }
+}
 
 const quotedFilename = new RegExp(
   String.raw`^[\p{L}\p{N}(\[][\p{L}\p{N}. _/()[\]&+,;'-]*` + extension.source + "$",
@@ -101,7 +165,7 @@ export function fileBoundaryPattern(filename: string, flags = "iu") {
   );
 }
 
-function extractFiles(text: string, known: readonly string[], register: (name: string) => void) {
+function extractFiles(text: string, known: ReadonlySet<string>, register: (name: string) => void) {
   const prose = text.replace(/\b[\w+.-]+:\/\/\S+/g, (url) => " ".repeat(url.length));
   const paths = prose.replaceAll("\\", "/");
   const consumed: [number, number][] = [];
@@ -123,10 +187,12 @@ function extractFiles(text: string, known: readonly string[], register: (name: s
   }
   const candidates = [
     ...paths.matchAll(subpathFilename),
-    ...Array.from(paths.matchAll(bareMultiWordFilename)).filter((match) =>
-      documentExtension.test(match[0]),
+    ...paths.matchAll(introducedFilename),
+    ...Array.from(paths.matchAll(coordinatedFilename)).filter((match) =>
+      earlierFile.test(paths.slice(0, match.index).split(sentenceBreak).at(-1)!),
     ),
-    ...known.flatMap((file) => [...paths.matchAll(fileBoundaryPattern(file, "giu"))]),
+    ...bareFilenames(paths, known),
+    ...[...known].flatMap((file) => [...paths.matchAll(fileBoundaryPattern(file, "giu"))]),
     ...paths.matchAll(documentFilename),
   ].sort((a, b) => b[0].length - a[0].length || a.index - b.index);
   for (const match of candidates) consume(match, match[0]);
@@ -238,7 +304,7 @@ export function extractResolvedTargets(
           known.add(basename(file));
         }
   }
-  const remainder = texts.map((text) => extractFiles(text, [...known], registerFile));
+  const remainder = texts.map((text) => extractFiles(text, known, registerFile));
   for (const text of remainder) {
     if (!text) {
       continue;
