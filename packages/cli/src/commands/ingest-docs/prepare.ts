@@ -125,7 +125,9 @@ export async function prepareDocument(
     if (text.includes("\f")) pages = text.split("\f");
   }
   if (pages) {
-    result.pagesMarkdown = buildPaginatedDetailMarkdown(pages);
+    result.pagesMarkdown = buildPaginatedDetailMarkdown(pages, {
+      includeRawMap: !native && pages.some((p) => p.includes("\r") || p !== p.trim()),
+    });
     doc.pageCount ??= pages.length;
   } else result.sourceMarkdown = sourceHeader + text;
   if (linkRefs) result.references = extractReferenceLabels(text);

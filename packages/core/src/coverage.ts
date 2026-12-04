@@ -37,15 +37,17 @@ import type {
   SceneDoc,
 } from "./types.js";
 
-const FIGURE_MODALITY_EN_REGEX = /\b(?:figures?|fig\.?|charts?|graphs?)\b/i;
+const FIGURE_MODALITY_EN_REGEX =
+  /\b(?:figures?|fig\.?|charts?|graphs?|plots?|scatter(?:\s+plots?)?|histograms?|diagrams?)\b/i;
 const PIXEL_INSPECTION_EN_REGEX =
-  /\b(?:inspect|verify|check|examine|read)\s+(?:against\s+)?(?:the\s+)?(?:original|raw)\s+(?:[a-z0-9_-]+\s+){0,2}(?:images?|figures?|fig\.?|charts?|graphs?|diagrams?|photos?|scans?|pixels?)\b|\bread\s+(?:the\s+)?raw\s+(?:images?|pixels?)\b|\bwhat\b[^.!?\n]{0,80}\bin\s+(?:the\s+)?(?:original|raw)\s+(?:[a-z0-9_-]+\s+){0,2}(?:images?|figures?|fig\.?|charts?|graphs?|diagrams?|photos?|scans?)\b/i;
+  /\b(?:inspect|verify|check|examine|read)\s+(?:against\s+)?(?:the\s+)?(?:original|raw)\s+(?:[a-z0-9_-]+\s+){0,2}(?:images?|figures?|fig\.?|charts?|graphs?|plots?|scatter(?:\s+plots?)?|histograms?|diagrams?|photos?|scans?|pixels?)\b|\bread\s+(?:the\s+)?raw\s+(?:images?|pixels?)\b|\bwhat\b[^.!?\n]{0,80}\bin\s+(?:the\s+)?(?:original|raw)\s+(?:[a-z0-9_-]+\s+){0,2}(?:images?|figures?|fig\.?|charts?|graphs?|plots?|scatter(?:\s+plots?)?|histograms?|diagrams?|photos?|scans?)\b/i;
 const ORIGINAL_FIGURE_EN_REGEX =
-  /\b(?:original|raw)\s+(?:[a-z0-9_-]+\s+){0,2}(?:images?|figures?|fig\.?|charts?|graphs?|diagrams?|photos?|scans?)\b/i;
-const ORIGINAL_VISUAL_CJK_REGEX = /(?:原图|原始图[像片表]?|本页原图)/;
+  /\b(?:original|raw)\s+(?:[a-z0-9_-]+\s+){0,2}(?:images?|figures?|fig\.?|charts?|graphs?|plots?|scatter(?:\s+plots?)?|histograms?|diagrams?|photos?|scans?)\b/i;
+const ORIGINAL_VISUAL_CJK_REGEX =
+  /(?:原图|原始(?:图[像片表]?|散点图|走势图|柱状图|条形图|折线图)|本页原图)/;
 const PIXEL_INSPECTION_CJK_REGEX =
-  /(?:检查|核对|查看|实读|读取|查)\s*(?:本页)?(?:原图|原始图[像片表]?|像素)/;
-const FIGURE_MODALITY_CJK_REGEX = /(?:原图|图题|图表|配图|条形图|柱状图|折线图)/;
+  /(?:检查|核对|查看|实读|读取|查)\s*(?:本页)?(?:原图|原始(?:图[像片表]?|散点图|走势图|柱状图|条形图|折线图)|像素)/;
+const FIGURE_MODALITY_CJK_REGEX = /(?:原图|图题|图表|配图|条形图|柱状图|折线图|散点图|走势图)/;
 
 const TABLE_MODALITY_EN_REGEX = /\btables?\b/i;
 const TABLE_MODALITY_CJK_REGEX = /数据表/;
@@ -260,13 +262,19 @@ export function evaluateRouteCoverage(
     discoverySubQueries.push(resolvedTargets[0]!.label);
   }
 
-  const matchedScenes = discoverScenes(wiki, {
+  const discoveryBase = {
     ...(options.domainId ? { domainId: options.domainId } : {}),
     query: options.query,
     ...(discoverySubQueries.length > 0 ? { queries: discoverySubQueries } : {}),
-    limit: effectiveTopK,
     expandRelations: options.expandRelations,
-  });
+  };
+  const matchedScenes = discoverScenes(wiki, { ...discoveryBase, limit: effectiveTopK });
+
+  function targetMatch(scene: SceneDoc, target: ResolvedCoverageTarget) {
+    if (matchesTarget(sourceIdentity(scene), target)) return "source";
+    const data = inspectSceneCoverageData(wiki, scene.id)!;
+    if (matchesTarget(data.allTextLower, target, data.designators)) return "text";
+  }
 
   const coveredTargets: string[] = [];
   const missingTargets: string[] = [];
@@ -284,9 +292,9 @@ export function evaluateRouteCoverage(
       const scene = wiki.scenes.get(item.id)!;
       const meta = scene.frontmatter;
       const anchors = meta.anchors ?? [];
-      const sourceMatch = matchesTarget(sourceIdentity(scene), target);
-      const data = inspectSceneCoverageData(wiki, item.id)!;
-      if (!sourceMatch && !matchesTarget(data.allTextLower, target, data.designators)) continue;
+      const match = targetMatch(scene, target);
+      if (!match) continue;
+      const sourceMatch = match === "source";
       if (sourceMatch) matchedSource = true;
       const sections = sourceMatch
         ? []
@@ -605,33 +613,51 @@ export function evaluateRouteCoverage(
       return [target.label, found.length ? Math.min(...found) : 1_000_000 + idx];
     }),
   );
-  const evidenceHandles = buildEvidenceHandles(
-    wiki,
-    matchedScenes,
-    scopes,
-    requiredModalities,
-    visualQuery,
-    sourceTargets.length
-      ? new Set(sourceTargets.flatMap((t) => covering.get(t)!.map((s) => s.id)))
-      : coveringSceneIds,
-    targetVisualQueries,
-    sourcesByScene,
-    queriedPages,
-    requiresLivePixelInspection,
-    targetOrderMap,
-    triggered,
-  );
+  const handlesFor = (
+    scenes: typeof matchedScenes,
+    owners: Map<ResolvedCoverageTarget, SceneDoc[]>,
+  ) =>
+    buildEvidenceHandles(
+      wiki,
+      scenes,
+      scopes,
+      requiredModalities,
+      visualQuery,
+      new Set(
+        (sourceTargets.length ? sourceTargets : [...owners.keys()]).flatMap((t) =>
+          owners.get(t)!.map((s) => s.id),
+        ),
+      ),
+      targetVisualQueries,
+      sourcesByScene,
+      queriedPages,
+      requiresLivePixelInspection,
+      targetOrderMap,
+      triggered,
+    );
 
-  const ambiguousVisualSceneIds =
-    requiresLivePixelInspection || requiredModalities.includes("figure")
-      ? ambiguousVisualCandidates(
-          wiki,
-          queryTexts,
-          matchedScenes,
-          evidenceHandles,
-          covering.values(),
-        )
-      : undefined;
+  const evidenceHandles = handlesFor(matchedScenes, covering);
+  let ambiguousVisualSceneIds: string[] | undefined;
+  if (requiresLivePixelInspection || requiredModalities.includes("figure")) {
+    const discoveredScenes =
+      effectiveTopK < 6 ? discoverScenes(wiki, { ...discoveryBase, limit: 6 }) : matchedScenes;
+    const extra = discoveredScenes.slice(matchedScenes.length).map((s) => wiki.scenes.get(s.id)!);
+    let probeCovering = covering,
+      probeHandles = evidenceHandles;
+    if (extra.length) {
+      probeCovering = new Map();
+      for (const [target, owners] of covering)
+        probeCovering.set(target, [...owners, ...extra.filter((s) => targetMatch(s, target))]);
+      probeHandles = handlesFor(discoveredScenes, probeCovering);
+    }
+    ambiguousVisualSceneIds = ambiguousVisualCandidates(
+      wiki,
+      queryTexts,
+      discoveredScenes,
+      probeHandles,
+      probeCovering.values(),
+    );
+  }
   if (ambiguousVisualSceneIds)
     reasons.push(
       "Ambiguous visual candidates (" +

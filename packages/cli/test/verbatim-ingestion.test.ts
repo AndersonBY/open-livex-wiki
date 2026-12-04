@@ -5,11 +5,13 @@ import { expect, it } from "vitest";
 import {
   loadWiki,
   sourceHeader,
+  sourcePagesWithRawMap,
   verbatimSourceDoc,
   verifyEvidenceCitations,
 } from "@open-livex-wiki/core";
 import { MAX_INLINE_TEXT_BYTES } from "../src/commands/ingest-docs/prepare.js";
 import { setup } from "./ingestion-workspace.js";
+import { buildPaginatedDetailMarkdown } from "../src/commands/ingest-docs/documents.js";
 import { invokeCli } from "./cli-helpers.js";
 import { docx, png } from "./native-fixtures.js";
 import { extractDocx } from "../src/commands/ingest-docs/docx-extractor.js";
@@ -69,6 +71,71 @@ it.each(["directory", "manifest"] as const)(
     expect(await fs.readFile(detail, "utf8")).toBe("# Manual annotations\n");
   },
 );
+
+it("emits the original LF framing for clean pages and maps empty or mixed-ending pages", async () => {
+  expect(buildPaginatedDetailMarkdown(["one", "two"])).toBe(
+    "# Source Pages\n<!-- olw-page-lengths: [3,3] -->\n\n## Page 1 (p.1)\n\none\n\n## Page 2 (p.2)\n\ntwo\n",
+  );
+  const { docs, wiki, run } = await setup();
+  const input = [" \r\n", " 𠮷\r\r\nA\r\nB\nC "];
+  await fs.writeFile(path.join(docs, "offsets.txt"), input.join("\f"));
+  const { scenes } = await run("directory");
+  const doc = (await loadWiki(wiki)).scenes.get(scenes[0]!.id)!;
+  expect(sourcePagesWithRawMap(doc)).toEqual({
+    pages: ["", "𠮷\r\nA\nB\nC"],
+    rawMap: [
+      { rawStart: 0, leadTrim: 3, cr: [] },
+      { rawStart: 4, leadTrim: 1, cr: [3, 5] },
+    ],
+  });
+  const check = (quote: string) =>
+    verifyEvidenceCitations([doc], [{ sceneId: doc.id, ref: "library:2", quote }], {
+      normalizeWhitespace: false,
+    }).results[0];
+  expect(check("A\r\nB")).toMatchObject({
+    valid: true,
+    exactMatch: true,
+    matchedLocation: { charOffset: 4, rawPageCharOffset: 6, rawPageLength: 4 },
+  });
+  expect(check("\nA\r\nB")?.valid).toBe(false);
+});
+
+it("round-trips UTF-16 offsets from CLI citations into the paginated input file", async () => {
+  const { docs, wiki, run } = await setup();
+  const raw = "𠮷 introduction\r\n\f  page two\r\nWater rose 7 cm.\r\n\f   ";
+  const quote = "page two\r\nWater rose 7 cm.";
+  await fs.writeFile(path.join(docs, "observations.txt"), raw);
+  await run("directory");
+  const res = await invokeCli([
+    "verify-citations",
+    "--wiki",
+    wiki,
+    "-c",
+    JSON.stringify([{ ref: "library:2", quote }]),
+    "--no-normalize-whitespace",
+    "--json",
+  ]);
+  expect(res.exitCode).toBe(0);
+  const [item] = JSON.parse(res.stdout).results;
+  expect(item).toMatchObject({
+    valid: true,
+    exactMatch: true,
+    provenanceStatus: "verified_verbatim",
+    matchedLocation: {
+      kind: "page",
+      carrier: "pages_detail",
+      lineEnding: "lf",
+      page: 2,
+      charOffset: 0,
+      length: 25,
+      rawPageCharOffset: 2,
+      rawPageLength: 26,
+      rawSourceCharOffset: raw.indexOf(quote),
+    },
+  });
+  const { rawSourceCharOffset, rawPageLength } = item.matchedLocation;
+  expect(raw.slice(rawSourceCharOffset, rawSourceCharOffset + rawPageLength)).toBe(quote);
+});
 
 it("links source-only references and preserves DOCX text alongside a supplied outline", async () => {
   const { docs, wiki, manifest, run } = await setup();

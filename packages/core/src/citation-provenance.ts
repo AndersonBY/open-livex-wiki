@@ -18,17 +18,21 @@ function findRange(field: string, quote: string, passage: boolean): Range | unde
     if (!passage || bounded(field, i, i + quote.length - 1)) return [i, i + quote.length];
   }
   if (!passage) return;
-  const compact = field.replaceAll(" ", ""),
-    needle = quote.replaceAll(" ", "");
-  let hit = compact.indexOf(needle);
-  if (hit < 0) return;
+  const needle = quote.replace(/(?<=\d) (?=\d)/g, "");
+  if (needle === quote && !/\d \d/.test(field)) return;
+  let compact = "";
   const offsets: number[] = [];
-  for (let i = 0; i < field.length; i++) if (field[i] !== " ") offsets.push(i);
-  while (hit >= 0) {
+  for (let i = 0; i < field.length; i++) {
+    if (field[i] === " " && /\d/.test(field[i - 1] ?? "") && /\d/.test(field[i + 1] ?? ""))
+      continue;
+    compact += field[i];
+    offsets.push(i);
+  }
+  for (let hit = compact.indexOf(needle); hit >= 0; hit = compact.indexOf(needle, hit + 1)) {
     const first = offsets[hit]!,
       last = offsets[hit + needle.length - 1]!;
-    if (bounded(field, first, last)) return [first, last + 1];
-    hit = compact.indexOf(needle, hit + 1);
+    if (bounded(field, first, last) && bounded(compact, hit, hit + needle.length - 1))
+      return [first, last + 1];
   }
 }
 

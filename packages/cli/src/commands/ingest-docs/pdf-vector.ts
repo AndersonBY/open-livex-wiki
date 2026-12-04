@@ -27,25 +27,27 @@ function transform([a, b, c, d, e, f]: Matrix, [x, y, z, w, u, v]: number[]): Ma
   ];
 }
 
-function meaningfulBounds(
+function pageBounds(
   bounds: ArrayLike<number> | undefined,
   state: GraphicsState,
   strokes: boolean,
-) {
-  if (!bounds) return false;
+): Bounds | undefined {
+  if (!bounds) return;
   const minX = bounds[0],
     minY = bounds[1],
     maxX = bounds[2],
     maxY = bounds[3];
-  if (![minX, minY, maxX, maxY].every(Number.isFinite) || maxX < minX || maxY < minY) return false;
-  const stroke = strokes ? state.lineWidth : 0;
-  const dx = maxX - minX + stroke,
-    dy = maxY - minY + stroke;
-  const [a, b, c, d] = state.ctm;
-  // Projecting the four corners cancels translation on both axes.
-  const width = Math.abs(a) * dx + Math.abs(c) * dy,
-    height = Math.abs(b) * dx + Math.abs(d) * dy;
-  return width >= 8 && height >= 8 && width * height >= 128;
+  if (![minX, minY, maxX, maxY].every(Number.isFinite) || maxX < minX || maxY < minY) return;
+  const pad = strokes ? state.lineWidth / 2 : 0;
+  const [a, b, c, d, e, f] = state.ctm;
+  const xs: number[] = [],
+    ys: number[] = [];
+  for (const x of [minX - pad, maxX + pad])
+    for (const y of [minY - pad, maxY + pad]) {
+      xs.push(a * x + c * y + e);
+      ys.push(b * x + d * y + f);
+    }
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
 
 export function hasMeaningfulVectorGraphic(
@@ -76,6 +78,8 @@ export function hasMeaningfulVectorGraphic(
     OPS.closeEOFillStroke,
   ]);
   let bounds: Bounds | undefined;
+  let small2DCount = 0;
+  const union: Bounds = [Infinity, Infinity, -Infinity, -Infinity];
   function point(x: number, y: number) {
     bounds = bounds
       ? [
@@ -144,9 +148,27 @@ export function hasMeaningfulVectorGraphic(
           paint = bundled ? n[0] : fn;
         const fill = fills.has(paint),
           stroke = strokes.has(paint);
-        if ((fill && !state.fillWhite) || (stroke && !state.strokeWhite)) {
+        const activeStroke = stroke && !state.strokeWhite;
+        const activeFill = fill && !state.fillWhite;
+        if (activeFill || activeStroke) {
           const box = bundled ? (args[2] as ArrayLike<number> | undefined) : bounds;
-          if (meaningfulBounds(box, state, stroke)) return true;
+          const projected = pageBounds(box, state, activeStroke);
+          if (projected) {
+            const [left, bottom, right, top] = projected;
+            const width = right - left,
+              height = top - bottom;
+            if (width >= 8 && height >= 8 && width * height >= 128) return true;
+            if (width >= 2.5 && height >= 2.5) {
+              small2DCount++;
+              union[0] = Math.min(union[0], left);
+              union[1] = Math.min(union[1], bottom);
+              union[2] = Math.max(union[2], right);
+              union[3] = Math.max(union[3], top);
+              const w = union[2] - union[0],
+                h = union[3] - union[1];
+              if (small2DCount >= 3 && w >= 24 && h >= 16 && w * h >= 600) return true;
+            }
+          }
         }
         if (bundled || fill || stroke || paint === OPS.endPath) bounds = undefined;
       }

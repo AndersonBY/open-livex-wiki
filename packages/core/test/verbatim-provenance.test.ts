@@ -6,6 +6,8 @@ import {
   evaluateRouteCoverage,
   querySceneTableRows,
   rowsHeader,
+  sourcePages,
+  sourcePagesWithRawMap,
 } from "../src/index.js";
 import { findQuoteSpan } from "../src/citation-provenance.js";
 import { corpus, scene } from "./discovery-fixture.js";
@@ -27,9 +29,9 @@ it.each([
   ["line\nAn ofﬁce  note", "office note", "ofﬁce  note", [2, 2]],
   ["prefix\ncaf´  e listed", "café listed", "caf´  e listed", [2, 2]],
   [
-    "First\nThe flow rate was mea sured today.",
-    "The flow rate was measured today.",
-    "The flow rate was mea sured today.",
+    "First\nThe flow rate was 19 65 units today.",
+    "The flow rate was 1965 units today.",
+    "The flow rate was 19 65 units today.",
     [2, 2],
   ],
 ] as const)(
@@ -43,6 +45,27 @@ it.each([
     expect(findQuoteSpan(raw, quote, { normalizeWhitespace: false })).toBeUndefined();
   },
 );
+
+it.each([
+  [
+    "The signed receipt is nowhere in the archives.",
+    "The signed receipt is now here in the archives.",
+  ],
+  ["Please resign the enclosed form today.", "Please re sign the enclosed form today."],
+  ["The flow rate was measured today.", "The flow rate was mea sured today."],
+])("preserves alphabetic word boundaries in %s", (whole, split) => {
+  for (const normalizeWhitespace of [true, false]) {
+    expect(findQuoteSpan(whole, split, { normalizeWhitespace })).toBeUndefined();
+    expect(findQuoteSpan(split, whole, { normalizeWhitespace })).toBeUndefined();
+  }
+});
+
+it("accepts split digits in either direction but requires the whole number", () => {
+  const rest = " units appeared in the final ledger.";
+  expect(findQuoteSpan("1965" + rest, "19 65" + rest)?.length).toBe(4 + rest.length);
+  expect(findQuoteSpan("19 65" + rest, "9 65" + rest)).toBeUndefined();
+  expect(findQuoteSpan("1 9 65" + rest, "965" + rest)).toBeUndefined();
+});
 
 it("keeps source, page, anchor and derived evidence distinct", () => {
   const doc = scene(
@@ -65,10 +88,23 @@ it("keeps source, page, anchor and derived evidence distinct", () => {
   });
   expect(check("Meter fitted.")).toMatchObject({
     valid: true,
-    provenanceStatus: "verified_verbatim",
+    provenanceStatus: "verified_normalized",
+    exactMatch: false,
     matchedSourceSha256: "a".repeat(64),
     matchedSourcePath: "manual.txt",
-    matchedLocation: { kind: "source", charOffset: 8, length: 12, lineRange: [2, 2] },
+    matchedLocation: {
+      kind: "source",
+      carrier: "source",
+      lineEnding: "preserve",
+      charOffset: 8,
+      length: 12,
+      lineRange: [2, 2],
+    },
+  });
+  expect(check("Meter ﬁtted.")).toMatchObject({
+    valid: true,
+    provenanceStatus: "verified_verbatim",
+    exactMatch: true,
   });
   expect(check("Derived text only.")).toMatchObject({
     valid: false,
@@ -83,6 +119,7 @@ it("keeps source, page, anchor and derived evidence distinct", () => {
   ];
   expect(check("Decision", "FIG-1")).toMatchObject({
     valid: true,
+    exactMatch: true,
     provenanceStatus: "verified_verbatim",
     matchedSourceSha256: "a".repeat(64),
     matchedLocation: { kind: "source" },
@@ -95,6 +132,8 @@ it("keeps source, page, anchor and derived evidence distinct", () => {
   ];
   expect(check("first Plate")).toMatchObject({
     valid: true,
+    exactMatch: false,
+    provenanceStatus: "verified_normalized",
     matchedLocation: { kind: "page", page: 1, charOffset: 4, length: 11, lineRange: [2, 3] },
   });
   doc.frontmatter.anchors = [
@@ -110,6 +149,7 @@ it("keeps source, page, anchor and derived evidence distinct", () => {
   ];
   expect(check("interior", "PANEL")).toMatchObject({
     valid: true,
+    exactMatch: true,
     provenanceStatus: "verified_verbatim",
     matchedSourceSha256: "a".repeat(64),
     matchedLocation: { kind: "page", page: 2, charOffset: 6, length: 8, lineRange: [1, 1] },
@@ -140,9 +180,63 @@ it("keeps source, page, anchor and derived evidence distinct", () => {
   expect(check("Service procedure")).toMatchObject({
     valid: true,
     provenanceStatus: "verified_scene_body",
-    matchedLocation: { kind: "scene_body" },
+    matchedLocation: { kind: "scene_body", carrier: "scene_markdown", lineEnding: "preserve" },
   });
   expect(check("Service procedure")?.matchedSourceSha256).toBeUndefined();
+});
+
+it("maps strict and normalized single-page quotes to both LF and original CRLF offsets", () => {
+  const doc = scene("manual", "Manual");
+  const pages = ["title\nFirst observation.", "page two\nWater rose 7 cm."];
+  const rawMap = [
+    { rawStart: 0, leadTrim: 0, cr: [5] },
+    { rawStart: 26, leadTrim: 0, cr: [8] },
+  ];
+  const framed = (map: string) =>
+    [
+      "# Source Pages",
+      `<!-- olw-page-lengths: ${JSON.stringify(pages.map((p) => p.length))} -->`,
+      `<!-- olw-page-raw-map: ${map} -->`,
+      "",
+      ...pages.map((p, i) => `## Page ${i + 1} (p.${i + 1})\n\n${p}\n`),
+    ]
+      .join("\n")
+      .replaceAll("\n", "\r\n");
+  doc.frontmatter.anchors = [{ kind: "document", file: "manual.txt", pageRange: [1, 2] }];
+  doc.details = [detail("pages", framed(JSON.stringify(rawMap)))];
+  expect(sourcePagesWithRawMap(doc)).toEqual({ pages, rawMap });
+  for (const normalizeWhitespace of [true, false]) {
+    for (const [quote, charOffset, length, rawPageCharOffset, rawPageLength] of [
+      ["Water rose 7 cm.", 9, 16, 10, 16],
+      ["page two\r\nWater rose 7 cm.", 0, 25, 0, 26],
+      ["page two\nWater rose 7 cm.", 0, 25, 0, 26],
+    ] as const) {
+      const result = verifyEvidenceCitations([doc], [{ ref: doc.domainId + ":2", quote }], {
+        normalizeWhitespace,
+      });
+      expect(result.results[0]).toMatchObject({
+        valid: true,
+        exactMatch: true,
+        provenanceStatus: "verified_verbatim",
+        matchedLocation: {
+          kind: "page",
+          page: 2,
+          carrier: "pages_detail",
+          lineEnding: "lf",
+          charOffset,
+          length,
+          rawPageCharOffset,
+          rawPageLength,
+          rawSourceCharOffset: 26 + rawPageCharOffset,
+        },
+      });
+    }
+  }
+  for (const map of ["[invalid]", "[]", JSON.stringify([rawMap[0], { ...rawMap[1], cr: [0] }])]) {
+    doc.details = [detail("pages", framed(map))];
+    expect(sourcePagesWithRawMap(doc)).toEqual({ pages });
+    expect(sourcePages(doc)).toEqual(pages);
+  }
 });
 
 it("isolates manifest summaries without backing and preserves frozen directory citations", () => {
@@ -202,8 +296,23 @@ it("indexes multiline records, resolves columns and invalidates a changed detail
   const check = (quote: string) =>
     verifyEvidenceCitations([doc], [{ sceneId: doc.id, quote }]).results[0];
   expect(check("Third,12")?.valid).toBe(false);
+  expect(check("two lines")).toMatchObject({
+    valid: true,
+    exactMatch: false,
+    provenanceStatus: "verified_normalized",
+    matchedLocation: { kind: "row", lineEnding: "preserve", carrier: "rows_detail", rowNumber: 1 },
+  });
   expect(check("Third,125,last")).toMatchObject({
-    matchedLocation: { kind: "row", rowNumber: 3, charOffset: 0, lineRange: [1, 1] },
+    provenanceStatus: "verified_verbatim",
+    exactMatch: true,
+    matchedLocation: {
+      kind: "row",
+      carrier: "rows_detail",
+      lineEnding: "preserve",
+      rowNumber: 3,
+      charOffset: 0,
+      lineRange: [1, 1],
+    },
   });
   expect(check("Item,Value,2")).toMatchObject({ matchedLocation: { kind: "row", rowNumber: 0 } });
   doc.details[0]!.raw = rowsHeader + 'Item,Value\nOther,"broken';

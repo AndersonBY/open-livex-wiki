@@ -38,7 +38,7 @@ Use either the MCP server (`@open-livex-wiki/mcp`) or CLI (`olw ... --json`):
 
 CSV and TSV lookups reuse a row-offset index. Filter by column name or 1-based index with `olw rows --column`, `query_table_rows.column` or `read_scene.rowColumn`. Data rows start at 1.
 
-Read `source.md` for verbatim text from unpaginated Markdown, text and DOCX files. Check `provenanceStatus`, `matchedSourceSha256` and `matchedLocation` when citing. A `summaryOnlyMatch` fails quote verification. `verified_verbatim` locates the quote in source text, a physical page, or a table row. `anchor_metadata_only` (`anchorOnlyMatch`) marks a quote found only in anchor metadata. It fails verification and carries no source digest.
+Read `source.md` for verbatim text from unpaginated Markdown, text and DOCX files. Check `provenanceStatus`, `matchedSourceSha256` and `matchedLocation` when citing. A `summaryOnlyMatch` fails quote verification. `verified_verbatim` (`exactMatch: true`) means the quote equals the source, page or row slice. `verified_normalized` (`exactMatch: false`) records a match after normalization or across a page break. `matchedLocation.carrier` identifies the text used for offsets. For mapped pages, `rawPageCharOffset` and `rawSourceCharOffset` locate the quote in the original page and file (UTF-16 units). `anchor_metadata_only` (`anchorOnlyMatch`) marks a quote found only in anchor metadata. It fails verification and carries no source digest.
 
 When filenames are opaque codes, first select the scene by its catalog `title` from `read_domain` or `discover_scenes`. Match that title to `sceneTitle` in the visual `evidenceHandles` from `evaluate_route_coverage` and verify the asset against its `mediaSha256`.
 

@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import {
   type Anchor,
+  type SourcePageRawMapEntry,
   AnchorSchema,
   rowsHeader,
   sourceHeader,
@@ -190,21 +191,37 @@ export async function collectTextDocuments(rootDir: string, excludeDir: string):
   return results;
 }
 
-export function buildPaginatedDetailMarkdown(rawPages: string[]): string {
+export function buildPaginatedDetailMarkdown(
+  rawPages: string[],
+  options?: { includeRawMap?: boolean },
+): string {
   const trimmed = rawPages.map((page) => page.replace(/\r\n/g, "\n").trim());
   const lengths = trimmed.map((page) => page.length);
+  let header = `# Source Pages\n<!-- olw-page-lengths: ${JSON.stringify(lengths)} -->`;
+  if (options?.includeRawMap ?? rawPages.some((p) => p.includes("\r") || p !== p.trim())) {
+    let rawStart = 0;
+    const rawMap = rawPages.map((page): SourcePageRawMapEntry => {
+      const core = page.trimStart();
+      const entry = {
+        rawStart,
+        leadTrim: page.length - core.length,
+        cr: Array.from(core.trimEnd().matchAll(/\r\n/g), (match, index) => match.index - index),
+      };
+      rawStart += page.length + 1;
+      return entry;
+    });
+    header += `\n<!-- olw-page-raw-map: ${JSON.stringify(rawMap)} -->`;
+  }
   return (
-    [
-      `# Source Pages\n<!-- olw-page-lengths: ${JSON.stringify(lengths)} -->`,
-      ...trimmed.map((page, i) => `## Page ${i + 1} (p.${i + 1})\n\n${page}`),
-    ].join("\n\n") + "\n"
+    [header, ...trimmed.map((page, i) => `## Page ${i + 1} (p.${i + 1})\n\n${page}`)].join("\n\n") +
+    "\n"
   );
 }
 
 export function isGeneratedPageDetail(detail: { name: string; raw: string }): boolean {
   return (
     detail.name === "pages" &&
-    /^# Source Pages\r?\n(?:<!-- olw-page-lengths: \[[0-9,\s]*\] -->\r?\n)?\r?\n## Page 1 \(p\.1\)(?:\r?\n|$)/.test(
+    /^# Source Pages\r?\n(?:<!-- olw-page-lengths: \[[0-9,\s]*\] -->\r?\n(?:<!-- olw-page-raw-map: \[[^\n]*\] -->\r?\n)?)?\r?\n## Page 1 \(p\.1\)(?:\r?\n|$)/.test(
       detail.raw,
     )
   );
