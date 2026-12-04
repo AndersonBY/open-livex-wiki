@@ -44,6 +44,7 @@ import {
   anchorSatisfiesModality,
   detectRequiredModalities,
   isPageScopedVisualScene,
+  isTamperedMediaAnchor,
   requestsPixelInspection,
   sceneSatisfiesModality,
   visualsFor,
@@ -294,7 +295,7 @@ function evaluateScope(
     );
   };
   const includesAnchor = (scene: SceneDoc, anchor: Anchor) => {
-    if (!inScope(scene, anchor)) return false;
+    if (isTamperedMediaAnchor(scene, anchor) || !inScope(scene, anchor)) return false;
     if (!binding || !requiredModalities.length) return true;
     return requiredModalities.some((mod) => {
       if (mod === "section" || mod === "code")

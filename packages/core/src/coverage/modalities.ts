@@ -99,9 +99,19 @@ export function isPageScopedVisualScene(scene: SceneDoc, modality: VisualModalit
   );
 }
 
+export function isTamperedMediaAnchor(scene: SceneDoc, anchorOrIndex: Anchor | number): boolean {
+  return (
+    scene.tamperedMediaAnchorIndices?.includes(
+      typeof anchorOrIndex === "number"
+        ? anchorOrIndex
+        : (scene.frontmatter.anchors ?? []).indexOf(anchorOrIndex),
+    ) ?? false
+  );
+}
+
 export function visualsFor(scene: SceneDoc, modality: VisualModality, pages?: PageIntervals) {
-  const anchors = (scene.frontmatter.anchors ?? []).filter((anchor) =>
-    visualAnchor(anchor, modality),
+  const anchors = (scene.frontmatter.anchors ?? []).filter(
+    (anchor, index) => visualAnchor(anchor, modality) && !isTamperedMediaAnchor(scene, index),
   );
   return pages?.length && isPageScopedVisualScene(scene, modality)
     ? anchors.filter((anchor) => anchorMatchesPages(anchor, pages))
@@ -119,6 +129,13 @@ export function sceneSatisfiesModality(
     case "table": {
       if (visualsFor(scene, modality, pages).length) return true;
       if (pages?.length && isPageScopedVisualScene(scene, modality)) return false;
+      if (
+        scene.tamperedMediaAnchorIndices?.some((index) => {
+          const anchor = anchors[index]!;
+          return visualAnchor(anchor, modality) && anchorMatchesPages(anchor, pages ?? []);
+        })
+      )
+        return false;
       const matches = modality === "figure" ? hasMarkdownImage : hasProseMarkdownTable;
       return matches(scene.content) || scene.details.some((d) => matches(d.content));
     }

@@ -8,7 +8,7 @@ import {
   discoverDomains,
   discoverScenes,
   evaluateRouteCoverage,
-  RouteEvidenceRequestSchema,
+  MAX_ROUTE_EVIDENCE_REQUESTS,
   type LoadedWiki,
   type RelationsDirection,
   toPosixPath,
@@ -32,7 +32,7 @@ export { computeWikiFingerprint, type WikiMcpCacheStats } from "./cache-fingerpr
 export { DEFAULT_READ_SCENE_MAX_CHARS, wrapUntrustedWikiContent } from "./content-safety.js";
 export { allocateSceneAnchorHandles, formatRouteCoverageReport } from "./formatters.js";
 
-export const MCP_PACKAGE_VERSION = "0.3.0";
+export const MCP_PACKAGE_VERSION = "0.3.1";
 
 export interface WikiMcpServerOptions {
   wikiDir: string;
@@ -86,6 +86,48 @@ const QUERIES_INPUT_SCHEMA = z
   .optional()
   .describe(
     'Optional claim-decomposed sub-queries fused via Reciprocal Rank Fusion — pass one focused sub-query per required claim/entity (e.g. ["AX-12 throughput", "AX-12 power draw", "BX-24 throughput"]) rather than concatenating unrelated claims into one string',
+  );
+
+const mcpPage = z.number().int().min(1).max(1_000_000);
+const mcpPageRange = z
+  .strictObject({ start: mcpPage, end: mcpPage })
+  .refine(({ start, end }) => start <= end, "Page range start must be <= end");
+const McpRouteEvidenceRequestSchema = z
+  .strictObject({
+    source: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "Exact verbatim relative file path or filename from the user prompt — preserve every character, CJK/Latin spacing, punctuation, and brackets verbatim without normalizing spaces (e.g. keep '第 3 期 Report.pdf' with spaces intact, never collapse to '第3期 Report.pdf').",
+      ),
+    sceneId: z.string().min(1).optional().describe("Canonical domainId/sceneId from the catalog"),
+    target: z.string().min(1).optional().describe("Non-file entity or report edition designator"),
+    pages: z
+      .array(z.union([mcpPage, mcpPageRange]))
+      .optional()
+      .describe(
+        "1-based physical pages: use integers for discrete pages (e.g. [1, 3] = page 1 AND page 3) and {start, end} objects for contiguous ranges (e.g. [{start: 1, end: 10}] = pages 1 through 10). Never write [1, 10] when you mean pages 1..10!",
+      ),
+    everyPage: z
+      .boolean()
+      .optional()
+      .describe(
+        "Set true ONLY when every page in the document or {start, end} range must contain the modality ('on every page', 'each of pages A-B', '逐页', '每页'). Leave false/omitted when searching for a figure anywhere within a {start, end} range ('anywhere on pages A-B').",
+      ),
+    modalities: z
+      .array(z.enum(["figure", "table", "section", "code"]))
+      .optional()
+      .describe("Required evidence modalities for this item"),
+    visualHint: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("Figure, table or section qualifier, such as a chart title or unit"),
+  })
+  .refine(
+    (req) => Boolean(req.sceneId?.trim() || req.source?.trim() || req.target?.trim()),
+    "Each request must specify a non-empty source, sceneId, or target",
   );
 
 const LIMIT_INPUT_SCHEMA = z
@@ -382,8 +424,8 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
         ...relationInputs,
         query: z.string().min(1).optional().describe("The user question or short keyword query"),
         requests: z
-          .array(RouteEvidenceRequestSchema)
-          .max(20)
+          .array(McpRouteEvidenceRequestSchema)
+          .max(MAX_ROUTE_EVIDENCE_REQUESTS)
           .optional()
           .describe(
             "Preferred LLM-parsed evidence requests. Supply the exact file, scene or entity, physical pages, everyPage and modalities for each item.",

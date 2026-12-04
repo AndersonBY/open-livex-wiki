@@ -5,7 +5,9 @@ import { type FrontmatterParseResult, parseFrontmatterMarkdown } from "../frontm
 import { InfrastructureFrontmatterSchema, SceneFrontmatterSchema } from "../schemas.js";
 import type { DetailDoc, LoadWikiOptions, SceneDoc, WikiLoadParseError } from "../types.js";
 import { extractMarkdownHeadings, parseSceneMarkdownStructure, toPosixPath } from "../utils.js";
-import { isRealpathStrictlyInside } from "./paths.js";
+import { isSafeContainedRelativePath } from "../utils/paths.js";
+import { computeFileSha256 } from "../validator/source-resolver.js";
+import { isPathStrictlyInsideRoot, isRealpathStrictlyInside } from "./paths.js";
 
 export interface LoadedSceneTaskResult {
   domainIndex: number;
@@ -19,6 +21,31 @@ export interface SceneTask {
   folderDomainId: string;
   domainDirPath: string;
   sceneDirEntry: Dirent;
+}
+
+async function cachedMediaMatches(
+  root: string,
+  rootRealPath: string,
+  mediaPath: string,
+  sha256: string,
+  hasIngestDigest: boolean,
+): Promise<boolean> {
+  const file = path.resolve(root, mediaPath);
+  if (!isSafeContainedRelativePath(mediaPath) || !isPathStrictlyInsideRoot(root, file))
+    return false;
+  // Only an absent directory entry is optional for non-ingested scenes. A dangling link is invalid.
+  try {
+    await fs.lstat(file);
+  } catch (error) {
+    return !hasIngestDigest && error instanceof Error && "code" in error && error.code === "ENOENT";
+  }
+  if (!(await isRealpathStrictlyInside(rootRealPath, file))) return false;
+  try {
+    if (!(await fs.stat(file)).isFile()) return false;
+    return (await computeFileSha256(file)) === sha256.toLowerCase();
+  } catch {
+    return false;
+  }
 }
 
 export async function loadScene(
@@ -275,6 +302,25 @@ export async function loadScene(
   }
 
   const { headings, chains, pending } = parseSceneMarkdownStructure(parsedMatter.content);
+  const hasIngestDigest = Boolean(validation.data.sources?.some((s) => Boolean(s.ingestDigest)));
+  const anchors = validation.data.anchors ?? [];
+  const matches = await Promise.all(
+    anchors.map((a) =>
+      a.mediaPath && a.mediaSha256
+        ? cachedMediaMatches(
+            resolvedRoot,
+            rootRealPath,
+            a.mediaPath,
+            a.mediaSha256,
+            hasIngestDigest,
+          )
+        : true,
+    ),
+  );
+  const tampered = matches.flatMap((valid, index) => (valid ? [] : [index]));
+  const mismatches = tampered.map(
+    (index) => `Cached media SHA-256 mismatch for ${anchors[index]!.mediaPath}`,
+  );
 
   const sceneDoc: SceneDoc = {
     id: canonicalSceneId,
@@ -288,8 +334,9 @@ export async function loadScene(
     raw: rawScene,
     headings,
     chains,
-    pendingItems: pending.items,
-    hasPendingConfirmations: pending.hasActiveItems,
+    ...(tampered.length && { tamperedMediaAnchorIndices: tampered }),
+    pendingItems: tampered.length ? [...new Set([...pending.items, ...mismatches])] : pending.items,
+    hasPendingConfirmations: pending.hasActiveItems || tampered.length > 0,
     details,
   };
 

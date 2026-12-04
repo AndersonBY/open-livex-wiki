@@ -37,6 +37,8 @@ async function statFingerprint(realPath: string): Promise<string> {
   return `${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
 }
 
+const fingerprintedFile = /\.(?:md|png|jpe?g|webp|svg)$/i;
+
 function normalizeRealKey(realPath: string): string {
   return process.platform === "win32"
     ? path.resolve(realPath).toLowerCase()
@@ -97,7 +99,7 @@ async function collectMarkdownStats(
       visitedRealDirs.add(realKey);
       entries.push(`dir:${relPosix}`);
       await collectMarkdownStats(rootDir, rootReal, absPath, entries, visitedRealDirs);
-    } else if (isFile && entry.name.endsWith(".md")) {
+    } else if (isFile && fingerprintedFile.test(entry.name)) {
       try {
         entries.push(`file:${relPosix}:${await statFingerprint(entryReal)}`);
       } catch {
@@ -109,12 +111,13 @@ async function collectMarkdownStats(
 
 /**
  * Computes a fast stat-metadata fingerprint (`size` + `mtimeMs` + `ctimeMs`) over `wiki.config.yaml`
- * and `<domainsDir>/**\/*.md` without reading file contents, while preserving symlink/junction
- * containment and directory-cycle guards. Any `.md` or `wiki.config.yaml` change invalidates the cache.
+ * and Markdown and cached images under the domains directory without reading file contents.
+ * Directory traversal preserves symlink/junction containment and directory-cycle guards.
  */
 export async function computeWikiFingerprint(
   wikiDir: string,
   domainsDir = "domains",
+  additionalMedia: readonly string[] = [],
 ): Promise<string> {
   const resolvedRoot = path.resolve(wikiDir);
   let rootReal = resolvedRoot;
@@ -125,16 +128,17 @@ export async function computeWikiFingerprint(
   }
   const entries: string[] = [];
 
-  const configPath = path.join(resolvedRoot, "wiki.config.yaml");
-  try {
-    const cfgReal = await fs.realpath(configPath);
-    if (isStrictlyInsideReal(rootReal, cfgReal)) {
-      entries.push(`config:wiki.config.yaml:${await statFingerprint(cfgReal)}`);
-    } else {
-      entries.push("config:wiki.config.yaml:escaped");
+  for (const relativePath of ["wiki.config.yaml", ...additionalMedia]) {
+    if (!isSafeContainedRelativePath(relativePath)) continue;
+    try {
+      const real = await fs.realpath(path.join(resolvedRoot, relativePath));
+      const metadata = isStrictlyInsideReal(rootReal, real)
+        ? await statFingerprint(real)
+        : "escaped";
+      entries.push(`file:${relativePath}:${metadata}`);
+    } catch {
+      entries.push(`file:${relativePath}:missing`);
     }
-  } catch {
-    entries.push("config:wiki.config.yaml:missing");
   }
 
   if (!isSafeContainedRelativePath(domainsDir)) {
@@ -160,10 +164,28 @@ export async function computeWikiFingerprint(
   return crypto.createHash("sha256").update(entries.join("\n")).digest("hex");
 }
 
+// Manifests may reference shared media outside the directory walk (including hidden folders).
+function additionalMediaPaths(wiki: LoadedWiki): string[] {
+  const paths = new Set<string>();
+  for (const scene of wiki.scenes.values()) {
+    for (const { mediaPath, mediaSha256 } of scene.frontmatter.anchors ?? []) {
+      if (!mediaPath || !mediaSha256) continue;
+      const relative = path.posix.relative(wiki.config.domainsDir, mediaPath);
+      if (
+        relative.split("/").some((part) => part.startsWith(".")) ||
+        !fingerprintedFile.test(mediaPath)
+      )
+        paths.add(mediaPath);
+    }
+  }
+  return [...paths].sort();
+}
+
 export function createWikiCache(resolvedWikiDir: string, options: { wiki?: LoadedWiki }) {
   let cachedWiki: LoadedWiki | undefined = options.wiki;
   let cachedFingerprint: string | null = null;
   let cachedDomainsDir = options.wiki?.config.domainsDir ?? "domains";
+  let additionalMedia: string[] = [];
   let loadCount = 0;
   let cacheHits = 0;
   let cacheMisses = 0;
@@ -175,7 +197,8 @@ export function createWikiCache(resolvedWikiDir: string, options: { wiki?: Loade
     }
 
     const prevDomainsDir = cachedDomainsDir;
-    const fingerprint = await computeWikiFingerprint(resolvedWikiDir, prevDomainsDir);
+    const prevMedia = additionalMedia;
+    const fingerprint = await computeWikiFingerprint(resolvedWikiDir, prevDomainsDir, prevMedia);
     if (cachedWiki && cachedFingerprint === fingerprint) {
       cacheHits += 1;
       return cachedWiki;
@@ -186,10 +209,14 @@ export function createWikiCache(resolvedWikiDir: string, options: { wiki?: Loade
     const loaded = await loadWiki(resolvedWikiDir, { strict: false });
     cachedWiki = loaded;
     cachedDomainsDir = loaded.config.domainsDir;
+    additionalMedia = additionalMediaPaths(loaded);
+    // Only pre-load metadata can vouch for the bytes just verified by loadWiki.
     cachedFingerprint =
-      cachedDomainsDir === prevDomainsDir
+      cachedDomainsDir === prevDomainsDir &&
+      prevMedia.length === additionalMedia.length &&
+      additionalMedia.every((p, i) => p === prevMedia[i])
         ? fingerprint
-        : await computeWikiFingerprint(resolvedWikiDir, cachedDomainsDir);
+        : null;
     return loaded;
   }
 

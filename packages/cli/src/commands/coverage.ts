@@ -1,6 +1,7 @@
 import {
   evaluateRouteCoverage,
   loadWiki,
+  MAX_ROUTE_EVIDENCE_REQUESTS,
   RouteEvidenceRequestSchema,
   type RouteEvidenceRequest,
   type RouteModality,
@@ -47,7 +48,9 @@ export async function runCoverageCommand(
   let requests: RouteEvidenceRequest[] | undefined;
   if (options.requests !== undefined) {
     try {
-      requests = RouteEvidenceRequestSchema.array().parse(JSON.parse(options.requests));
+      requests = RouteEvidenceRequestSchema.array()
+        .max(MAX_ROUTE_EVIDENCE_REQUESTS)
+        .parse(JSON.parse(options.requests));
     } catch (error) {
       return fail(
         ctx,

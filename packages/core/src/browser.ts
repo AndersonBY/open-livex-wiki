@@ -78,6 +78,7 @@ export type {
   ResolveLocalRepoOptions,
   ResolveLocalSourceOptions,
   PageRangeInput,
+  PageRangeObject,
   RouteEvidenceRequest,
   RouteResolutionMode,
   RouteCoverageOptions,
@@ -122,7 +123,7 @@ export {
   type ReferenceProvenanceEdge,
 } from "./reference-provenance.js";
 export { normalizeReferenceCode, referenceCandidate } from "./reference-groups.js";
-export { RouteEvidenceRequestSchema } from "./coverage/requests.js";
+export { MAX_ROUTE_EVIDENCE_REQUESTS, RouteEvidenceRequestSchema } from "./coverage/requests.js";
 export { evaluateRouteCoverage } from "./coverage.js";
 export {
   querySceneTableRows,

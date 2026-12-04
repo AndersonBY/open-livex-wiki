@@ -23,7 +23,16 @@ const standalonePercentile = new RegExp(`(?<![-_/])(?:${percentilePattern.source
 const wordStart = String.raw`(?<![\p{L}\p{N}_./-])`;
 const filenameStart = String.raw`(?:${wordStart}|(?<=\p{Script=Han})(?=[A-Za-z0-9.(\[]))`;
 const filenameEnd = String.raw`(?![A-Za-z0-9_-]|\.[A-Za-z0-9])`;
-const fileEnding = extension.source + filenameEnd;
+const fileEnding = `(?:${extension.source}|\\.[a-z]{3,5})${filenameEnd}`;
+const nonFileSuffix =
+  /^(?:com|org|net|edu|gov|mil|int|biz|info|app|dev|fig|sec|ch|vol|rev|etc|inc|ltd|corp|approx|bak)$/i;
+function filenameCandidate(name: string): boolean {
+  const dot = name.lastIndexOf(".");
+  if (dot < 1) return false;
+  if (documentExtension.test(name)) return true;
+  const suffix = name.slice(dot + 1);
+  return /^(?:[a-z]{3,5}|[A-Z]{3,5})$/.test(suffix) && !nonFileSuffix.test(suffix);
+}
 
 const simpleFile = new RegExp(
   filenameStart +
@@ -31,7 +40,6 @@ const simpleFile = new RegExp(
     fileEnding,
   "giu",
 );
-const quotedFilename = new RegExp("^.+?" + extension.source + "$", "iu");
 export const delimited =
   /《[^》\r\n]+》|«[^»\r\n]+»|"[^"\r\n]+"|(?<![\p{L}\p{N}])'(?:[^'\r\n]|(?<=[\p{L}\p{N}])'(?=[\p{L}\p{N}]))+'(?![\p{L}\p{N}])|“[^”\r\n]+”|‘[^’\r\n]+’|`[^`\r\n]+`/gu;
 export function fileBoundaryPattern(filename: string, flags = "iu") {
@@ -41,7 +49,10 @@ export function fileBoundaryPattern(filename: string, flags = "iu") {
 }
 
 function extractFiles(text: string, known: ReadonlySet<string>, register: (name: string) => void) {
-  const prose = text.replace(/\b[\w+.-]+:\/\/\S+/g, (url) => " ".repeat(url.length));
+  const prose = text.replace(
+    /\b(?:[\w+.-]+:\/\/|(?:[\w-]+\.)+(?:com|org|net|edu|gov|mil|int|biz|info|app|dev|[a-z]{2})\/)[^\s"'`《》“”‘’«»]+/gi,
+    (url) => " ".repeat(url.length),
+  );
   const paths = prose.replaceAll("\\", "/");
   const consumed: [number, number][] = [];
   const hits: { start: number; label: string }[] = [];
@@ -53,23 +64,20 @@ function extractFiles(text: string, known: ReadonlySet<string>, register: (name:
     hits.push({ start, label });
   }
   for (const match of paths.matchAll(delimited)) {
-    const inner = text
-      .slice(match.index + 1, match.index + match[0].length - 1)
-      .replaceAll("\\", "/")
-      .trim();
-    if (!quotedFilename.test(inner)) continue;
+    const inner = match[0].slice(1, -1).trim();
+    if (!filenameCandidate(inner)) continue;
     if (unsafeSourcePath.test(inner)) consumed.push([match.index, match.index + match[0].length]);
     else consume(match, inner);
   }
   for (const file of [...known].sort((a, b) => b.length - a.length))
     for (const match of paths.matchAll(fileBoundaryPattern(file, "giu"))) consume(match, match[0]);
   for (const match of paths.matchAll(simpleFile))
-    if (!unsafeSourcePath.test(match[0])) consume(match, match[0]);
+    if (!unsafeSourcePath.test(match[0]) && filenameCandidate(match[0])) consume(match, match[0]);
   for (const hit of hits.sort((a, b) => a.start - b.start)) register(hit.label);
   let remaining = prose;
   for (const [s, e] of consumed)
     remaining = remaining.slice(0, s) + " ".repeat(e - s) + remaining.slice(e);
-  return remaining;
+  return remaining.replace(/\b(?:p|pp|fig|rev)\.\d+\b/gi, " ");
 }
 
 export interface ResolvedCoverageTarget {
