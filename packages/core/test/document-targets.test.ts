@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { evaluateRouteCoverage } from "../src/browser.js";
-import { extractResolvedTargets } from "../src/coverage/targets.js";
+import { extractResolvedTargets, fileBoundaryPattern } from "../src/coverage/targets.js";
 import { corpus, scene } from "./discovery-fixture.js";
 
 const files = [
@@ -11,17 +11,21 @@ const files = [
   "Read Me.pdf",
   "Alpha.pdf",
   "Beta.pdf",
+  "第一期 Alpha.pdf",
   "报告.pdf",
 ];
-const wiki = corpus(
-  ...files.map((file, index) => {
-    const doc = scene(`sample-${index}`, file);
-    doc.frontmatter.anchors = [
-      { kind: "figure", file, caption: "Figure 1", pageRange: [1, 1], mediaPath: "sample.png" },
-    ];
-    return doc;
-  }),
-);
+function figureDocument(file: string, index: number, pages = [1]) {
+  const doc = scene(`sample-${index}`, file);
+  doc.frontmatter.anchors = pages.map((page) => ({
+    kind: "figure",
+    file,
+    caption: `Figure ${page}`,
+    pageRange: [page, page],
+    mediaPath: `${index}-${page}.png`,
+  }));
+  return doc;
+}
+const wiki = corpus(...files.map((file, index) => figureDocument(file, index)));
 
 it.each([
   "left/Old Spec [Rev 3].pdf",
@@ -71,6 +75,11 @@ it.each([
   ],
   ["Inspect the figure in section 2 of Alpha.pdf", ["Alpha.pdf"]],
   ["Inspect the figure in file Alpha.pdf", ["Alpha.pdf"]],
+  ["请查看文件 Alpha.pdf", ["Alpha.pdf"]],
+  ["Inspect the figure in 2024年 Alpha.pdf", ["2024年 Alpha.pdf"]],
+  ["Inspect the figure in 2期 Alpha.pdf", ["2期 Alpha.pdf"]],
+  ["Inspect the figure in 修订2 Alpha.pdf", ["修订2 Alpha.pdf"]],
+  ["请检查一下第一期 Alpha/Chart.pdf", ["第一期 Alpha/Chart.pdf"]],
   ["Check Alpha.pdf and inspect Beta.pdf.", ["Alpha.pdf", "Beta.pdf"]],
   ["Check Alpha.pdf, Open Beta.pdf.", ["Alpha.pdf", "Beta.pdf"]],
   ["Please Consult Alpha.pdf; Fetch Beta.pdf.", ["Alpha.pdf", "Beta.pdf"]],
@@ -141,6 +150,59 @@ it("keeps a coordinated modified filename separate from its known basename", () 
 });
 
 it.each([
+  "Inspect the original plot in 第一期 Alpha.pdf on page 1.",
+  "请检查第一期 Alpha.pdf第1页的原图。",
+  "Use 第一期 Alpha.pdf. Inspect the original plot on page 1.",
+])("returns only the named edition's page-one figure in %s", (query) => {
+  expect(evaluateRouteCoverage(wiki, { query })).toMatchObject({
+    coveredTargets: ["第一期 Alpha.pdf"],
+    missingTargets: [],
+    missingModalities: [],
+    evidenceHandles: [{ file: "第一期 Alpha.pdf", pageRange: [1, 1] }],
+  });
+});
+
+it.each([
+  ["Inspect the original plot in 第二期 Alpha.pdf on page 1.", "第二期 Alpha.pdf"],
+  ["Show the figure in 甲 Alpha.pdf on page 1.", "甲 Alpha.pdf"],
+  ["Show the figure in 秋季 Alpha.pdf on page 1.", "秋季 Alpha.pdf"],
+  ["请检查第二期 Alpha.pdf第1页的原图。", "第二期 Alpha.pdf"],
+  ["请查看秋季 Alpha.pdf第1页的原图。", "秋季 Alpha.pdf"],
+  ["请读甲 Alpha.pdf第1页的原图。", "甲 Alpha.pdf"],
+  ["Use 第二期 Alpha.pdf. Inspect the original plot on page 1.", "第二期 Alpha.pdf"],
+  [
+    "For this review, use 第二期 Alpha.pdf. Inspect the original plot on page 1.",
+    "第二期 Alpha.pdf",
+  ],
+  ["Harvest 第二期 Alpha.pdf. Inspect the original plot on page 1.", "第二期 Alpha.pdf"],
+])("reports the full missing filename in %s", (query, file) => {
+  expect(evaluateRouteCoverage(wiki, { query })).toMatchObject({
+    coveredTargets: [],
+    missingTargets: [file],
+    evidenceHandles: [],
+    missingModalities: ["figure"],
+  });
+});
+
+it("keeps the covered and missing figures separate in an English comparison", () => {
+  const query = "Compare Alpha.pdf and 第二期 Beta.pdf.";
+  expect(evaluateRouteCoverage(wiki, { query, requireModality: ["figure"] })).toMatchObject({
+    coveredTargets: ["Alpha.pdf"],
+    missingTargets: ["第二期 Beta.pdf"],
+    evidenceHandles: [{ file: "Alpha.pdf", pageRange: [1, 1] }],
+    missingModalities: ["figure"],
+  });
+});
+
+it.each([
+  ["报告.pdf", "月度报告.pdf", false],
+  ["第一期 Alpha.pdf", "请检查第一期 Alpha.pdf第1页的原图。", true],
+  ["第一期 Beta.pdf", "请分别读 Alpha.pdf 第 2 页和第一期 Beta.pdf 第 3 页的原图。", true],
+] as const)("checks the start boundary of %s in %s", (file, query, matches) => {
+  expect(fileBoundaryPattern(file).test(query)).toBe(matches);
+});
+
+it.each([
   ["Use old Alpha.pdf. Show the figure on page 1.", ["old Alpha.pdf"], []],
   [
     "Use prior spring Alpha.pdf. Inspect the original plot on page 1.",
@@ -179,39 +241,51 @@ it.each([
 );
 
 it.each([
-  ["请分别读 Alpha.pdf 第 4 页和 Beta.pdf 第 1 页的原图。", [1, 1], ["Beta.pdf#1"], ["figure"]],
-  [
+  ["请分别读 Alpha.pdf 第 4 页和 Beta.pdf 第 1 页的原图。", ["Beta.pdf#1"], ["figure"]],
+  ...[
     "请分别读 Alpha.pdf 第 2 页和 Beta.pdf 第 3 页的原图。",
-    [2, 3],
-    ["Alpha.pdf#2", "Beta.pdf#3"],
+    "请分别读 Alpha.pdf 第 2 页以及 Beta.pdf 第 3 页的原图。",
+    "请分别读 Alpha.pdf 第 2 页，再读 Beta.pdf 第 3 页的原图。",
+    "请读Alpha.pdf第2页与Beta.pdf第3页的原图。",
+  ].map((query) => [query, ["Alpha.pdf#2", "Beta.pdf#3"], []] as const),
+] as const)("keeps page evidence with its named document in %s", (query, expected, missing) => {
+  const docs = corpus(
+    figureDocument("Alpha.pdf", 0, [1, 2]),
+    figureDocument("Beta.pdf", 1, [1, 2, 3]),
+  );
+  const result = evaluateRouteCoverage(docs, { query });
+  expect(result.coveredTargets).toEqual(["Alpha.pdf", "Beta.pdf"]);
+  expect(result.missingTargets).toEqual([]);
+  expect(result.missingModalities).toEqual(missing);
+  expect(
+    result.evidenceHandles.map(({ file, pageRange }) => `${file}#${pageRange?.[0]}`).sort(),
+  ).toEqual(expected);
+});
+
+it.each([
+  [
+    "第一期 Beta.pdf",
+    ["Alpha.pdf", "第一期 Beta.pdf"],
+    [],
+    ["Alpha.pdf#2", "第一期 Beta.pdf#3"],
     [],
   ],
-] as const)(
-  "keeps page evidence with its named document in %s",
-  (query, counts, expected, missing) => {
-    const documents = ["Alpha.pdf", "Beta.pdf"].map((file, index) => {
-      const doc = scene(`sample-${index}`, file);
-      doc.frontmatter.anchors = Array.from({ length: counts[index]! }, (_, offset) => {
-        const page = offset + 1;
-        return {
-          kind: "figure",
-          file,
-          caption: `Figure ${page}`,
-          pageRange: [page, page],
-          mediaPath: `${index}-${page}.png`,
-        };
-      });
-      return doc;
-    });
-    const result = evaluateRouteCoverage(corpus(...documents), { query });
-    expect(result.coveredTargets).toEqual(["Alpha.pdf", "Beta.pdf"]);
-    expect(result.missingTargets).toEqual([]);
-    expect(result.missingModalities).toEqual(missing);
-    expect(
-      result.evidenceHandles.map(({ file, pageRange }) => `${file}#${pageRange?.[0]}`).sort(),
-    ).toEqual(expected);
-  },
-);
+  ["第二期 Beta.pdf", ["Alpha.pdf"], ["第二期 Beta.pdf"], ["Alpha.pdf#2"], ["figure"]],
+] as const)("binds the second page clause to %s", (file, covered, missing, handles, modalities) => {
+  const docs = corpus(
+    figureDocument("Alpha.pdf", 0, [1, 2]),
+    figureDocument("Beta.pdf", 1),
+    figureDocument("第一期 Beta.pdf", 2, [1, 3]),
+  );
+  const query = `请分别读 Alpha.pdf 第 2 页和${file} 第 3 页的原图。`;
+  const result = evaluateRouteCoverage(docs, { query });
+  expect(result.coveredTargets).toEqual(covered);
+  expect(result.missingTargets).toEqual(missing);
+  expect(result.missingModalities).toEqual(modalities);
+  expect(
+    result.evidenceHandles.map(({ file, pageRange }) => `${file}#${pageRange?.[0]}`).sort(),
+  ).toEqual(handles);
+});
 
 it.each(["in", "of", "from", "within", "inside", "into", "under", "against"])(
   "recognizes a grouped modifier after %s",

@@ -10,7 +10,8 @@ import { stripUnitTerms } from "./units.js";
 
 const standalonePercentile = new RegExp(`(?<![-_/])(?:${percentilePattern.source})(?![-_/])`, "gi");
 
-const filenameStart = String.raw`(?:(?<![\p{L}\p{N}_./-])|(?<=\p{Script=Han})(?=[A-Za-z0-9.(\[]))`;
+const wordStart = String.raw`(?<![\p{L}\p{N}_./-])`;
+const filenameStart = String.raw`(?:${wordStart}|(?<=\p{Script=Han})(?=[A-Za-z0-9.(\[]))`;
 const filenameEnd = String.raw`(?![A-Za-z0-9_-]|\.[A-Za-z0-9])`;
 const extension = /\.(?:pdf|docx?|md|markdown|txt|csv|tsv)/i;
 export const documentExtension = new RegExp(extension.source + "$", "i");
@@ -56,14 +57,40 @@ const subpathFilename = new RegExp(
 );
 
 const atomSeparator = String.raw`(?:[ \t]+|(?<=[)\]]),[ \t]+)`;
+const cjkCommandPrefix = /请?(?:分别|逐页|各自|再|先|一并|同时){0,2}/;
+const cjkVerbs =
+  /检查|核查|核对|查看|查阅|审阅|审查|对比|比较|使用|采用|选用|读取|调取|打开|加载|参考|依据|详见|参见|关于|针对|对于|按照|根据/;
+const cjkIntroBoundary = `${cjkCommandPrefix.source}(?:${cjkVerbs.source}|以及|或者|[读看查用见在从和与及或跟同对按的])(?:一下)?`;
+const cjkIntro = String.raw`${cjkIntroBoundary}[ \t]*`;
+const cjkNonModifiers =
+  /以及|或者|各自|分别|逐页|每页|各页|所有页|全部页|文件|文档|资料|原图|图片|图像|图表|插图|表格|章节/;
+const hanTokenChar = /[\p{Script=Han}\p{N}_'-]/u.source;
+const hanTokenEnd = `(?!${hanTokenChar})`;
+const excludedHanToken = `(?:第|${cjkCommandPrefix.source}(?:${cjkVerbs.source}|[读看查用见按])|${cjkNonModifiers.source})${hanTokenEnd}`;
+const hanModifierToken = String.raw`(?!${excludedHanToken})(?!${hanTokenChar}*[和与及或跟同对在从把将于的之页到至])\p{N}*\p{Script=Han}${hanTokenChar}*${hanTokenEnd}`;
+// Spaced page ordinals leave the number at an otherwise valid filename boundary.
+const guardedNonHanAtom = String.raw`(?:(?<!第[ \t]*)|(?![0-9]+(?![\p{L}\p{N}_.'&+-])))${nonHanPathToken}`;
+const modifierAtom = `(?:${group}|${guardedNonHanAtom}|${hanModifierToken})`;
 function modifiedFileBody(excluded: string, minimum: 0 | 1) {
-  const modifier = String.raw`(?!(?:${excluded})\b)${nonHanAtom}(?<!${extension.source})`;
+  const modifier = String.raw`(?!(?:${excluded})\b)${modifierAtom}(?<!${extension.source})`;
   return `(?:${modifier}${atomSeparator}){${minimum},6}(?:${word}|${group})${fileEnding}`;
 }
 function modifiedFilename(intro: string, excluded: string) {
   return new RegExp(filenameStart + intro + modifiedFileBody(excluded, 1), "giu");
 }
 const introducedFilename = modifiedFilename(fileIntro, metaNoun.source);
+const subpathBody = `${directoryLead}${pathSegment}/(?:${pathSegment}/)*${pathSegment}${fileEnding}`;
+const cjkIntroducedFilename = new RegExp(
+  // Consume the full introducer even on a miss so a shorter verb cannot expose a false title.
+  `(${cjkIntro})(${subpathBody}|${modifiedFileBody(metaNoun.source, 1)})?`,
+  "giu",
+);
+function* cjkIntroducedFilenames(text: string) {
+  for (const match of text.matchAll(cjkIntroducedFilename)) {
+    const body = match[2];
+    if (body) yield { 0: body, index: match.index + match[1]!.length };
+  }
+}
 const commandIntroducedFilename = modifiedFilename(commandIntro, commandExclusions);
 const coordinatedFilename = modifiedFilename(
   String.raw`(?<=\b(?:and|or)[ \t]+)`,
@@ -94,7 +121,7 @@ const endOfSentence = new RegExp(`^[ \\t]*(?=$|${sentenceBreak.source})`, "u");
 
 function* setupVerbFilenames(text: string, known: ReadonlySet<string>) {
   const pattern = new RegExp(modifiedFileBody(commandExclusions, 1), "iyu");
-  for (const match of text.matchAll(/(\p{Lu}[a-z]+)[ \t]+(?=[a-z])/gu)) {
+  for (const match of text.matchAll(/(\p{Lu}[a-z]+)[ \t]+(?=[a-z\p{Script=Han}])/gu)) {
     const lead = match[1]!;
     if (
       !sentenceStart.test(text.slice(0, match.index)) ||
@@ -187,10 +214,11 @@ export function matchesAnchorSourceFile(
 }
 
 export function fileBoundaryPattern(filename: string, flags = "iu") {
-  return new RegExp(
-    filenameStart + "(?:\\./)?" + escapeRegExp(normalizeFile(filename)) + filenameEnd,
-    flags,
-  );
+  const normalized = normalizeFile(filename);
+  const start = /^\p{Script=Han}/u.test(normalized)
+    ? `(?:${wordStart}|(?<=${cjkIntroBoundary}))`
+    : filenameStart;
+  return new RegExp(start + "(?:\\./)?" + escapeRegExp(normalized) + filenameEnd, flags);
 }
 
 function extractFiles(text: string, known: ReadonlySet<string>, register: (name: string) => void) {
@@ -198,7 +226,7 @@ function extractFiles(text: string, known: ReadonlySet<string>, register: (name:
   const paths = prose.replaceAll("\\", "/");
   const consumed: [number, number][] = [];
   const hits: { start: number; label: string }[] = [];
-  function consume(match: RegExpExecArray, label: string) {
+  function consume(match: { index: number; 0: string }, label: string) {
     const start = match.index;
     const end = start + match[0].length;
     if (consumed.some(([s, e]) => start < e && s < end)) return;
@@ -215,6 +243,7 @@ function extractFiles(text: string, known: ReadonlySet<string>, register: (name:
   }
   const candidates = [
     ...paths.matchAll(subpathFilename),
+    ...cjkIntroducedFilenames(paths),
     ...paths.matchAll(introducedFilename),
     ...paths.matchAll(commandIntroducedFilename),
     ...setupVerbFilenames(paths, known),
