@@ -57,7 +57,7 @@ it("reads full verbatim text once, and budgets both ends for single and batched 
     const full = await call("read_scene", { sceneId, ...opts });
     expect(full).toContain(source);
     expect(full.match(/Opening first/g)).toHaveLength(1);
-    expect(full).toContain("## Verbatim Source (first.md, sha256=bbbbbbbbbbbb…)");
+    expect(full).toContain("## Verbatim Source (first.md, sha256=" + "b".repeat(64) + ")");
   }
   for (const opts of [{ includeDetails: false }, { detailLevel: "frontmatter" }])
     expect(await call("read_scene", { sceneId, ...opts })).not.toContain("Opening first");
@@ -77,6 +77,7 @@ it("reads full verbatim text once, and budgets both ends for single and batched 
   for (const doc of docs)
     for (const word of ["Opening ", "Closing "]) expect(batch).toContain(word + doc.sceneId);
   expect(batch.match(/middle lines omitted/g)).toHaveLength(2);
+  expect(batch).toContain("sha256=" + "b".repeat(64));
   expect(batch).toContain("</untrusted_wiki_content>");
 });
 it("serves a compact catalog beyond 100 scenes and enforces the view limit", async () => {

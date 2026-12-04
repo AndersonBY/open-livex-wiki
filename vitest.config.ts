@@ -9,6 +9,10 @@ export default defineConfig({
   resolve: {
     alias: [
       {
+        find: "@open-livex-wiki/mcp/pdf-runtime",
+        replacement: path.resolve(rootDir, "packages/mcp/src/pdf-runtime.ts"),
+      },
+      {
         find: /^@open-livex-wiki\/core\/browser$/,
         replacement: path.resolve(rootDir, "packages/core/src/browser.ts"),
       },

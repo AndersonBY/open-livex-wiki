@@ -23,6 +23,7 @@ import {
 } from "./formatters.js";
 import { registerInspectionTools } from "./inspection-tools.js";
 import { registerReadTools } from "./read-tools.js";
+import { registerPdfTools } from "./pdf-tools.js";
 import { registerTableTools } from "./table-tools.js";
 import { READ_ONLY_ANNOTATIONS, textResult } from "./tool-result.js";
 
@@ -30,7 +31,7 @@ export { computeWikiFingerprint, type WikiMcpCacheStats } from "./cache-fingerpr
 export { DEFAULT_READ_SCENE_MAX_CHARS, wrapUntrustedWikiContent } from "./content-safety.js";
 export { allocateSceneAnchorHandles, formatRouteCoverageReport } from "./formatters.js";
 
-export const MCP_PACKAGE_VERSION = "0.2.12";
+export const MCP_PACKAGE_VERSION = "0.2.13";
 
 export interface WikiMcpServerOptions {
   wikiDir: string;
@@ -366,6 +367,7 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
 
   registerReadTools(server, resolveWiki, resolveEffectiveReposDir);
   registerTableTools(server, resolveWiki);
+  registerPdfTools(server, resolveWiki);
   registerInspectionTools(server, resolveWiki, resolveEffectiveReposDir);
 
   // 9. evaluate_route_coverage (Tier-0 fast_path vs escalate_to_agent gate)

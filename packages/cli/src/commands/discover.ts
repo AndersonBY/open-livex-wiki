@@ -188,7 +188,6 @@ export async function runDiscoverCommand(
       : undefined;
     if (options.json) {
       writeJson(ctx.io, {
-        ...(catalog ? { view: "catalog", catalog } : {}),
         mode: "scenes",
         wikiName: wiki.config.name,
         domainId: options.domain ?? null,
@@ -197,7 +196,7 @@ export async function runDiscoverCommand(
         limit: limit ?? null,
         kind,
         count: scenes.length,
-        scenes,
+        ...(catalog ? { view: "catalog", catalog } : { scenes }),
       });
       return;
     }

@@ -249,7 +249,7 @@ describe("@open-livex-wiki/mcp", () => {
     }
   });
 
-  it("exposes all 12 read-only tools and supports full 5-step progressive consumption over InMemoryTransport", async () => {
+  it("exposes all 13 read-only tools and supports full 5-step progressive consumption over InMemoryTransport", async () => {
     const server = createWikiMcpServer({ wikiDir });
     const client = new Client({ name: "mcp-test-client", version: "1.0.0" });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -269,6 +269,7 @@ describe("@open-livex-wiki/mcp", () => {
         "read_domain",
         "read_scene",
         "read_scenes",
+        "render_pdf_page",
         "trace_references",
         "validate_wiki",
         "verify_citations",
@@ -423,7 +424,7 @@ describe("@open-livex-wiki/mcp", () => {
     await client.connect(transport);
     try {
       const listed = await client.listTools();
-      expect(listed.tools).toHaveLength(12);
+      expect(listed.tools).toHaveLength(13);
 
       const discoverRes = await client.callTool({
         name: "discover_domains",

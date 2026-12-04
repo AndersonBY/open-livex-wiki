@@ -162,6 +162,34 @@ function* candidateRows(index: TableIndex, needle: string, lo: number, hi: numbe
   }
 }
 
+// Index construction has already validated the quote and delimiter boundaries.
+function extractColumnCell(
+  text: string,
+  rowStart: number,
+  rowEnd: number,
+  delimiterCode: number,
+  colIndex: number,
+): string {
+  let start = rowStart;
+  for (let col = 0; start < rowEnd; col++) {
+    let end = start;
+    if (text.charCodeAt(start) === 34) {
+      end++;
+      while (end < rowEnd) {
+        if (text.charCodeAt(end++) !== 34) continue;
+        if (text.charCodeAt(end) !== 34) break;
+        end++;
+      }
+      if (col === colIndex) return text.slice(start + 1, end - 1).replaceAll('""', '"');
+    } else {
+      while (end < rowEnd && text.charCodeAt(end) !== delimiterCode) end++;
+      if (col === colIndex) return text.slice(start, end);
+    }
+    start = end + 1;
+  }
+  return "";
+}
+
 function columnIndex(headers: string[], column: string | number) {
   if (typeof column === "string") {
     const name = column.trim().toLowerCase();
@@ -219,8 +247,16 @@ export function querySceneTableRows(
       const longest = tokens.reduce((a, b) => (a.length >= b.length ? a : b), "");
       const needle = col === undefined ? longest : longest.replaceAll('"', '""');
       const inspect = (r: number) => {
-        const line = raw(r);
-        const value = col === undefined ? line : (decodeRowCells(line, delimiter)[col] ?? "");
+        const value =
+          col === undefined
+            ? raw(r)
+            : extractColumnCell(
+                text,
+                rowStarts[r - 1]!,
+                rowEnds[r - 1]!,
+                delimiter.charCodeAt(0),
+                col,
+              );
         const lower = value.toLowerCase();
         if (tokens.length ? tokens.every((t) => lower.includes(t)) : value.trim())
           include(r - context, r + context);

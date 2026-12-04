@@ -53,7 +53,7 @@ it("keeps source, page, anchor and derived evidence distinct", () => {
   doc.frontmatter.sources = [{ source: "archive", path: "manual.txt", sha256: "a".repeat(64) }];
   doc.frontmatter.summary = "Derived text only.";
   const framing = sourceHeader.replaceAll("\n", "\r\n");
-  const text = "Header\r\nGauge ﬁtted.\r\n";
+  const text = "Header\r\nMeter ﬁtted.\r\n";
   doc.details = [detail("source", framing + text)];
   const check = (quote: string, handle?: string) =>
     verifyEvidenceCitations([doc], [{ sceneId: doc.id, quote, handle }]).results[0];
@@ -63,7 +63,7 @@ it("keeps source, page, anchor and derived evidence distinct", () => {
     file: "manual.txt",
     sha256: "a".repeat(64),
   });
-  expect(check("Gauge fitted.")).toMatchObject({
+  expect(check("Meter fitted.")).toMatchObject({
     valid: true,
     provenanceStatus: "verified_verbatim",
     matchedSourceSha256: "a".repeat(64),
@@ -77,15 +77,25 @@ it("keeps source, page, anchor and derived evidence distinct", () => {
     provenanceStatus: "summary_only",
     issues: ["unverified_quote"],
   });
+  doc.details = [detail("source", framing + text + "## Decision\n")];
+  doc.frontmatter.anchors = [
+    { kind: "figure", file: "manual.txt", handle: "FIG-1", sectionTitle: "Decision" },
+  ];
+  expect(check("Decision", "FIG-1")).toMatchObject({
+    valid: true,
+    provenanceStatus: "verified_verbatim",
+    matchedSourceSha256: "a".repeat(64),
+    matchedLocation: { kind: "source" },
+  });
   doc.details = [
     detail(
       "pages",
-      "# Source Pages\n<!-- olw-page-lengths: [9,9] -->\n\n## Page 1 (p.1)\n\nTop\nfirst\n\n## Page 2 (p.2)\n\nlast\nmore\n",
+      "# Source Pages\n<!-- olw-page-lengths: [9,24] -->\n\n## Page 1 (p.1)\n\nTop\nfirst\n\n## Page 2 (p.2)\n\nPlate interior\nlast\nmore\n",
     ),
   ];
-  expect(check("first last")).toMatchObject({
+  expect(check("first Plate")).toMatchObject({
     valid: true,
-    matchedLocation: { kind: "page", page: 1, charOffset: 4, length: 10, lineRange: [2, 3] },
+    matchedLocation: { kind: "page", page: 1, charOffset: 4, length: 11, lineRange: [2, 3] },
   });
   doc.frontmatter.anchors = [
     {
@@ -93,14 +103,46 @@ it("keeps source, page, anchor and derived evidence distinct", () => {
       file: "plate.pdf",
       handle: "PANEL",
       sectionTitle: "Plate interior",
+      caption: "External annotation 93",
       scopeNote: "At installation",
       pageRange: [2, 2],
     },
   ];
   expect(check("interior", "PANEL")).toMatchObject({
     valid: true,
-    matchedLocation: { kind: "anchor", page: 2, charOffset: 6, length: 8, lineRange: [1, 1] },
+    provenanceStatus: "verified_verbatim",
+    matchedSourceSha256: "a".repeat(64),
+    matchedLocation: { kind: "page", page: 2, charOffset: 6, length: 8, lineRange: [1, 1] },
   });
+  doc.frontmatter.summary = "External annotation 93";
+  for (const handle of ["PANEL", undefined]) {
+    const item = check("External annotation 93", handle);
+    expect(item).toMatchObject({
+      valid: false,
+      sceneVerified: false,
+      anchorOnlyMatch: true,
+      provenanceStatus: "anchor_metadata_only",
+      matchedLocation: { kind: "anchor", page: 2, charOffset: 0, length: 22, lineRange: [1, 1] },
+      issues: ["unverified_quote"],
+    });
+    expect(item?.matchedSourceSha256).toBeUndefined();
+    expect(item?.summaryOnlyMatch).toBeUndefined();
+  }
+  expect(
+    verifyEvidenceCitations([doc], [{ ref: "manual.txt", quote: "External annotation 93" }])
+      .results[0],
+  ).toMatchObject({ issues: ["filename_only_citation"], candidateSceneIds: [] });
+  doc.frontmatter.anchors[0]!.scopeNote = "hybrid_page_with_unindexed_raster";
+  doc.details.push(detail("source", sourceHeader + "Top\nfirst\nPlate interior\nlast\nmore"));
+  expect(check("Top", "PANEL")?.valid).toBe(false);
+  expect(check("last", "PANEL")?.matchedLocation).toMatchObject({ kind: "page", page: 2 });
+  doc.details.push(detail("appendix", "Service procedure"));
+  expect(check("Service procedure")).toMatchObject({
+    valid: true,
+    provenanceStatus: "verified_scene_body",
+    matchedLocation: { kind: "scene_body" },
+  });
+  expect(check("Service procedure")?.matchedSourceSha256).toBeUndefined();
 });
 
 it("isolates manifest summaries without backing and preserves frozen directory citations", () => {
@@ -213,4 +255,42 @@ it("preserves visual scene ties across sub-queries until a scene title matches",
   const named = cover(["Copper", "calibration"]);
   expect(named.matchedScenes[0]?.matchedFields).toContain("title");
   expect(named.ambiguousVisualSceneIds).toBeUndefined();
+});
+
+it("requires original pixels and distinguishes a shared title word from a unique scene name", () => {
+  const docs = ["North", "South", "West"].map((direction) => {
+    const doc = scene(
+      direction.toLowerCase(),
+      direction + " station survey",
+      "Diagram of the pier",
+    );
+    doc.frontmatter.anchors = [{ kind: "figure", file: "drawing.pdf", caption: doc.content }];
+    return doc;
+  });
+  const wiki = corpus(...docs);
+  const route = (query: string) => evaluateRouteCoverage(wiki, { query });
+  const shared = route("Inspect the original survey image for the pier.");
+  expect(shared.ambiguousVisualSceneIds?.sort()).toEqual(docs.map((d) => d.id).sort());
+  expect(shared.decision).toBe("escalate_to_agent");
+  const named = route("Inspect the original survey image for the north station.");
+  expect(named.matchedScenes[0]?.id).toBe(docs[0]!.id);
+  expect(named.ambiguousVisualSceneIds).toBeUndefined();
+  for (const query of [
+    "Inspect original image for signed reading.",
+    "What do the east and west dials show in the original image?",
+    "请核对原始图像",
+  ]) {
+    expect(route(query)).toMatchObject({
+      requiresLivePixelInspection: true,
+      requiredModalities: expect.arrayContaining(["figure"]),
+    });
+  }
+  for (const query of ["Find the original image.", "Find the original survey image."]) {
+    const result = route(query);
+    expect(result.requiredModalities).toContain("figure");
+    expect(result.requiresLivePixelInspection).toBeUndefined();
+  }
+  expect(route("Check raw pixels.").requiredModalities).not.toContain("figure");
+  expect(route("Check raw pixels.").requiresLivePixelInspection).toBe(true);
+  expect(route("What values appear on page 6?").requiresLivePixelInspection).toBeUndefined();
 });
