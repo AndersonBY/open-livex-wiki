@@ -114,9 +114,15 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(zod@4.6.7)
+      '@napi-rs/canvas':
+        specifier: ^0.1.100
+        version: 0.1.100
       '@open-livex-wiki/core':
         specifier: workspace:*
         version: link:../core
+      pdfjs-dist:
+        specifier: 5.7.284
+        version: 5.7.284
       zod:
         specifier: ^4.6.7
         version: 4.6.7

@@ -111,7 +111,7 @@ export async function prepareDocument(
       );
     if (pdf.hybridPages.length)
       warnings.push(
-        `PDF "${doc.file}" contains ${pdf.hybridPages.length} hybrid text+raster page(s) with unindexed visual content (p.${pdf.hybridPages.join(", p.")}); rendered ${pdf.hybridPages.length} physical page asset(s) for visual inspection`,
+        `PDF "${doc.file}" contains ${pdf.hybridPages.length} hybrid page(s) with text and unindexed graphics (p.${pdf.hybridPages.join(", p.")}); rendered ${pdf.hybridPages.length} physical page asset(s) for visual inspection`,
       );
     pages = pdf.pages;
     text = pdf.text;

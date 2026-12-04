@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { expect, it } from "vitest";
@@ -59,7 +60,7 @@ it("renders physical PDF panels upright, respects overpainting, and scopes hybri
   expect(extracted).toMatchObject({ scannedPages: [1, 3, 4], hybridPages: [2] });
   await fs.writeFile(path.join(docs, "register.pdf"), pdf);
   const { warnings, scenes } = await run("directory");
-  expect(warnings.join(" ")).toContain("1 hybrid text+raster page(s)");
+  expect(warnings.join(" ")).toContain("1 hybrid page(s) with text and unindexed graphics");
   const loaded = await loadWiki(wiki);
   const scene = loaded.scenes.get(scenes[0].id)!;
   async function pixels(page: number) {
@@ -120,6 +121,62 @@ async function decodePixels(png: Buffer) {
       Array.from(data.subarray((width * y + x) * 4, (width * y + x) * 4 + 3)),
   };
 }
+
+it("retains text pages with substantial vector ink and skips clips, white fills and divider rules", async () => {
+  const header = "BT /F1 12 Tf 10 309 Td (Readings) Tj ET ";
+  const pages = [
+    "0.2 g 20 30 65 40 re f",
+    "2 w 10 20 m 470 20 l S",
+    "0 0 240 200 re W n",
+    "1 1 1 rg 5 5 400 200 re f",
+    "q 0.02 0 0 0.02 0 0 cm 10 10 60 60 re f Q",
+    "q 1 g 5 5 400 200 re f Q 0.4 g 20 30 65 110 re f",
+    "1 g 0 G 3 w 20 30 65 40 re B",
+    "1 G 20 20 m 50 90 l S",
+  ].map((ops) => header + ops);
+  const result = await extractPdf(panelPdf(pages));
+  expect(result).toMatchObject({ hybridPages: [2, 8, 13, 14] });
+});
+
+it("renders a selected source page through the CLI and reports digest failures as JSON", async () => {
+  const { wiki, docs, run } = await setup();
+  const bytes = panelPdf();
+  await fs.writeFile(path.join(docs, "notes.pdf"), bytes);
+  const { scenes } = await run("directory");
+  let output = "";
+  const invoke = async (...args: string[]) => {
+    output = "";
+    const code = await runCli(["render-page", ...args, "--wiki", wiki, "--json"], {
+      io: {
+        stdout: (s) => {
+          output += s;
+        },
+        stderr: (s) => {
+          throw new Error(s);
+        },
+      },
+    });
+    return { code, meta: JSON.parse(output) };
+  };
+  const out = path.join(wiki, "exports", "p6.png");
+  const hash = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+  const rendered = await invoke(scenes[0]!.id, "--page", "6", "--out", out);
+  expect(rendered).toMatchObject({
+    code: 0,
+    meta: {
+      ok: true,
+      page: 6,
+      pageCount: 7,
+      sourceSha256: hash(bytes),
+      mediaSha256: hash(await fs.readFile(out)),
+      outPath: out,
+    },
+  });
+  expect(rendered.meta).not.toHaveProperty("pngBytes");
+  expect(
+    await invoke("--scene", scenes[0]!.id, "--sha256", "0".repeat(64), "-p", "1"),
+  ).toMatchObject({ code: 1, meta: { error: "source_sha256_mismatch" } });
+});
 
 it("renders glyphs, strokes, clipping, vector-only ink and page rotation", async () => {
   const raster = "q 100 0 0 50 0 0 cm /A Do Q";

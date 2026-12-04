@@ -129,7 +129,9 @@ it("exposes catalog projections and named-column filtering through the CLI", asy
   expect(line.stdout).toMatch(
     /- library\/records \| .+ \| file=records.csv \| aliases=.* \| figures=0 \| rows=yes/,
   );
-  expect(JSON.parse((await cli("discover", "--catalog", "--json")).stdout)).toMatchObject({
+  const catalog = JSON.parse((await cli("discover", "--catalog", "--json")).stdout);
+  expect(catalog).not.toHaveProperty("scenes");
+  expect(catalog).toMatchObject({
     view: "catalog",
     limit: 500,
     catalog: [{ id: "library/records", file: "records.csv", rows: true }],

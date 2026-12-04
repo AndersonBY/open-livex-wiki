@@ -1,6 +1,6 @@
 {
   "name": "@open-livex-wiki/mcp",
-  "version": "0.2.12",
+  "version": "0.2.13",
   "description": "MCP Server exposing progressive discovery, dependency relations, validation, and diff-impact tools for LiveX Wiki repositories.",
   "author": "AndersonBY",
   "license": "MIT",
@@ -20,6 +20,10 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
+    "./pdf-runtime": {
+      "types": "./dist/pdf-runtime.d.ts",
+      "default": "./dist/pdf-runtime.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
@@ -35,7 +39,9 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@napi-rs/canvas": "^0.1.100",
     "@open-livex-wiki/core": "workspace:*",
+    "pdfjs-dist": "5.7.284",
     "zod": "^4.6.7"
   }
 }

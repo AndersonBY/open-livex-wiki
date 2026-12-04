@@ -29,7 +29,7 @@ function compactSource(scene: SceneDoc, body: string) {
     "# Scene: " + scene.id,
     "## Verbatim Source (" +
       (source.file ?? "source.md") +
-      (source.sha256 ? ", sha256=" + source.sha256.slice(0, 12) + "…" : "") +
+      (source.sha256 ? ", sha256=" + source.sha256 : "") +
       ")",
     body,
   ].join("\n");

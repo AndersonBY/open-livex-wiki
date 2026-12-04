@@ -38,6 +38,13 @@ import type {
 } from "./types.js";
 
 const FIGURE_MODALITY_EN_REGEX = /\b(?:figures?|fig\.?|charts?|graphs?)\b/i;
+const PIXEL_INSPECTION_EN_REGEX =
+  /\b(?:inspect|verify|check|examine|read)\s+(?:against\s+)?(?:the\s+)?(?:original|raw)\s+(?:[a-z0-9_-]+\s+){0,2}(?:images?|figures?|fig\.?|charts?|graphs?|diagrams?|photos?|scans?|pixels?)\b|\bread\s+(?:the\s+)?raw\s+(?:images?|pixels?)\b|\bwhat\b[^.!?\n]{0,80}\bin\s+(?:the\s+)?(?:original|raw)\s+(?:[a-z0-9_-]+\s+){0,2}(?:images?|figures?|fig\.?|charts?|graphs?|diagrams?|photos?|scans?)\b/i;
+const ORIGINAL_FIGURE_EN_REGEX =
+  /\b(?:original|raw)\s+(?:[a-z0-9_-]+\s+){0,2}(?:images?|figures?|fig\.?|charts?|graphs?|diagrams?|photos?|scans?)\b/i;
+const ORIGINAL_VISUAL_CJK_REGEX = /(?:原图|原始图[像片表]?|本页原图)/;
+const PIXEL_INSPECTION_CJK_REGEX =
+  /(?:检查|核对|查看|实读|读取|查)\s*(?:本页)?(?:原图|原始图[像片表]?|像素)/;
 const FIGURE_MODALITY_CJK_REGEX = /(?:原图|图题|图表|配图|条形图|柱状图|折线图)/;
 
 const TABLE_MODALITY_EN_REGEX = /\btables?\b/i;
@@ -180,7 +187,12 @@ function detectRequiredModalities(
     if (!text) {
       continue;
     }
-    if (FIGURE_MODALITY_EN_REGEX.test(text) || FIGURE_MODALITY_CJK_REGEX.test(text)) {
+    if (
+      FIGURE_MODALITY_EN_REGEX.test(text) ||
+      FIGURE_MODALITY_CJK_REGEX.test(text) ||
+      ORIGINAL_VISUAL_CJK_REGEX.test(text) ||
+      ORIGINAL_FIGURE_EN_REGEX.test(text)
+    ) {
       add("figure");
     }
     if (TABLE_MODALITY_EN_REGEX.test(text) || TABLE_MODALITY_CJK_REGEX.test(text)) {
@@ -202,10 +214,8 @@ export function evaluateRouteCoverage(
 ): RouteCoverageResult {
   const minConfidence = options.minConfidence ?? 0.7;
   const queryTexts = [options.query, ...(options.queries ?? [])];
-  let requiresLivePixelInspection = queryTexts.some((text) =>
-    /(?:检查|核对|查看|实读|读取)\s*(?:原图|原始图[像片表]?|像素)|\b(?:inspect|verify|check)\s+(?:against\s+)?the\s+(?:original|raw)\s+(?:image|figure|chart|diagram|photo|scan|pixels)\b|\bread\s+(?:the\s+)?raw\s+(?:image|pixels)\b/i.test(
-      text,
-    ),
+  let requiresLivePixelInspection = queryTexts.some(
+    (text) => PIXEL_INSPECTION_EN_REGEX.test(text) || PIXEL_INSPECTION_CJK_REGEX.test(text),
   );
 
   const requiredModalities = detectRequiredModalities(queryTexts, options.requireModality);
@@ -614,13 +624,19 @@ export function evaluateRouteCoverage(
 
   const ambiguousVisualSceneIds =
     requiresLivePixelInspection || requiredModalities.includes("figure")
-      ? ambiguousVisualCandidates(matchedScenes, evidenceHandles, covering.values())
+      ? ambiguousVisualCandidates(
+          wiki,
+          queryTexts,
+          matchedScenes,
+          evidenceHandles,
+          covering.values(),
+        )
       : undefined;
   if (ambiguousVisualSceneIds)
     reasons.push(
       "Ambiguous visual candidates (" +
         ambiguousVisualSceneIds.join(", ") +
-        "): top visual scenes tied without a title/alias match — compare sceneTitle across all returned evidenceHandles before selecting an image.",
+        "): query terms do not distinguish the top visual scene. Compare the returned scene titles before selecting an image.",
     );
   const decision = reasons.length > 0 ? "escalate_to_agent" : "fast_path";
   if (decision === "fast_path") {

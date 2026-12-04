@@ -12,3 +12,9 @@ export {
   type WikiMcpServerOptions,
   wrapUntrustedWikiContent,
 } from "./server.js";
+export {
+  renderWikiPdfPage,
+  type RenderWikiPdfPageOptions,
+  type RenderWikiPdfPageResult,
+  type RenderWikiPdfPageErrorCode,
+} from "./pdf-tools.js";

@@ -526,6 +526,7 @@ export type CitationProvenanceStatus =
   | "verified_verbatim"
   | "verified_scene_body"
   | "summary_only"
+  | "anchor_metadata_only"
   | "unverified";
 
 export interface CitationMatchedLocation {
@@ -539,6 +540,7 @@ export interface CitationMatchedLocation {
 export interface CitationVerificationItem {
   provenanceStatus?: CitationProvenanceStatus;
   summaryOnlyMatch?: boolean;
+  anchorOnlyMatch?: boolean;
   matchedSourcePath?: string;
   matchedSourceSha256?: string;
   matchedLocation?: CitationMatchedLocation;

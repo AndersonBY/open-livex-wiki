@@ -463,10 +463,16 @@ it("checks page attribution in a file-level scene through ingest and verify-cita
     ).toMatchObject({
       code: 1,
       data: {
-        verifiedCount: 1,
-        missingRequiredGroups: [["reports:9"]],
+        verifiedCount: 0,
+        missingRequiredGroups: [["reports:2"], ["reports:9"]],
         results: [
-          { pageVerified: true, issues: [], matchedLocation: { kind: "anchor", page: 2 } },
+          {
+            pageVerified: false,
+            anchorOnlyMatch: true,
+            provenanceStatus: "anchor_metadata_only",
+            issues: ["unverified_quote"],
+            matchedLocation: { kind: "anchor", page: 2 },
+          },
           { provenanceStatus: "summary_only", issues: ["unverified_quote"] },
           { issues: ["unverified_quote"] },
           { summaryOnlyMatch: true, sceneVerified: false, issues: ["unverified_quote"] },

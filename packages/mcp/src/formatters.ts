@@ -271,7 +271,7 @@ export function buildSceneUntrustedLines(options: {
     untrustedLines.push(`Sources (${fm.sources.length}):`);
     for (const src of fm.sources) {
       const filePart = src.path ? `:${toPosixPath(src.path)}` : "";
-      const shaPart = src.sha256 ? ` sha256=${src.sha256.slice(0, 12)}…` : "";
+      const shaPart = src.sha256 ? ` sha256=${src.sha256}` : "";
       const pagesPart = src.pageCount !== undefined ? ` pages=${src.pageCount}` : "";
       const resolvedLocal = resolvedSourcePaths[src.source];
       const localSuffix = resolvedLocal ? ` | localPath: ${resolvedLocal}` : "";
@@ -397,7 +397,7 @@ export function buildSceneUntrustedLines(options: {
     const verbatim = verbatimSourceDoc(scene);
     if (verbatim) {
       const label =
-        [verbatim.file, verbatim.sha256 && "sha256=" + verbatim.sha256.slice(0, 12) + "…"]
+        [verbatim.file, verbatim.sha256 && "sha256=" + verbatim.sha256]
           .filter(Boolean)
           .join(", ") || "source.md";
       untrustedLines.push(

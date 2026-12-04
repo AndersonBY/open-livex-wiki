@@ -289,23 +289,25 @@ function backedMatch(
   const range = anchor?.pageRange;
   const multi = isMultiPageScene(scene);
   const scopedPage = page !== undefined && multi;
-  if (anchor && (!scopedPage || (range?.[0] === page && range[1] === page))) {
-    for (const field of anchorText(anchor)) {
-      const hit = inField(field, {
-        kind: "anchor",
-        ...(range && range[0] === range[1] ? { page: range[0] } : {}),
-      });
-      if (hit) return hit;
-    }
-  }
+  const fullPage =
+    anchor?.scopeNote === "hybrid_page_with_unindexed_raster" ||
+    anchor?.scopeNote === "scanned_page_without_text_layer";
   if (
     anchor &&
+    !fullPage &&
     anchor.kind !== "document" &&
     anchor.kind !== "section" &&
     anchor.kind !== "table"
   ) {
-    // A multi-page caption establishes the handle, but only the requested page can establish its location.
-    if (!scopedPage || !anchorText(anchor).some((field) => field && locate(field))) return;
+    if (scopedPage && !(range && range[0] <= page && page <= range[1])) return;
+    const fields = anchorText(anchor);
+    if (fields.some(Boolean) && !fields.some((field) => field && locate(field))) {
+      if (scopedPage || !range || !pages) return;
+      const first = page ?? range[0],
+        last = page ?? range[1];
+      if (first < range[0] || last > range[1] || !locate(pages.slice(first - 1, last).join("\n")))
+        return;
+    }
   }
   const delimited = table && quote.includes(table.delimiter);
   if (delimited) {
@@ -326,7 +328,7 @@ function backedMatch(
       if (hit) return hit;
     }
   }
-  if (source && !scopedPage) {
+  if (source && !scopedPage && !(fullPage && pages)) {
     const hit = inField(source.text, { kind: "source" });
     if (hit) return hit;
   }
@@ -361,21 +363,6 @@ function backedMatch(
       }
     }
   }
-  if (!anchor)
-    for (const a of scene.frontmatter.anchors ?? []) {
-      if (
-        a.kind === "document" ||
-        (scopedPage && !(a.pageRange?.[0] === page && a.pageRange[1] === page))
-      )
-        continue;
-      for (const field of [a.caption, a.symbol]) {
-        const hit = inField(field, {
-          kind: "anchor",
-          ...(a.pageRange && a.pageRange[0] === a.pageRange[1] ? { page: a.pageRange[0] } : {}),
-        });
-        if (hit) return hit;
-      }
-    }
   for (const d of scene.details) {
     if (
       (source && d.name === "source") ||
@@ -398,6 +385,32 @@ function backedMatch(
             : rawSpan(d.raw, offset + span.charOffset, offset + span.charOffset + span.length);
         return { detailPath: d.relativePath, location: { kind: "scene_body", ...pos } };
       }
+    }
+  }
+}
+
+function anchorMetadataOnlyMatch(
+  scene: SceneDoc,
+  locate: Locate,
+  anchor?: Anchor,
+  page?: number,
+): CitationMatchedLocation | undefined {
+  const scopedPage = page !== undefined && isMultiPageScene(scene);
+  for (const candidate of anchor ? [anchor] : (scene.frontmatter.anchors ?? [])) {
+    const range = candidate.pageRange;
+    if (
+      (!anchor && candidate.kind === "document") ||
+      (scopedPage && !(range?.[0] === page && range[1] === page))
+    )
+      continue;
+    for (const field of anchorText(candidate)) {
+      const span = field && locate(field);
+      if (span)
+        return {
+          kind: "anchor",
+          ...(range && range[0] === range[1] ? { page: range[0] } : {}),
+          ...span,
+        };
     }
   }
 }
@@ -436,13 +449,19 @@ export function verifyScopedQuote(
       item.matchedLocation = hit.location;
       item.matchedSourcePath =
         hit.detailPath ?? scene.frontmatter.sources?.[0]?.path ?? anchor?.file;
-      if (!hit.detailPath)
-        item.matchedSourceSha256 = scene.frontmatter.sources?.[0]?.sha256 ?? anchor?.mediaSha256;
+      if (!hit.detailPath) item.matchedSourceSha256 = scene.frontmatter.sources?.[0]?.sha256;
       return;
     }
     item.sceneVerified = page !== undefined && Boolean(backedMatch(scene, quote, locate, anchor));
     item.pageVerified = false;
     item.issues.push("unverified_quote");
+    const metadata = !item.sceneVerified && anchorMetadataOnlyMatch(scene, locate, anchor, page);
+    if (metadata) {
+      item.anchorOnlyMatch = true;
+      item.provenanceStatus = "anchor_metadata_only";
+      item.matchedLocation = metadata;
+      return;
+    }
   } else {
     let matched: CitationMatchedLocation | undefined;
     const match = (fields: (string | undefined)[]) =>
