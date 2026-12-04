@@ -30,8 +30,10 @@ const clauseWord =
 const metaNoun =
   /pages?|pp|sections?|chapters?|parts?|items?|rows?|columns?|lines?|figures?|figs?|plots?|charts?|graphs?|diagrams?|images?|photos?|scans?|tables?|files?|documents?|docs?|sources?|appendix|exhibit/;
 const imperativeVerb =
-  /use|using|consult|apply|load|take|grab|pull|fetch|scan|parse|query|search|analyze|analyse|evaluate|assess|audit|study|inspect|read|verify|check|show|examine|compare|find|list|review|open|see|render|display|view|plot|print|include|exclude|skip|ignore|select|choose|pick|prefer|keep|drop|match|summarize|summarise|count|compute|calculate|test|run|pass|provide|consider|assume|ensure|confirm|validate|look|refer|please|return|cite|give|get|locate|extract/;
-const fileIntro = String.raw`(?<=(?:^|[\s([{"'《«“‘,;:])(?:${container.source})[ \t]+|\p{Script=Han}[ \t]*)`;
+  /use|using|consult|collate|collating|cross-check|peruse|apply|load|take|grab|pull|fetch|scan|parse|query|search|analyze|analyse|evaluate|assess|audit|study|inspect|read|verify|check|show|examine|compare|find|list|review|open|see|render|display|view|plot|print|include|exclude|skip|ignore|select|choose|pick|prefer|keep|drop|match|summarize|summarise|count|compute|calculate|test|run|pass|provide|consider|assume|ensure|confirm|validate|look|refer|please|return|cite|give|get|locate|extract/;
+const fileIntro = String.raw`(?<=(?:^|[\s([{"'《«“‘,;:])(?:${container.source})[ \t]+|(?:(?!第)\p{Script=Han})[ \t]*)`;
+const clausePrefix = String.raw`(?:(?:^|[.!?;:。！？；：,\r\n])[ \t]*|\b(?:and|or|please)[ \t]+)`;
+const commandIntro = String.raw`(?<=${clausePrefix}(?:${imperativeVerb.source})[ \t]+)`;
 const word = String.raw`${scriptToken("._'&+-")}(?<!\.)`;
 const pathToken = String.raw`(?!(?:${clauseWord.source})\b)${word}`;
 const documentFilename = new RegExp(
@@ -39,28 +41,33 @@ const documentFilename = new RegExp(
   "giu",
 );
 const pathAtom = `(?:${group}|${pathToken})`;
-const pathSegment = String.raw`${pathAtom}(?:(?<!${extension.source})(?:[ \t]+|,[ \t]*)${pathAtom})*`;
-const directoryLead = String.raw`(?!(?:${metaNoun.source}|${imperativeVerb.source})\b)`;
+const nonHanWord = String.raw`(?:(?!\p{Script=Han})[\p{L}\p{N}](?:(?!\p{Script=Han})[\p{L}\p{N}._'&+-])*(?<!\.))`;
+const nonHanPathToken = String.raw`(?!(?:${clauseWord.source})\b)${nonHanWord}`;
+const nonHanAtom = `(?:${group}|${nonHanPathToken})`;
+const pathSegment = String.raw`${pathAtom}(?:(?<!${extension.source})(?:[ \t]+|,[ \t]*)${nonHanAtom})*`;
+const commandExclusions = `${metaNoun.source}|${imperativeVerb.source}`;
+const directoryLead = String.raw`(?!(?:${commandExclusions})\b)`;
 const subpathFilename = new RegExp(
   filenameStart +
-    String.raw`(?:\./|${fileIntro}${directoryLead}${pathSegment}/|${pathToken}/)` +
+    String.raw`(?:\./|(?:${fileIntro}|${commandIntro})${directoryLead}${pathSegment}/|${pathToken}/)` +
     `(?:${pathSegment}/)*${pathSegment}` +
     fileEnding,
   "giu",
 );
 
 const atomSeparator = String.raw`(?:[ \t]+|(?<=[)\]]),[ \t]+)`;
+function modifiedFileBody(excluded: string, minimum: 0 | 1) {
+  const modifier = String.raw`(?!(?:${excluded})\b)${nonHanAtom}(?<!${extension.source})`;
+  return `(?:${modifier}${atomSeparator}){${minimum},6}(?:${word}|${group})${fileEnding}`;
+}
 function modifiedFilename(intro: string, excluded: string) {
-  const modifier = String.raw`(?!(?:${excluded})\b)${pathAtom}(?<!${extension.source})`;
-  return new RegExp(
-    filenameStart + intro + `(?:${modifier}${atomSeparator}){1,6}(?:${word}|${group})` + fileEnding,
-    "giu",
-  );
+  return new RegExp(filenameStart + intro + modifiedFileBody(excluded, 1), "giu");
 }
 const introducedFilename = modifiedFilename(fileIntro, metaNoun.source);
+const commandIntroducedFilename = modifiedFilename(commandIntro, commandExclusions);
 const coordinatedFilename = modifiedFilename(
   String.raw`(?<=\b(?:and|or)[ \t]+)`,
-  `${metaNoun.source}|${imperativeVerb.source}`,
+  commandExclusions,
 );
 const sentenceBreak = /[!?;。！？；\r\n]|\.(?![\p{L}\p{N}])/u;
 const earlierFile = new RegExp(fileEnding, "iu");
@@ -70,7 +77,7 @@ const nonFilenameLead = new RegExp(
   "i",
 );
 const commandLead = new RegExp(String.raw`^(?:${imperativeVerb.source})\b`, "i");
-const clauseStart = /(?:(?:^|[.!?;:。！？；：,\r\n])[ \t]*|\b(?:and|or|please)[ \t]+)$/i;
+const clauseStart = new RegExp(`${clausePrefix}$`, "i");
 const sentenceStart = /(?:^|[.!?;。！？；\r\n])[ \t]*$/;
 const titleToken = String.raw`\p{Lu}(?:(?!\p{Script=Han})[\p{L}\p{N}_'-])*`;
 const titleAtom = `(?:${titleToken}|${group})`;
@@ -80,9 +87,30 @@ const bareMultiWordFilename = new RegExp(
 );
 const listSeparator = String.raw`[ \t]*(?:,[ \t]*(?:(?:and|or)[ \t]+)?|\b(?:and|or)\b|&)[ \t]*`;
 const fileListTail = new RegExp(
-  `^(?:${listSeparator}${word}${fileEnding})+[ \\t]*(?=$|${sentenceBreak.source})`,
+  `^(?:${listSeparator}${modifiedFileBody(commandExclusions, 0)})+[ \\t]*(?=$|${sentenceBreak.source})`,
   "iu",
 );
+const endOfSentence = new RegExp(`^[ \\t]*(?=$|${sentenceBreak.source})`, "u");
+
+function* setupVerbFilenames(text: string, known: ReadonlySet<string>) {
+  const pattern = new RegExp(modifiedFileBody(commandExclusions, 1), "iyu");
+  for (const match of text.matchAll(/(\p{Lu}[a-z]+)[ \t]+(?=[a-z])/gu)) {
+    const lead = match[1]!;
+    if (
+      !sentenceStart.test(text.slice(0, match.index)) ||
+      nonFilenameLead.test(lead) ||
+      commandLead.test(lead) ||
+      /ed$/i.test(lead) ||
+      /^(?:while|when|if|since|until|unless|although|though|because|whether)$/i.test(lead)
+    )
+      continue;
+    pattern.lastIndex = match.index + match[0].length;
+    const rest = pattern.exec(text);
+    if (!rest || known.has(normalizeFile(match[0] + rest[0]))) continue;
+    const tail = text.slice(pattern.lastIndex);
+    if (endOfSentence.test(tail) || fileListTail.test(tail)) yield rest;
+  }
+}
 
 function* bareFilenames(text: string, known: ReadonlySet<string>) {
   const pattern = new RegExp(bareMultiWordFilename);
@@ -188,6 +216,8 @@ function extractFiles(text: string, known: ReadonlySet<string>, register: (name:
   const candidates = [
     ...paths.matchAll(subpathFilename),
     ...paths.matchAll(introducedFilename),
+    ...paths.matchAll(commandIntroducedFilename),
+    ...setupVerbFilenames(paths, known),
     ...Array.from(paths.matchAll(coordinatedFilename)).filter((match) =>
       earlierFile.test(paths.slice(0, match.index).split(sentenceBreak).at(-1)!),
     ),

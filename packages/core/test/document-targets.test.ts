@@ -88,6 +88,15 @@ it.each([
   ["in Review Summary.pdf", ["Review Summary.pdf"]],
   ["in Open Data.pdf", ["Open Data.pdf"]],
   ["Verify Read Sample.pdf", ["Read Sample.pdf"]],
+  ["Use north hall/Spec [Rev 3].pdf.", ["north hall/Spec [Rev 3].pdf"]],
+  ["Inspect original plots in Alpha.pdf on page 1.", ["Alpha.pdf"]],
+  ["Show figures in Alpha.pdf on page 1.", ["Alpha.pdf"]],
+  ["Inspect the original plot in Alpha.pdf on page 1.", ["Alpha.pdf"]],
+  ["请核查prior spring Alpha.pdf第1页的原图。", ["prior spring Alpha.pdf"]],
+  ["请读 old Alpha.pdf 第 1 页的原图。", ["old Alpha.pdf"]],
+  ["Use 报告/Spec.pdf.", ["报告/Spec.pdf"]],
+  ["Use folder/north hall/报告.pdf.", ["folder/north hall/报告.pdf"]],
+  ["Use old 报告.pdf.", ["old 报告.pdf"]],
   ["Revised Beta.pdf.", ["Revised Beta.pdf"]],
   ["Revised Beta.pdf or Alpha.pdf.", ["Revised Beta.pdf", "Alpha.pdf"]],
   ["Old Monthly Alpha.pdf on page 1.", ["Old Monthly Alpha.pdf"]],
@@ -130,6 +139,79 @@ it("keeps a coordinated modified filename separate from its known basename", () 
     missingModalities: ["figure"],
   });
 });
+
+it.each([
+  ["Use old Alpha.pdf. Show the figure on page 1.", ["old Alpha.pdf"], []],
+  [
+    "Use prior spring Alpha.pdf. Inspect the original plot on page 1.",
+    ["prior spring Alpha.pdf"],
+    [],
+  ],
+  [
+    "Collate prior spring Alpha.pdf and Beta.pdf. Inspect the original plot on page 1.",
+    ["prior spring Alpha.pdf"],
+    ["Beta.pdf"],
+  ],
+  [
+    "Harvest prior spring Alpha.pdf. Inspect the original plot on page 1.",
+    ["prior spring Alpha.pdf"],
+    [],
+  ],
+  [
+    "Harvest prior spring Alpha.pdf and Beta.pdf. Inspect the original plot on page 1.",
+    ["prior spring Alpha.pdf"],
+    ["Beta.pdf"],
+  ],
+  [
+    "Harvest prior spring Alpha.pdf and old Beta.pdf. Inspect the original plot on page 1.",
+    ["prior spring Alpha.pdf", "old Beta.pdf"],
+    [],
+  ],
+] as const)(
+  "does not substitute basename evidence in %s",
+  (query, missingTargets, coveredTargets) => {
+    const result = evaluateRouteCoverage(wiki, { query });
+    expect(result.missingTargets).toEqual(missingTargets);
+    expect(result.coveredTargets).toEqual(coveredTargets);
+    expect(result.evidenceHandles.map(({ file }) => file)).toEqual(coveredTargets);
+    if (!coveredTargets.length) expect(result.missingModalities).toEqual(["figure"]);
+  },
+);
+
+it.each([
+  ["请分别读 Alpha.pdf 第 4 页和 Beta.pdf 第 1 页的原图。", [1, 1], ["Beta.pdf#1"], ["figure"]],
+  [
+    "请分别读 Alpha.pdf 第 2 页和 Beta.pdf 第 3 页的原图。",
+    [2, 3],
+    ["Alpha.pdf#2", "Beta.pdf#3"],
+    [],
+  ],
+] as const)(
+  "keeps page evidence with its named document in %s",
+  (query, counts, expected, missing) => {
+    const documents = ["Alpha.pdf", "Beta.pdf"].map((file, index) => {
+      const doc = scene(`sample-${index}`, file);
+      doc.frontmatter.anchors = Array.from({ length: counts[index]! }, (_, offset) => {
+        const page = offset + 1;
+        return {
+          kind: "figure",
+          file,
+          caption: `Figure ${page}`,
+          pageRange: [page, page],
+          mediaPath: `${index}-${page}.png`,
+        };
+      });
+      return doc;
+    });
+    const result = evaluateRouteCoverage(corpus(...documents), { query });
+    expect(result.coveredTargets).toEqual(["Alpha.pdf", "Beta.pdf"]);
+    expect(result.missingTargets).toEqual([]);
+    expect(result.missingModalities).toEqual(missing);
+    expect(
+      result.evidenceHandles.map(({ file, pageRange }) => `${file}#${pageRange?.[0]}`).sort(),
+    ).toEqual(expected);
+  },
+);
 
 it.each(["in", "of", "from", "within", "inside", "into", "under", "against"])(
   "recognizes a grouped modifier after %s",
