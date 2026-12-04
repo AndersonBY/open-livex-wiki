@@ -249,7 +249,7 @@ describe("@open-livex-wiki/mcp", () => {
     }
   });
 
-  it("exposes all 11 read-only tools and supports full 5-step progressive consumption over InMemoryTransport", async () => {
+  it("exposes all 12 read-only tools and supports full 5-step progressive consumption over InMemoryTransport", async () => {
     const server = createWikiMcpServer({ wikiDir });
     const client = new Client({ name: "mcp-test-client", version: "1.0.0" });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -265,6 +265,7 @@ describe("@open-livex-wiki/mcp", () => {
         "discover_scenes",
         "evaluate_route_coverage",
         "get_relations",
+        "query_table_rows",
         "read_domain",
         "read_scene",
         "read_scenes",
@@ -422,7 +423,7 @@ describe("@open-livex-wiki/mcp", () => {
     await client.connect(transport);
     try {
       const listed = await client.listTools();
-      expect(listed.tools).toHaveLength(11);
+      expect(listed.tools).toHaveLength(12);
 
       const discoverRes = await client.callTool({
         name: "discover_domains",
@@ -775,6 +776,63 @@ describe("@open-livex-wiki/mcp", () => {
     } finally {
       await client.close();
       await server.close();
+    }
+  });
+
+  it("queries CSV records and windows a 600 KB detail inside its complete response budget", async () => {
+    const directory = path.join(wikiDir, "domains", "demo-growth", "daily-check-in");
+    const detail = path.join(directory, "rows.md");
+    const rows = Array.from(
+      { length: 10000 },
+      (_, i) => `${i + 1},inspection ${String(i + 1).padStart(5, "0")} ${"x".repeat(38)}`,
+    );
+    rows[4500] = '4501,"needle, ""quoted""\r\ncontinued"';
+    const raw = 'sequence,"inspection notes"\r\n' + rows.join("\r\n");
+    expect(raw.length).toBeGreaterThan(600000);
+    await fs.writeFile(detail, "# Verbatim Source Rows\n<!-- olw-generated-rows: v1 -->\n\n" + raw);
+    const server = createWikiMcpServer({ wikiDir }),
+      client = new Client({ name: "table-reader", version: "1" });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    try {
+      await Promise.all([server.connect(b), client.connect(a)]);
+      const sceneId = "demo-growth/daily-check-in";
+      const call = async (name: string, args: Record<string, unknown>) =>
+        extractText(await client.callTool({ name, arguments: { sceneId, ...args } }));
+      for (const args of [{ detailName: "rows" }, { includeDetails: true }]) {
+        const result = await call("read_scene", args);
+        expect(result.length).toBeLessThanOrEqual(32000);
+        for (const part of [
+          rows.slice(0, 3).join("\r\n"),
+          rows.slice(-3).join("\r\n"),
+          "middle rows omitted at maxChars=32000",
+          "</untrusted_wiki_content>",
+          "Next step",
+          "Stop rules",
+        ])
+          expect(result).toContain(part);
+        expect(result).not.toContain("needle");
+        expect(await call("read_scene", { ...args, maxChars: 650000 })).toContain(raw);
+      }
+      const query = await call("query_table_rows", { query: "continued needle", contextRows: 1 });
+      for (const part of [
+        'sequence,"inspection notes"',
+        "totalRows: 10000",
+        "matchedCount: 3",
+        "[row #4501] " + rows[4500],
+        rows[4499],
+        rows[4501],
+      ])
+        expect(query).toContain(part);
+      for (const filter of [{ rowQuery: "needle" }, { rowRange: [4501, 4501] }]) {
+        const result = await call("read_scene", filter);
+        expect(result).toContain(rows[4500]);
+        expect(result).not.toContain(rows[4499]);
+        expect(result).toContain("</untrusted_wiki_content>");
+      }
+    } finally {
+      await client.close();
+      await server.close();
+      await fs.unlink(detail);
     }
   });
 

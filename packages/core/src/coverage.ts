@@ -10,7 +10,14 @@ import {
   type ResolvedCoverageTarget,
 } from "./coverage/targets.js";
 import { resolveTargetVisualQueries, visualSentences } from "./coverage/subqueries.js";
-import { extractQueriedPages, isScannedPageAnchor, matchesScanPage } from "./coverage/pages.js";
+import {
+  extractQueriedPages,
+  isRenderedPageAnchor,
+  isHybridPageAnchor,
+  hybridPageNeedsPixelInspection,
+  matchesRenderedPage,
+  matchesScanPage,
+} from "./coverage/pages.js";
 import { buildEvidenceHandles } from "./coverage/handles.js";
 import {
   identifies,
@@ -449,14 +456,24 @@ export function evaluateRouteCoverage(
     queryTexts,
     modalityCandidateScenes.flatMap((scene) =>
       (scene.frontmatter.anchors ?? []).flatMap((a) =>
-        isScannedPageAnchor(a) && a.pageRange ? [a.pageRange] : [],
+        isRenderedPageAnchor(a) && a.pageRange ? [a.pageRange] : [],
       ),
     ),
   );
+  const triggered = new Set<Anchor>();
   const reasons: string[] = [...modalityReasons];
   for (const scene of modalityCandidateScenes) {
-    if (scene.frontmatter.anchors?.some((anchor) => matchesScanPage(anchor, queriedPages)))
-      requiresLivePixelInspection = true;
+    for (const anchor of scene.frontmatter.anchors ?? []) {
+      if (
+        matchesScanPage(anchor, queriedPages) ||
+        (isHybridPageAnchor(anchor) &&
+          matchesRenderedPage(anchor, queriedPages) &&
+          hybridPageNeedsPixelInspection(scene, anchor, queryTexts))
+      ) {
+        requiresLivePixelInspection = true;
+        triggered.add(anchor);
+      }
+    }
     if (
       scene.hasPendingConfirmations &&
       scene.pendingItems.some((item) =>
@@ -472,7 +489,11 @@ export function evaluateRouteCoverage(
       );
       const sceneScopes = scopes.get(scene.id);
       for (const anchor of figures) {
-        if (anchor.caption) continue;
+        if (
+          anchor.caption ||
+          (queriedPages.size && isRenderedPageAnchor(anchor) && !triggered.has(anchor))
+        )
+          continue;
         const legacyBookmark =
           !anchor.mediaPath &&
           !anchor.mediaSha256 &&
@@ -498,11 +519,20 @@ export function evaluateRouteCoverage(
     : !resolvedTargets.length
       ? matchedScenes.slice(0, 1)
       : [];
-  for (const item of continuationHits)
+  for (const item of continuationHits) {
+    const scene = wiki.scenes.get(item.id)!;
+    // Evidence from another search hit cannot certify rows omitted from the requested source.
+    if (
+      scene.hasPendingConfirmations &&
+      scene.frontmatter.sources?.some((source) => /\.(csv|tsv)$/i.test(source.path ?? "")) &&
+      !scene.details.some((detail) => detail.name === "rows")
+    )
+      reasons.push(`Row index unavailable for ${scene.id}: inspect the original tabular source.`);
     if (item.missingContinuationSceneIds?.length)
       reasons.push(
         `Incomplete multi-page continuation for ${item.id}: missing segment(s) ${item.missingContinuationSceneIds.join(", ")}`,
       );
+  }
   if (requiresLivePixelInspection)
     reasons.push(
       "Live pixel inspection required: verify the original visual source before answering.",
@@ -593,6 +623,7 @@ export function evaluateRouteCoverage(
     queriedPages,
     requiresLivePixelInspection,
     targetOrderMap,
+    triggered,
   );
 
   return {

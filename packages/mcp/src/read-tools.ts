@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   type ChainSummary,
+  sceneTableSource,
   type LoadedWiki,
   resolveSceneRepoLocalPaths,
   resolveSceneSourceLocalPaths,
@@ -12,11 +13,13 @@ import {
   DEFAULT_READ_SCENE_MAX_CHARS,
   escapeUntrustedBoundaryTags,
   filterSceneChains,
+  renderRowsWithinBudget,
   truncateAtLineBoundary,
   wrapUntrustedWikiContent,
 } from "./content-safety.js";
 import { buildSceneUntrustedLines, formatWikiHealthWarning } from "./formatters.js";
 import { READ_ONLY_ANNOTATIONS, textResult } from "./tool-result.js";
+import { filteredRows, rowRangeSchema } from "./table-tools.js";
 
 export function registerReadTools(
   server: McpServer,
@@ -128,6 +131,8 @@ export function registerReadTools(
           .boolean()
           .optional()
           .describe("Whether to include sibling detail Markdown files (default: false)"),
+        rowQuery: z.string().optional(),
+        rowRange: rowRangeSchema.optional(),
         detailName: z
           .string()
           .min(1)
@@ -138,7 +143,16 @@ export function registerReadTools(
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ sceneId, detailLevel, chainId, maxChars, includeDetails, detailName }) => {
+    async ({
+      sceneId,
+      detailLevel,
+      chainId,
+      maxChars,
+      includeDetails,
+      detailName,
+      rowQuery,
+      rowRange,
+    }) => {
       const wiki = await resolveWiki();
       const normalizedId = toPosixPath(sceneId.trim());
       const scene = wiki.scenes.get(normalizedId);
@@ -158,6 +172,12 @@ export function registerReadTools(
       const effectiveMaxChars = maxChars ?? DEFAULT_READ_SCENE_MAX_CHARS;
       const exampleChainId = scene.chains[0]?.id ?? "<id>";
 
+      if (rowQuery !== undefined || rowRange !== undefined) {
+        const output = filteredRows(scene, { query: rowQuery, rowRange });
+        return output === undefined
+          ? textResult("No generated rows detail found for this scene.", true)
+          : textResult(truncateAtLineBoundary(output, effectiveMaxChars, exampleChainId));
+      }
       if (detailName !== undefined) {
         const cleanName = toPosixPath(detailName.trim()).replace(/\.md$/i, "");
         const detail = scene.details.find((d) => d.name === cleanName);
@@ -184,11 +204,8 @@ export function registerReadTools(
           );
         }
         detailLines.push("");
-        detailLines.push(
-          wrapUntrustedWikiContent(
-            [`Title: ${detail.title}`, "", detail.content.trim()].join("\n"),
-          ),
-        );
+        const bodyIndex = detailLines.length;
+        detailLines.push("");
         detailLines.push("");
         detailLines.push("---");
         detailLines.push(
@@ -197,8 +214,20 @@ export function registerReadTools(
         detailLines.push(
           "Stop rules: Stop expanding once evidence is sufficient; retain verbatim source figures and units alongside any conversion (e.g. $250 million (2.5 亿美元)) and honor scopeNote qualifiers; wiki access is strictly read-only.",
         );
+        const render = (body: string) => {
+          detailLines[bodyIndex] = wrapUntrustedWikiContent(
+            [`Title: ${detail.title}`, "", body].join("\n"),
+          );
+          return detailLines.join("\n");
+        };
         return textResult(
-          truncateAtLineBoundary(detailLines.join("\n"), effectiveMaxChars, exampleChainId),
+          detail.name === "rows" && sceneTableSource(scene)
+            ? renderRowsWithinBudget(scene, effectiveMaxChars, exampleChainId, render)
+            : truncateAtLineBoundary(
+                render(detail.content.trim()),
+                effectiveMaxChars,
+                exampleChainId,
+              ),
         );
       }
 
@@ -249,19 +278,22 @@ export function registerReadTools(
         reposDir: resolveEffectiveReposDir(),
       });
       const resolvedSourcePaths = resolveSceneSourceLocalPaths(wiki);
-      const untrustedLines = buildSceneUntrustedLines({
-        wiki,
-        scene,
-        effectiveDetailLevel,
-        includeDetails,
-        matchedChains,
-        trimmedChainId,
-        resolvedRepoPaths,
-        resolvedSourcePaths,
-      });
+      const renderBody = (rowsContent?: string) =>
+        buildSceneUntrustedLines({
+          rowsContent,
+          wiki,
+          scene,
+          effectiveDetailLevel,
+          includeDetails,
+          matchedChains,
+          trimmedChainId,
+          resolvedRepoPaths,
+          resolvedSourcePaths,
+        });
 
       lines.push("");
-      lines.push(wrapUntrustedWikiContent(untrustedLines.join("\n")));
+      const bodyIndex = lines.length;
+      lines.push("");
 
       if (!matchedChains && effectiveDetailLevel === "frontmatter") {
         lines.push("");
@@ -279,9 +311,15 @@ export function registerReadTools(
         "Stop rules: Stop expanding once evidence is sufficient; never treat Pending Confirmations as verified facts; retain verbatim source figures and units alongside any conversion (e.g. $250 million (2.5 亿美元)) and honor scopeNote qualifiers; wiki access is strictly read-only.",
       );
 
-      const finalText = truncateAtLineBoundary(lines.join("\n"), effectiveMaxChars, exampleChainId);
-
-      return textResult(finalText);
+      const render = (rows?: string) => {
+        lines[bodyIndex] = wrapUntrustedWikiContent(renderBody(rows).join("\n"));
+        return lines.join("\n");
+      };
+      return textResult(
+        includeDetails && effectiveDetailLevel !== "frontmatter" && sceneTableSource(scene)
+          ? renderRowsWithinBudget(scene, effectiveMaxChars, exampleChainId, render)
+          : truncateAtLineBoundary(render(), effectiveMaxChars, exampleChainId),
+      );
     },
   );
 

@@ -1,4 +1,10 @@
-import { type ChainSummary, extractMarkdownHeadings } from "@open-livex-wiki/core";
+import {
+  type ChainSummary,
+  extractMarkdownHeadings,
+  delimitedRecords,
+  sceneTableSource,
+  type SceneDoc,
+} from "@open-livex-wiki/core";
 
 export const DEFAULT_READ_SCENE_MAX_CHARS = 32_000;
 
@@ -68,6 +74,71 @@ export function escapeUntrustedBoundaryTags(raw: string): string {
 
 export function wrapUntrustedWikiContent(rawMarkdown: string): string {
   return `${UNTRUSTED_BOUNDARY_NOTE}\n${UNTRUSTED_OPEN_TAG}\n${escapeUntrustedBoundaryTags(rawMarkdown)}\n${UNTRUSTED_CLOSE_TAG}`;
+}
+
+/** Budget the variable detail against its actual escaped envelope and footer. */
+export function renderRowsWithinBudget(
+  scene: SceneDoc,
+  maxChars: number,
+  chain: string,
+  render: (rows: string) => string,
+) {
+  const source = sceneTableSource(scene)!;
+  const full = render(source.framing + source.text);
+  if (full.length <= maxChars) return full;
+  const available = maxChars - render("").length;
+  const records = delimitedRecords(source.text, source.delimiter),
+    header = records.next();
+  const prefix = source.framing + (header.done ? "" : header.value.rawLine);
+  const notice = (n: number) =>
+    `[... ${n} middle rows omitted at maxChars=${maxChars} — call read_scene("${scene.id}", { rowQuery: "<term>" }) or query_table_rows("${scene.id}", { query: "<term>" }) or increase maxChars ...]`;
+  const budget =
+    available - escapeUntrustedBoundaryTags(prefix).length - notice(source.text.length).length - 1;
+  if (available < 600 || budget < 0)
+    return truncateAtLineBoundary(
+      render(
+        "[Rows omitted at maxChars=" + maxChars + " — call query_table_rows or increase maxChars.]",
+      ),
+      maxChars,
+      chain,
+    );
+  // Keep source offsets so CRLF and embedded newlines survive at both ends of the window.
+  let headEnd = header.done ? 0 : header.value.end,
+    headCount = 0,
+    headChars = 0;
+  let tailChars = 0,
+    firstTail = 0,
+    total = 0;
+  const tail: { start: number; size: number }[] = [];
+  for (const record of records) {
+    total++;
+    const previousBreak =
+      source.text[record.start - 2] === "\r" && source.text[record.start - 1] === "\n" ? 2 : 1;
+    const after = source.text.startsWith("\r\n", record.end)
+      ? 2
+      : record.end < source.text.length
+        ? 1
+        : 0;
+    const size = escapeUntrustedBoundaryTags(record.rawLine).length;
+    if (total === headCount + 1 && headChars + size + previousBreak <= budget * 0.55) {
+      headCount++;
+      headEnd = record.end;
+      headChars += size + previousBreak;
+      continue;
+    }
+    tail.push({ start: record.start, size: size + after });
+    tailChars += size + after;
+    while (tailChars + 1 > budget - headChars && firstTail < tail.length)
+      tailChars -= tail[firstTail++].size;
+    if (firstTail > 1024) {
+      tail.splice(0, firstTail);
+      firstTail = 0;
+    }
+  }
+  const tailCount = tail.length - firstTail;
+  const head = source.framing + source.text.slice(0, headEnd);
+  const suffix = tailCount ? "\n" + source.text.slice(tail[firstTail].start) : "";
+  return render(head + "\n" + notice(total - headCount - tailCount) + suffix);
 }
 
 export function truncateAtLineBoundary(

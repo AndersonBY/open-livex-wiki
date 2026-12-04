@@ -3,6 +3,29 @@ import type { EmbeddedImage } from "./docx-extractor.js";
 import { encodePng, isRaster, type Raster } from "./png.js";
 import { fileURLToPath } from "node:url";
 
+import type { PDFPageProxy } from "pdfjs-dist/types/src/display/api.js";
+import { compositePdfPageSurface } from "./pdf-compositor.js";
+
+async function resolvePageRaster(page: PDFPageProxy, ref: unknown): Promise<Raster | undefined> {
+  if (isRaster(ref)) return ref;
+  const id = ref && typeof ref === "object" && "data" in ref ? ref.data : ref;
+  if (isRaster(id)) return id;
+  if (typeof id !== "string") return;
+  const [primary, secondary] = id.startsWith("g_")
+    ? [page.commonObjs, page.objs]
+    : [page.objs, page.commonObjs];
+  const store = !primary.has(id) && secondary.has(id) ? secondary : primary;
+  const value: unknown = store.has(id)
+    ? store.get(id)
+    : await new Promise<unknown>((done) => store.get(id, done));
+  if (isRaster(value)) return value;
+  if (ref && typeof ref === "object" && value instanceof Uint8Array) {
+    const raster = { ...ref, data: value };
+    if (isRaster(raster)) return raster;
+  }
+  return undefined;
+}
+
 export async function extractPdf(buffer: Buffer) {
   if (!buffer.subarray(0, 1024).includes("%PDF-")) return { isPdf: false as const };
   const { getDocument, OPS, VerbosityLevel } = await import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -22,7 +45,9 @@ export async function extractPdf(buffer: Buffer) {
     const pages: string[] = [];
     const images: EmbeddedImage[] = [];
     const scannedPages: number[] = [];
+    const hybridPages: number[] = [];
     const rasterOps = new Set<number>([
+      OPS.paintSolidColorImageMask,
       OPS.paintImageXObject,
       OPS.paintInlineImageXObject,
       OPS.paintImageXObjectRepeat,
@@ -52,49 +77,49 @@ export async function extractPdf(buffer: Buffer) {
       }
       const pageText = chunks.join("").trim();
       pages.push(pageText);
-      if (!pageText) {
-        const ops = await page.getOperatorList();
-        let largest: Raster | undefined;
-        let scanned = false;
+      const ops = await page.getOperatorList();
+      if (ops.fnArray.some((fn) => rasterOps.has(fn))) {
+        const resolveRaster = (ref: unknown) => resolvePageRaster(page, ref);
         for (const [index, fn] of ops.fnArray.entries()) {
           if (!rasterOps.has(fn)) continue;
-          scanned = true;
-          let candidate: unknown = ops.argsArray[index]?.[0];
-          // Image masks may carry an object-store reference in their data field.
-          if (
-            candidate &&
-            typeof candidate === "object" &&
-            "data" in candidate &&
-            typeof candidate.data === "string"
-          )
-            candidate = candidate.data;
-          if (typeof candidate === "string") {
-            const id = candidate;
-            const [primary, secondary] = id.startsWith("g_")
-              ? [page.commonObjs, page.objs]
-              : [page.objs, page.commonObjs];
-            const store = !primary.has(id) && secondary.has(id) ? secondary : primary;
-            candidate = store.has(id)
-              ? store.get(id)
-              : await new Promise<unknown>((done) => store.get(id, done));
+          if (fn === OPS.paintSolidColorImageMask) {
+            if (pageText) continue;
+          } else {
+            const raster = await resolveRaster(ops.argsArray[index]?.[0]);
+            if (
+              !raster ||
+              (pageText &&
+                (raster.width < 16 || raster.height < 12 || raster.width * raster.height < 512))
+            )
+              continue;
           }
-          if (
-            isRaster(candidate) &&
-            (!largest || candidate.width * candidate.height > largest.width * largest.height)
-          )
-            largest = candidate;
-        }
-        if (scanned) scannedPages.push(number);
-        if (largest) {
-          const data = encodePng(largest);
+          (pageText ? hybridPages : scannedPages).push(number);
+          const vp = page.getViewport({ scale: 1 });
+          const max = Math.max(vp.width, vp.height),
+            min = Math.min(vp.width, vp.height);
+          const scale =
+            max > 1600 ? 1600 / max : min < 120 ? Math.min(2, 240 / Math.max(1, min)) : 1;
+          const viewport = scale === 1 ? vp : page.getViewport({ scale });
+          const data = encodePng(
+            await compositePdfPageSurface({
+              viewport,
+              fnArray: ops.fnArray,
+              argsArray: ops.argsArray,
+              ops: OPS,
+              resolveRaster,
+            }),
+          );
           images.push({
             fileName: `page-${number}.png`,
-            section: `Scanned Page ${number}`,
+            section: `${pageText ? "Rendered" : "Scanned"} Page ${number}`,
             pageRange: [number, number],
-            scopeNote: "scanned_page_without_text_layer",
+            scopeNote: pageText
+              ? "hybrid_page_with_unindexed_raster"
+              : "scanned_page_without_text_layer",
             data,
             mediaSha256: createHash("sha256").update(data).digest("hex"),
           });
+          break;
         }
       }
       page.cleanup();
@@ -104,6 +129,7 @@ export async function extractPdf(buffer: Buffer) {
       isPdf: true as const,
       images,
       scannedPages,
+      hybridPages,
       pageCount: pages.length,
       pages,
       text: isScannedOrImageOnly ? "" : pages.join("\f"),

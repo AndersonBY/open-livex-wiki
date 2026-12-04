@@ -520,7 +520,7 @@ export async function ingestDocs(
       sceneId,
       title: oneLine(title, 200),
       aliases,
-      summary: oneLine(summary, 600),
+      summary: oneLine(summary, 640),
       maintainers,
       confidence,
       dependsOn:

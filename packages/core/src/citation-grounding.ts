@@ -1,3 +1,5 @@
+import { sourcePages } from "./source-pages.js";
+import { delimitedRecords, sceneTableSource } from "./tabular-query.js";
 import { scanMarkdownDocument } from "./utils/markdown-scanner.js";
 import type { Anchor, CitationVerificationItem, SceneDoc } from "./types.js";
 
@@ -43,6 +45,11 @@ function cleanIngestedSceneContent(scene: SceneDoc, content = scene.content, sec
     if (lines.length) segments.push(lines.join("\n"));
     lines = [];
   }
+  const title = scene.frontmatter.title;
+  const shortTitle = title.length > 100 ? title.slice(0, 99).trimEnd() + "…" : title;
+  const prefix = shortTitle + " — ";
+  const stripTitle = (value: string) =>
+    value.startsWith(prefix) ? value.slice(prefix.length) : value;
   for (const line of content.split(/\r?\n/)) {
     if (line.startsWith("## ")) section = line;
     if (
@@ -55,17 +62,19 @@ function cleanIngestedSceneContent(scene: SceneDoc, content = scene.content, sec
       flush();
       continue;
     }
-    if (section.startsWith("## 1.") && line === scene.frontmatter.summary) {
+    const summaryLabel = "- **Summary**: ";
+    const labeled = line.startsWith(summaryLabel);
+    if (labeled || (section.startsWith("## 1.") && line === scene.frontmatter.summary)) {
       flush();
-      if (!/^Columns: /.test(line)) {
-        let parts = [line];
-        for (const prefix of titles) parts = parts.flatMap((part) => part.split(prefix));
-        segments.push(...parts);
+      const text = labeled ? line.slice(summaryLabel.length) : line;
+      if (text.startsWith("Columns: ")) continue;
+      if (text !== scene.frontmatter.summary) {
+        segments.push(text);
+        continue;
       }
-    } else if (line.startsWith("- **Summary**: ")) {
-      flush();
-      const text = line.slice("- **Summary**: ".length);
-      if (!/^Columns: /.test(text)) segments.push(text);
+      let parts = [stripTitle(text)];
+      for (const heading of titles) parts = parts.flatMap((part) => part.split(heading));
+      segments.push(...parts);
     } else lines.push(line);
   }
   flush();
@@ -73,18 +82,13 @@ function cleanIngestedSceneContent(scene: SceneDoc, content = scene.content, sec
 }
 
 function rowEvidence(scene: SceneDoc, quote?: string) {
-  const detail = scene.details.find((d) => d.name === "rows");
-  const header = "# Verbatim Source Rows\n<!-- olw-generated-rows: v1 -->\n\n";
-  const text = detail?.raw.replace(/\r\n/g, "\n");
-  if (!text?.startsWith(header)) return;
-  const rows = text.slice(header.length);
-  const delimiter = scene.frontmatter.sources?.[0]?.path?.toLowerCase().endsWith(".tsv")
-    ? "\t"
-    : ",";
-  if (!quote?.includes(delimiter)) return rows;
-  // Preserve field separators and numeric boundaries when the citation quotes a source row.
+  const source = sceneTableSource(scene);
+  if (!source) return;
+  if (!quote?.includes(source.delimiter)) return source.text;
   const line = quote.replace(/\r\n/g, "\n");
-  return ("\n" + rows).includes("\n" + line + "\n") ? line : "";
+  for (const { rawLine } of delimitedRecords(source.text, source.delimiter))
+    if (rawLine.replace(/\r\n/g, "\n") === line) return line;
+  return "";
 }
 
 const prose = (s: SceneDoc, quote?: string) => [
@@ -125,80 +129,6 @@ function pageProse(markdown: string, page: number, chain: boolean, verbatimPage 
   return [...passages, lines.join("\n")];
 }
 
-function framedPages(normalized: string): string[] | undefined {
-  const manifest = /^# Source Pages\n<!-- olw-page-lengths: (\[[0-9,\s]*\]) -->\n\n/.exec(
-    normalized,
-  );
-  if (!manifest) return;
-  let lengths: number[];
-  try {
-    lengths = JSON.parse(manifest[1]!);
-  } catch (error) {
-    if (error instanceof SyntaxError) return;
-    throw error;
-  }
-  const pages: string[] = [];
-  let cursor = manifest[0].length;
-  for (const [i, length] of lengths.entries()) {
-    const header = `## Page ${i + 1} (p.${i + 1})\n\n`;
-    const bodyStart = cursor + header.length;
-    const bodyEnd = bodyStart + length;
-    if (!normalized.startsWith(header, cursor) || bodyEnd > normalized.length) return;
-    if (i + 1 < lengths.length) {
-      if (!normalized.startsWith("\n\n", bodyEnd)) return;
-    } else if (bodyEnd !== normalized.length && normalized.slice(bodyEnd) !== "\n") return;
-    pages.push(normalized.slice(bodyStart, bodyEnd));
-    cursor = bodyEnd + 2;
-  }
-  if (pages.length) return pages;
-}
-
-function legacyFramedPages(text: string, expectedCount?: number): string[] | undefined {
-  const rest = text.replace(/^# Source Pages\n(?:<!-- olw-page-lengths:[^\n]*-->\n)?\n/, "");
-  const first = /^## Page 1 \(p\.1\)(?:\n\n|\n?$)/.exec(rest);
-  if (!first) return;
-  const heading = /## Page (\d+) \(p\.\1\)(?:\n\n|\n?$)/y;
-  const candidates: { page: number; divider: number; body: number }[] = [];
-  const earliest = [{ page: 1, divider: 0, body: first[0].length }];
-  for (let offset = first[0].length; ; ) {
-    const divider = rest.indexOf("\n\n## Page ", offset);
-    if (divider < 0) break;
-    offset = divider + 2;
-    heading.lastIndex = offset;
-    const match = heading.exec(rest);
-    if (!match) continue;
-    const candidate = { page: Number(match[1]), divider, body: heading.lastIndex };
-    candidates.push(candidate);
-    if (candidate.page === earliest.length + 1 && divider >= earliest.at(-1)!.body)
-      earliest.push(candidate);
-  }
-  const count =
-    expectedCount !== undefined && earliest.length >= expectedCount
-      ? expectedCount
-      : candidates.length && earliest.length === candidates.length + 1
-        ? earliest.length
-        : !candidates.length && (expectedCount === undefined || expectedCount === 1)
-          ? 1
-          : 0;
-  if (!count) return;
-  let next = rest.length;
-  let page = count;
-  for (let index = candidates.length - 1; index >= 0 && page > 1; index--) {
-    const candidate = candidates[index]!;
-    if (candidate.page !== page || candidate.body > next) continue;
-    if (candidate !== earliest[page - 1]) return;
-    next = candidate.divider;
-    page--;
-  }
-  return earliest
-    .slice(0, count)
-    .map(({ body }, index) =>
-      index + 1 < count
-        ? rest.slice(body, earliest[index + 1]!.divider)
-        : rest.slice(body).replace(/\n$/, ""),
-    );
-}
-
 function* attributedPassages(scene: SceneDoc) {
   const hasSourcePages = scene.details.some(
     (detail) => detail.name === "pages" && /^# Source Pages\r?\n/.test(detail.content),
@@ -216,11 +146,7 @@ function* attributedPassages(scene: SceneDoc) {
   for (const detail of scene.details) {
     // Each generated page contains verbatim source Markdown, including its own headings.
     if (detail.name === "pages" && /^# Source Pages\r?\n/.test(detail.content)) {
-      const normalized = detail.content.replace(/\r\n/g, "\n");
-      const expectedCount =
-        scene.frontmatter.sources?.[0]?.pageCount ??
-        scene.frontmatter.anchors?.find((a) => a.kind === "document")?.pageRange?.[1];
-      const pages = framedPages(normalized) ?? legacyFramedPages(normalized, expectedCount);
+      const pages = sourcePages(scene);
       if (pages) {
         for (const [i, markdown] of pages.entries())
           yield { page: i + 1, markdown, verbatimPage: true };

@@ -32,7 +32,7 @@ export function ingestDigest(
   return createHash("sha256")
     .update(
       JSON.stringify({
-        v: 2,
+        v: 3,
         intro: doc.intro,
         sectionBodies: doc.sections?.map((section) => section.body),
         rowsDigest: rowsMarkdown && createHash("sha256").update(rowsMarkdown).digest("hex"),
@@ -40,7 +40,7 @@ export function ingestDigest(
         file: doc.file,
         sourceSha256: sha256 ?? null,
         title: oneLine(title, 200),
-        summary: oneLine(summary, 600),
+        summary: oneLine(summary, 640),
         aliases,
         pageCount: doc.pageCount ?? null,
         anchorsWithoutSourceDigest,
@@ -77,7 +77,7 @@ export async function isCurrent(
   if (!previous.ingestDigest)
     return (
       scene.frontmatter.title === oneLine(title, 200) &&
-      scene.frontmatter.summary === oneLine(summary, 600) &&
+      scene.frontmatter.summary === oneLine(summary, 640) &&
       JSON.stringify(scene.frontmatter.anchors ?? []) === JSON.stringify(anchors) &&
       scene.hasPendingConfirmations === Boolean(pendingItems.length)
     );

@@ -41,6 +41,7 @@ import {
   upsertMcpJson,
 } from "./commands/link.js";
 import { runMcpCommand } from "./commands/mcp.js";
+import { registerRowsCommand } from "./commands/rows.js";
 import { registerReferenceCommands } from "./commands/refs.js";
 import { runRelationsCommand } from "./commands/relations.js";
 import {
@@ -96,6 +97,7 @@ const KNOWN_TOP_LEVEL_ARGS = new Set([
   "ingest-docs",
   "relations",
   "refs",
+  "rows",
   "verify-citations",
   "validate",
   "gate",
@@ -546,6 +548,7 @@ export function createProgram(ctx?: CliContext): Command {
     });
 
   registerReferenceCommands(program, context);
+  registerRowsCommand(program, context);
   return program;
 }
 

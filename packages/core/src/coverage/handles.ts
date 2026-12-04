@@ -1,5 +1,6 @@
 import { formatAnchorSummaryLabel } from "../discover/scene-document.js";
 import type {
+  Anchor,
   EvidenceHandleItem,
   LoadedWiki,
   RouteModality,
@@ -13,7 +14,7 @@ import {
   type VisualQuery,
 } from "./visuals.js";
 
-import { isScannedPageAnchor, matchesScanPage } from "./pages.js";
+import { isRenderedPageAnchor } from "./pages.js";
 import { indexAnchorHandles } from "./anchor-handles.js";
 
 export function buildEvidenceHandles(
@@ -28,6 +29,7 @@ export function buildEvidenceHandles(
   queriedPages: ReadonlySet<number>,
   requiresLivePixelInspection: boolean,
   targetOrderMap: ReadonlyMap<string, number>,
+  triggered: ReadonlySet<Anchor>,
 ): EvidenceHandleItem[] {
   const items: {
     item: EvidenceHandleItem;
@@ -69,13 +71,11 @@ export function buildEvidenceHandles(
     };
     const sceneHandles = handleIndex.handles.get(scene.id)!;
     for (const [idx, anchor] of allAnchors.entries()) {
-      const targetedScan = requiresLivePixelInspection && matchesScanPage(anchor, queriedPages);
+      const targetedScan = requiresLivePixelInspection && triggered.has(anchor);
       if (
-        isScannedPageAnchor(anchor) &&
-        queriedPages.size &&
+        isRenderedPageAnchor(anchor) &&
         !targetedScan &&
-        !scene.hasPendingConfirmations &&
-        !requested.includes("figure")
+        (queriedPages.size > 0 || (!scene.hasPendingConfirmations && !requested.includes("figure")))
       )
         continue;
       const dedupeKey = [
@@ -131,6 +131,7 @@ export function buildEvidenceHandles(
       const item: EvidenceHandleItem = {
         handle,
         sceneId: scene.id,
+        sceneTitle: scene.frontmatter.title,
         ...(anchor.kind ? { kind: anchor.kind } : {}),
         ...(anchor.repo ? { repo: anchor.repo } : {}),
         ...(anchor.source ? { source: anchor.source } : {}),

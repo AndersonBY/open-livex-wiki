@@ -2,7 +2,7 @@ import { crc32, inflateSync } from "node:zlib";
 import { encodePng } from "../src/commands/ingest-docs/png.js";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
-import os from "node:os";
+import { setup } from "./ingestion-workspace.js";
 import path from "node:path";
 import {
   discoverScenes,
@@ -11,34 +11,10 @@ import {
   loadWiki,
   stringifySafeYaml,
 } from "@open-livex-wiki/core";
-import { expect, it, onTestFinished } from "vitest";
-import {
-  ingestDocs,
-  parseIngestManifest,
-  extractDocumentOutline,
-} from "../src/commands/ingest-docs.js";
+import { expect, it } from "vitest";
+import { parseIngestManifest, extractDocumentOutline } from "../src/commands/ingest-docs.js";
 import { extractDocx } from "../src/commands/ingest-docs/docx-extractor.js";
 import { png, docx, pdf } from "./native-fixtures.js";
-
-async function setup() {
-  const wiki = await fs.mkdtemp(path.join(os.tmpdir(), "olw-native-"));
-  onTestFinished(() => fs.rm(wiki, { recursive: true, force: true }));
-  const docs = path.join(wiki, "inputs");
-  await fs.mkdir(docs);
-  await fs.writeFile(path.join(wiki, "wiki.config.yaml"), "name: library\ndomainsDir: domains\n");
-  const manifest = path.join(docs, "manifest.json");
-  return {
-    docs,
-    wiki,
-    manifest,
-    run: (mode: "directory" | "manifest") =>
-      ingestDocs(mode === "directory" ? docs : manifest, {
-        wiki,
-        domain: "library",
-        confidence: "1",
-      }),
-  };
-}
 
 it("retains comparison operators and identifiers without repeating section prose", () => {
   const rule = "Stop when sample_count >= 12.";
@@ -223,14 +199,17 @@ it("upgrades legacy pagination once, tracks changed bytes, and preserves manual 
 it.each([
   ["csv", ","],
   ["tsv", "\t"],
-])("summarizes %s headers but hashes bytes beyond the sample", async (ext, delimiter) => {
+])("indexes every %s record beyond the old sample limit", async (ext, delimiter) => {
   const { docs, wiki, run } = await setup();
   const source = path.join(docs, `samples.${ext}`);
   const bytes = `"Region, code"${delimiter}Count\n${`A${delimiter}42\n`.repeat(220000)}`;
   await fs.writeFile(source, bytes);
   await run("directory");
   const scene = (await loadWiki(wiki)).scenes.get("library/samples")!;
-  expect(scene.frontmatter.summary).toBe("Columns: Region, code, Count");
+  expect(scene.frontmatter.summary).toContain("(220000 rows). Dimensions — Region, code: A");
+  expect(scene.details.find((d) => d.name === "rows")?.raw.endsWith(bytes)).toBe(true);
+  expect(scene.content).toContain("219960 middle rows in rows.md");
+  expect(scene.content.length).toBeLessThan(3000);
   expect(scene.frontmatter.sources?.[0]?.sha256).toBe(
     createHash("sha256").update(bytes).digest("hex"),
   );
@@ -323,7 +302,7 @@ it.each([
     }
     const asset = `domains/library/register/assets/page-${p}.png`;
     const bytes = await fs.readFile(path.join(wiki, asset));
-    expect(inspectPng(bytes)).toMatchObject({ width: 1, height: 1, depth: 8 });
+    expect(inspectPng(bytes)).toMatchObject({ width: 500, height: 500, depth: 8 });
     expect(route).toMatchObject({
       decision: "escalate_to_agent",
       requiresLivePixelInspection: true,
@@ -338,12 +317,12 @@ it.each([
   }
 });
 
-it("selects the largest decoded PDF XObject among inline and stored images", async () => {
+it("composites inline and stored images on the physical PDF page", async () => {
   const { docs, wiki, run } = await setup();
   await fs.writeFile(path.join(docs, "plates.pdf"), pdf([null], [6, 3]));
   await run("directory");
   const bytes = await fs.readFile(path.join(wiki, "domains/library/plates/assets/page-1.png"));
-  expect(inspectPng(bytes)).toMatchObject({ width: 6, height: 1 });
+  expect(inspectPng(bytes)).toMatchObject({ width: 500, height: 500 });
 });
 
 it("separates source prose from synthesized section prefixes on new and legacy outlines", async () => {
@@ -445,7 +424,7 @@ it.each(["directory", "manifest"] as const)(
     expect(await fs.readFile(detail, "utf8")).toContain(firstRows[0]);
     await fs.writeFile(path.join(docs, files[0]!), "code,value\nA,12\fB,13");
     await run(mode);
-    await expect(fs.stat(detail)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await fs.readFile(detail, "utf8")).toContain("A,12\fB,13");
     expect(await fs.readFile(path.join(path.dirname(detail), "pages.md"), "utf8")).toContain(
       "## Page 2",
     );

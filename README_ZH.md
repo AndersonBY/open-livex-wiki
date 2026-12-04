@@ -82,7 +82,7 @@ flowchart TB
   subgraph Engine["确定性工具链（@open-livex-wiki/*）"]
     CORE["@open-livex-wiki/core（Schema 校验、发现、关系、影响分析与治理门禁）"]
     CLI["olw CLI（创作脚手架、项目关联、图谱服务与结构化输出）"]
-    MCP["@open-livex-wiki/mcp（11 个只读 Stdio 工具）"]
+MCP["@open-livex-wiki/mcp（12 个只读 Stdio 工具）"]
     UI["@open-livex-wiki/graph-ui（有机布局与依赖层次双视图前端）"]
     EVAL["@open-livex-wiki/eval（四维路由 F1 评测与消费日志分析）"]
   end
@@ -139,11 +139,13 @@ flowchart LR
 
 修改源文件或清单后，重新运行原导入命令即可更新受管理的场景。输入未变时保留文件时间戳。
 
-PDF 导入需要 Node.js 22.13 或更高版本。导入时逐页提取文本，并检查无文本的页面是否含有栅格图像。空白页不生成扫描图。Node.js 将每个扫描页中可解码的最大图像提取为 `assets/page-<n>.png`。混合 PDF 的文本页仍可走 `fast_path`。查询指定扫描页时，结果会返回该页的素材句柄，并设置 `requiresLivePixelInspection: true`。
+当源文件以代号命名时，自动生成的摘要会包含文档标题，`evidenceHandles` 也会提供 `sceneTitle`，便于按标题选择场景。
+
+PDF 导入需要 Node.js 22.13 或更高版本。导入器逐页提取文本，按原始绘制顺序将栅格图像和填充路径合成到 `assets/page-<n>.png`。查询扫描页时需要检查该页图像。对于含文本和实质性图像的页面，如果查询中的内容词都出现在该页文本中，即可直接使用文本证据。
 
 DOCX 内嵌图片的 `mediaPath` 是相对于场景目录的路径，`mediaSha256` 用于校验图片内容。默认图片句柄按场景顺序编号，格式为 `FIG-<SCENE>-<N>`。多个场景的局部句柄重名时，各自使用 `<domain>/<scene>#<handle>`，与结果顺序无关。
 
-导入不超过 512 KiB 的 CSV 或 TSV 文件时，工具会汇总维度取值，并用 GitHub Flavored Markdown 表格预览前 500 行数据。逐行引文核验使用 `rows.md` 中的原文，含换页符的文件则使用 `pages.md`。引文核验会排除自动添加的章节前缀和 `Summary:` 标签。
+不超过 16 MiB 的 CSV 和 TSV 会保留完整的 `rows.md`。场景索引最多预览前 30 行和末 10 行，并汇总全表的维度值。超过上限会产生警告和待确认项，核验行值时须查看原文件。`olw rows` 与 MCP `query_table_rows` 支持按词和行号查询，跨行的引号字段计为一条记录。
 
 `traceReferences` 和 `olw refs trace --json` 在每一步及汇总结果的 `suppressedSceneIds` 中列出省略的重复传阅件。含数值的原件、明确引用的页，以及仅因结果数量上限而未返回的场景，都不计为重复件。
 
@@ -175,7 +177,7 @@ open-livex-wiki/
 | --- | --- |
 | [`@open-livex-wiki/core`](./packages/core) | OKF 数据契约的唯一权威实现（`domain-index/v1`、`scene-index/v1`、`infrastructure-index/v1`、`livex-graph/v1`），提供渐进发现打分、防环依赖遍历、裸仓与工作树代码锚点核验、`analyzeDiffImpact` 与 `evaluateGovernanceGate`。 |
 | [`open-livex-wiki`](./packages/cli) | 提供 `olw` 命令行工具，内置空库与实体创作脚手架（`init --bare`、`domain new`、`scene new`、`schema`）、业务代码仓一键关联（`olw link`）、可读终端报告与确定性 `--json` 输出。 |
-| [`@open-livex-wiki/mcp`](./packages/mcp) | Model Context Protocol 服务端，暴露 11 个只读工具（含单信封批量读取 `read_scenes` 与零命中自恢复提示），内嵌渐进式消费指令。 |
+| [`@open-livex-wiki/mcp`](./packages/mcp) | Model Context Protocol 服务端，暴露 12 个只读工具（含单信封批量读取 `read_scenes` 与零命中自恢复提示），内嵌渐进式消费指令。 |
 | [`@open-livex-wiki/graph-ui`](./packages/graph-ui) | 浅色系交互式知识图谱单页应用，支持**有机布局**与**依赖层次**两种视图切换、`⌘K`/`Ctrl+K` 瞬时搜索、健康度与陈旧状态筛选，以及 Markdown 详情抽屉。 |
 | [`@open-livex-wiki/eval`](./packages/eval) | 离线与 CI 评测套件，计算 `domain`、`scene`、`repo`、`chain` 四维精确率/召回率/F1、按 `fully_covered` 与 `partially_uncovered` 拆分的**归一化 F1**，以及消费遥测统计指标。 |
 
@@ -266,6 +268,7 @@ npm install @open-livex-wiki/core
 | `olw repos sync` | 将知识库声明的源码仓库克隆或拉取更新至 `--repos-dir`，供 CI 影响分析与锚点校验使用 | `--repos-dir <dir>`（默认 `".repos"` 或 `OLW_REPOS_DIR`）、`--wiki <dir>`、`--json` |
 | `olw discover` | 一级领域发现与二级场景发现 / 关键词与别名路由 | `--domain <id>`、`--query <q>`、`--kind <scene\|infrastructure\|all>`、`--wiki <dir>`、`--json` |
 | `olw ingest-docs <inputPath>` | 从 Markdown、文本、CSV/TSV、PDF、DOCX 或 JSON 清单导入场景，按 SHA-256 固定来源 | `--domain <id>`、`--source <sourceId>`、`--maintainers <csv>`、`--keep-edge "from->to"`（可重复）、`--preserve-unmarked-derived`、`--wiki <dir>`、`--json` |
+| `olw rows <sceneId>` | 按内容或行号查询 CSV/TSV 原始记录 | `--query <q>`、`--range <start:end>`、`--context <n>`、`--limit <n>`、`--wiki <dir>`、`--json` |
 | `olw relations <sceneId>` | 遍历依赖或反向依赖。`both` 和 `undirected` 在每一跳都沿两个方向查找。 | `--direction <both\|deps\|dependents\|undirected>`（默认 `"both"`）、`--depth <n>`（默认 `"1"`）、`--wiki <dir>`、`--json` |
 | `olw validate` | 校验 Frontmatter Schema、目录与 ID 一致性、必填章节、图谱及锚点 | `--strict`、`--check-anchors`、`--repos-dir <dir>`（或 `OLW_REPOS_DIR`）、`--wiki <dir>`、`--json` |
 | `olw gate` | 评估分级 Git 治理门禁（`auto_merge` \| `maintainer_review` \| `blocked`） | `--base <ref>`（`"HEAD~1"`）、`--head <ref>`（`"HEAD"`）、`--strict`、`--check-anchors`、`--repos-dir <dir>`（或 `OLW_REPOS_DIR`）、`--wiki <dir>`、`--json` |
@@ -310,7 +313,7 @@ olw eval logs --file examples/demo-wiki/eval/consumption-logs.json
 
 > **业务研发仓 / 测试仓最快接入方式**：直接运行 `olw link /path/to/your-app-repo --wiki /absolute/path/to/your-wiki [--repos-dir /path/to/repos]`，即可一键配置 `.codex/config.toml`、`.mcp.json`、`.agents/skills/wiki-consume/SKILL.md`，并在目标项目 `AGENTS.md` 中幂等更新 `<!-- open-livex-wiki:start -->` 受控区块（完整保留原有项目规范）。
 
-`olw mcp --wiki <path>`（或直接运行 `packages/mcp/dist/stdio.js`）暴露了 **11 个高信噪比、低 Token 消耗的只读工具**，所有工具均标注 `readOnlyHint: true`，并内嵌五步渐进式消费指令：
+`olw mcp --wiki <path>`（或直接运行 `packages/mcp/dist/stdio.js`）暴露了 **12 个高信噪比、低 Token 消耗的只读工具**，所有工具均标注 `readOnlyHint: true`，并内嵌五步渐进式消费指令：
 
 1. `discover_domains` — 返回紧凑的单行领域目录，包含别名、场景数、相关性得分、命中摘要，并在查询零命中时自动内联全量领域目录以实现零轮次恢复。
 2. `discover_scenes` — 按 `domainId`、精炼的 1–3 词 `query` 或 `kind` 筛选业务场景与共享基础设施，内置领域内零命中兜底列表与目录概览问题的提前停止提示。
@@ -323,6 +326,7 @@ olw eval logs --file examples/demo-wiki/eval/consumption-logs.json
 9. `evaluate_route_coverage` — 按目标核查证据与模态覆盖。
 10. `trace_references` — 在指定跳数和场景数内沿引用编号跨文档追踪。
 11. `verify_citations` — 核验引用是否指向已交付的场景、页码或锚点，以及逐字引文是否连续。
+12. `query_table_rows` — 按文本或行号读取 CSV/TSV 记录，可附带相邻行。`read_scene` 也接受 `rowQuery` 和 `rowRange`，省略筛选时按字符预算显示表格首尾。
 
 ### Claude Code（`.mcp.json` 或 CLI）
 

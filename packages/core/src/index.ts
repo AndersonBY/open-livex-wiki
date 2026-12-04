@@ -1,4 +1,15 @@
 export { evaluateRouteCoverage } from "./coverage.js";
+export {
+  querySceneTableRows,
+  sceneTableSource,
+  delimitedRecords,
+  rowsHeader,
+} from "./tabular-query.js";
+export type {
+  TableRowMatch,
+  QuerySceneTableRowsOptions,
+  QuerySceneTableRowsResult,
+} from "./types.js";
 export { analyzeDiffImpact } from "./diff-impact.js";
 export {
   type DesignatorMention,
