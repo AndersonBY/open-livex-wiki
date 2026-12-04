@@ -1,4 +1,4 @@
-export const EVAL_PACKAGE_VERSION = "0.2.11";
+export const EVAL_PACKAGE_VERSION = "0.2.12";
 
 export {
   CONSUMPTION_MISMATCH_KINDS,
