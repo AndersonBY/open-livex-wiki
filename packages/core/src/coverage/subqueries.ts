@@ -1,9 +1,13 @@
 import type { RouteCoverageOptions, RouteModality } from "../types.js";
 import { escapeRegExp } from "../utils/regexp.js";
-import { matchesTarget, type ResolvedCoverageTarget } from "./targets.js";
+import {
+  delimited as quotes,
+  fileBoundaryPattern,
+  matchesTarget,
+  type ResolvedCoverageTarget,
+} from "./targets.js";
 import { prepareVisualQuery, type VisualQuery } from "./visuals.js";
 
-const quotes = /["“«‘][^"“”«»‘’\n]*["”»’]/g;
 const abbreviations = /\b(?:figs?|secs?|tabs?|nos?|pp?|vol|ch|chap|vs|ca|approx|pct|pts|cu|sq)\./gi;
 const coordination = /[,，、]|\b(?:and|versus|vs)\b\.?|以及|[与和及]/gi;
 const glue =
@@ -14,19 +18,31 @@ const qualifier = /\b(?:it|its|their|units?)\b|单位|该图|该表|\bnot\b|而�
 const audit =
   /\b(?:audit|verify|compare|summarize|explain|calculate|list)\b|审计|核查|核验|列示|解释|计算|比较/i;
 
-function segments(text: string, divider: RegExp, sentence = false) {
+function segments(
+  text: string,
+  divider: RegExp,
+  sentence = false,
+  targets: readonly ResolvedCoverageTarget[] = [],
+) {
   let masked = text.replace(quotes, (s) => "_".repeat(s.length));
+  for (const target of targets)
+    if (target.sourceFile)
+      masked = masked.replace(fileBoundaryPattern(target.label, "giu"), (s) =>
+        "_".repeat(s.length),
+      );
   if (sentence)
     masked = masked
       .replace(abbreviations, (s) => `${s.slice(0, -1)}_`)
       .replace(/(?<=[\p{L}\p{N}_-])\.(?=[\p{L}\p{N}])/gu, "_");
   let offset = 0;
-  const parts: string[] = [];
+  let separator = "";
+  const parts: { text: string; separator: string }[] = [];
   for (const m of masked.matchAll(divider)) {
-    parts.push(text.slice(offset, m.index));
+    parts.push({ text: text.slice(offset, m.index), separator });
+    separator = m[0];
     offset = m.index + m[0].length;
   }
-  return [...parts, text.slice(offset)].map((s) => s.trim()).filter(Boolean);
+  return [...parts, { text: text.slice(offset), separator }];
 }
 
 const yearIn = (target: ResolvedCoverageTarget) =>
@@ -36,6 +52,13 @@ export function clauseMatchesTarget(
   target: ResolvedCoverageTarget,
   allTargets: readonly ResolvedCoverageTarget[],
 ) {
+  if (target.sourceFile) {
+    let prose = clause.replaceAll("\\", "/");
+    for (const longer of allTargets)
+      if (longer.sourceFile && longer.label.length > target.label.length)
+        prose = prose.replace(fileBoundaryPattern(longer.label, "giu"), " ");
+    return target.literalDesignator!.test(prose);
+  }
   if (matchesTarget(clause, target)) return true;
   const year = target.sourceYear && yearIn(target);
   return (
@@ -45,28 +68,32 @@ export function clauseMatchesTarget(
   );
 }
 
-const sentences = (s: string) => segments(s, /[.!?;。！？；\n]+/g, true);
+export const sentences = (s: string) =>
+  segments(s, /[.!?;。！？；\n]+/g, true)
+    .map((part) => part.text.trim())
+    .filter(Boolean);
 
 function targetBranches(
   body: string,
   mentions: (text: string) => ResolvedCoverageTarget[],
-  count: number,
+  sentenceOwners: readonly ResolvedCoverageTarget[],
 ) {
   const branches: { target: ResolvedCoverageTarget; text: string }[] = [];
   let prefix = "";
-  for (const part of segments(body, coordination)) {
+  const longestFirst = [...sentenceOwners].sort((a, b) => b.label.length - a.label.length);
+  for (const { text: part, separator } of segments(body, coordination, false, longestFirst)) {
     const owners = mentions(part);
     if (owners.length > 1) return;
     const last = branches.at(-1);
     if (!owners.length || last?.target === owners[0]) {
-      if (last) last.text += ` ${part}`;
-      else prefix += ` ${part}`;
+      if (last) last.text += separator + part;
+      else prefix += separator + part;
     } else {
-      branches.push({ target: owners[0]!, text: `${prefix} ${part}` });
+      branches.push({ target: owners[0]!, text: prefix ? prefix + separator + part : part });
       prefix = "";
     }
   }
-  if (new Set(branches.map((b) => b.target)).size === count) return branches;
+  if (new Set(branches.map((b) => b.target)).size === sentenceOwners.length) return branches;
 }
 
 export function targetClauses(
@@ -76,7 +103,7 @@ export function targetClauses(
   const mentions = (text: string) => targets.filter((t) => clauseMatchesTarget(text, t, targets));
   return texts.flatMap(sentences).flatMap((text) => {
     const owners = mentions(text);
-    const branches = owners.length > 1 && targetBranches(text, mentions, owners.length);
+    const branches = owners.length > 1 && targetBranches(text, mentions, owners);
     return branches
       ? branches.map((branch) => ({ text: branch.text, owners: [branch.target] }))
       : [{ text, owners }];
@@ -134,7 +161,7 @@ export function resolveTargetVisualQueries(
         break;
       }
     }
-    const branches = targetBranches(body, mentions, matched.length);
+    const branches = targetBranches(body, mentions, matched);
     if (!branches) return [sentence];
     for (const { text } of branches) {
       const bare = stripLabels(text);

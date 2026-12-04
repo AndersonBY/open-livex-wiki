@@ -1,6 +1,7 @@
 import type { Anchor } from "../types.js";
 import { extractDesignatorMentions, sourceYearMentions } from "../discover/designators.js";
 import { escapeRegExp } from "../utils/regexp.js";
+import { documentExtension } from "./targets.js";
 import {
   describeFacet,
   extractVisualFacets,
@@ -59,12 +60,12 @@ const quotedAfter = /^\s*[:：]?\s*["“«‘]([^"“”«»‘’\n]+)["”»�
 const titleBefore =
   /(?:^|[^A-Za-z0-9_-])([A-Z][a-z]+(?:[ \t]+(?:(?:of|and|in|by|for|the)[ \t]+)?[A-Z][a-z]+)*)[ \t]*$/;
 const genericTitle =
-  /^(?:(?:the|show|find|compare|provide|original|bar|line|pie|scatter|figure|chart|table|graph)(?:\s+|$))+/i;
+  /^(?:(?:the|show|find|compare|provide|read|inspect|check|original|bar|line|pie|scatter|figure|chart|table|graph)(?:\s+|$))+/i;
 
 const scopeStopwords = new Set(
   (
     "in on at for of by to from with into over across within under between per as the a an and or " +
-    "not only all each both this that these those it its their show showing shown find give provide " +
+    "not only all each every both again this that these those it its their show showing shown find give provide " +
     "display list use using uses verify check me measured reported expressed recorded stated denominated " +
     "figure figures fig chart charts graph graphs table tables plot plots original official published " +
     "report reports edition section page pages unit units value values data number numbers bar line pie scatter"
@@ -112,9 +113,14 @@ function postMarkerTokens(
 }
 
 export function prepareVisualQuery(
-  texts: readonly string[],
+  queryTexts: readonly string[],
   knownTargetLabels: readonly string[] = [],
 ): VisualQuery {
+  // Quoted document filenames beside a figure marker identify the source, not the figure title.
+  const files = knownTargetLabels
+    .filter((label) => documentExtension.test(label))
+    .sort((a, b) => b.length - a.length);
+  const texts = files.length ? queryTexts.map((text) => withoutLabels(text, files)) : queryTexts;
   const names = new Map<string, VisualName>();
   for (const text of texts) {
     for (const match of text.matchAll(markers)) {

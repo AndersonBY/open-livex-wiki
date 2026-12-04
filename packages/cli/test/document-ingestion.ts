@@ -20,8 +20,8 @@ export function registerIngestionTests(fixture: () => { tmpRoot: string }) {
     expect((await ingest()).exitCode).toBe(0);
     const cr = Array.from(first.matchAll(/\n/g), (m) => m.index);
     const rawMap = [
-      { rawStart: 0, leadTrim: 2, cr },
-      { rawStart: first.length + cr.length + 5, leadTrim: 1, cr: [] },
+      { rawStart: 0, leadTrim: 2, cr, lead: "  ", trail: "  " },
+      { rawStart: first.length + cr.length + 5, leadTrim: 1, cr: [], lead: " ", trail: " " },
     ];
     const manifest = `<!-- olw-page-lengths: [${first.length},${second.length}] -->\n<!-- olw-page-raw-map: ${JSON.stringify(rawMap)} -->\n`;
     const detail = await fs.readFile(pages, "utf8");

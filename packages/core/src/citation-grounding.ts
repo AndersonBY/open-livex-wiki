@@ -350,10 +350,13 @@ function backedMatch(
   if (pages && !delimited) {
     const first = page ?? range?.[0] ?? 1,
       last = page ?? range?.[1] ?? pages.length;
+    let firstNormalized: GroundedQuote | undefined;
     for (let p = first; p <= Math.min(last, pages.length); p++) {
       const hit = onPage(p);
-      if (hit) return hit;
+      if (hit?.exactMatch) return hit;
+      firstNormalized ??= hit;
     }
+    if (firstNormalized) return firstNormalized;
     if (first < last) {
       const joined = pages.slice(first - 1, last).join("\n");
       const span = locate(joined, joinedCarrier);

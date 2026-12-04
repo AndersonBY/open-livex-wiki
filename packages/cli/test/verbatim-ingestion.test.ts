@@ -84,8 +84,8 @@ it("emits the original LF framing for clean pages and maps empty or mixed-ending
   expect(sourcePagesWithRawMap(doc)).toEqual({
     pages: ["", "𠮷\r\nA\nB\nC"],
     rawMap: [
-      { rawStart: 0, leadTrim: 3, cr: [] },
-      { rawStart: 4, leadTrim: 1, cr: [3, 5] },
+      { rawStart: 0, leadTrim: 3, cr: [], lead: " \r\n" },
+      { rawStart: 4, leadTrim: 1, cr: [3, 5], lead: " ", trail: " " },
     ],
   });
   const check = (quote: string) =>
@@ -98,6 +98,52 @@ it("emits the original LF framing for clean pages and maps empty or mixed-ending
     matchedLocation: { charOffset: 4, rawPageCharOffset: 6, rawPageLength: 4 },
   });
   expect(check("\nA\r\nB")?.valid).toBe(false);
+});
+
+it("upgrades legacy page framing on re-ingest and grounds quotes spanning trimmed margins", async () => {
+  const { docs, wiki, run } = await setup();
+  const first = "A🙂B\nWater rose 7 cm.";
+  const second = "\r\nA🙂B\r\nWater rose 7 cm.\r\n";
+  const original = first + "\f" + second;
+  await fs.writeFile(path.join(docs, "ledger.txt"), original);
+  const { scenes } = await run("directory");
+  const id = scenes[0]!.id;
+  const dir = path.dirname(path.join(wiki, scenes[0]!.relativePath));
+  const pagesPath = path.join(dir, "pages.md");
+  const framed = await fs.readFile(pagesPath, "utf8");
+  const doc = (await loadWiki(wiki)).scenes.get(id)!;
+  const rawMap = sourcePagesWithRawMap(doc)!.rawMap!;
+  const legacy = rawMap.map(({ rawStart, leadTrim, cr }) => ({
+    rawStart,
+    leadTrim,
+    cr,
+  }));
+  await fs.writeFile(pagesPath, framed.replace(JSON.stringify(rawMap), JSON.stringify(legacy)));
+  expect((await run("directory")).scenes[0]?.status).toBe("overwritten");
+  expect(await fs.readFile(pagesPath, "utf8")).toBe(framed);
+  expect((await run("directory")).scenes[0]?.status).toBe("skipped_existing");
+
+  const upgraded = (await loadWiki(wiki)).scenes.get(id)!;
+  for (const options of [{}, { normalizeWhitespace: false }])
+    for (const ref of [undefined, "library:2"])
+      for (const quote of ["\r\nA🙂B", "Water rose 7 cm.\r\n", second]) {
+        const hit = verifyEvidenceCitations([upgraded], [{ sceneId: id, ref, quote }], options)
+          .results[0];
+        const projected = quote.trim().replaceAll("\r\n", "\n");
+        expect(hit).toMatchObject({
+          valid: true,
+          exactMatch: true,
+          provenanceStatus: "verified_verbatim",
+          matchedLocation: {
+            page: 2,
+            charOffset: first.indexOf(projected),
+            length: projected.length,
+            rawPageCharOffset: second.indexOf(quote),
+            rawPageLength: quote.length,
+            rawSourceCharOffset: original.indexOf(quote),
+          },
+        });
+      }
 });
 
 it("round-trips UTF-16 offsets from CLI citations into the paginated input file", async () => {

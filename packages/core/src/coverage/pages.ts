@@ -1,6 +1,6 @@
 import type { Anchor, SceneDoc } from "../types.js";
 import { sourcePages } from "../source-pages.js";
-import { targetClauses } from "./subqueries.js";
+import { sentences, targetClauses } from "./subqueries.js";
 import type { ResolvedCoverageTarget } from "./targets.js";
 
 export function anchorMatchesPages(anchor: Anchor, pages: ReadonlySet<number>) {
@@ -19,35 +19,63 @@ export function isScannedPageAnchor(anchor: Anchor) {
   );
 }
 
-export function extractQueriedPages(
+export interface QueriedPageSpec {
+  pages: Set<number>;
+  requiredPages: Set<number>;
+}
+
+export function mergePageSpecs(specs: QueriedPageSpec[]): QueriedPageSpec {
+  return {
+    pages: new Set(specs.flatMap((spec) => [...spec.pages])),
+    requiredPages: new Set(specs.flatMap((spec) => [...spec.requiredPages])),
+  };
+}
+
+export function extractQueriedPageSpec(
   texts: readonly string[],
   scanRanges?: readonly [number, number][],
-): Set<number> {
+): QueriedPageSpec {
   const pages = new Set<number>();
-  for (const raw of texts) {
-    const text = raw.replace(/\b[\w+.-]+:\/\/\S+/g, " ");
+  const requiredPages = new Set<number>();
+  for (const text of texts.flatMap((raw) => sentences(raw.replace(/\b[\w+.-]+:\/\/\S+/g, " ")))) {
     for (const pattern of [
-      /\bpages?\s+(\d+)(?:\s*(?:-|–|to)\s*(\d+))?\b/gi,
-      /\bpp?\.\s*(\d+)\b/gi,
-      /第\s*(\d+)\s*页/g,
+      /\b(?:pages?|pp?\.)\s*(\d+(?:\s*(?:,\s*(?:and\s+)?|\band\b|&|-|–|\bto\b)\s*\d+)*)\b/gi,
+      /第\s*(\d+(?:\s*(?:[、,，]|和|及|与|-|–|至|到)\s*(?:第\s*)?\d+)*)\s*页/g,
       /(?<![\w/-])[a-zA-Z][\w-]*:(\d+)(?![\w/-])/g,
     ]) {
       for (const hit of text.matchAll(pattern)) {
-        const first = Number(hit[1]),
-          last = Number(hit[2] ?? hit[1]);
-        if (first < 1 || last < first || !Number.isSafeInteger(last)) continue;
-        pages.add(first);
-        if (first === last) continue;
-        if (last - first <= 500) {
-          for (let page = first + 1; page <= last; page++) pages.add(page);
-        } else if (scanRanges) {
-          for (const [a, b] of scanRanges)
-            if (a <= last && first <= b) pages.add(Math.max(a, first));
+        const items = hit[1]!.replaceAll("第", "").split(/,\s*(?:and\s+)?|[、，&和及与]|\band\b/i);
+        const before = text.slice(0, hit.index);
+        const distributive =
+          /\b(?:each(?:\s+of)?|every|both|all(?:\s+of)?)\s+(?:the\s+)?$/i.test(before) ||
+          /分别|各页|每页|逐页|\beach page\b/i.test(text);
+        for (const item of items) {
+          const [start, end] = item.trim().split(/\s*(?:[-–至到]|\bto\b)\s*/i);
+          const first = Number(start),
+            last = Number(end ?? start);
+          if (first < 1 || last < first || !Number.isSafeInteger(last)) continue;
+          if (last - first <= 500) {
+            for (let p = first; p <= last; p++) {
+              pages.add(p);
+              if (!end || distributive || items.length > 1) requiredPages.add(p);
+            }
+          } else {
+            pages.add(first);
+            for (const [a, b] of scanRanges ?? [])
+              if (a <= last && first <= b) pages.add(Math.max(a, first));
+          }
         }
       }
     }
   }
-  return pages;
+  return { pages, requiredPages };
+}
+
+export function extractQueriedPages(
+  texts: readonly string[],
+  scanRanges?: readonly [number, number][],
+) {
+  return extractQueriedPageSpec(texts, scanRanges).pages;
 }
 
 export function resolveTargetQueriedPages(
@@ -56,19 +84,19 @@ export function resolveTargetQueriedPages(
   fallbackPages: ReadonlySet<number>,
   scanRanges?: readonly [number, number][],
 ) {
-  const result = new Map<ResolvedCoverageTarget, Set<number>>();
+  const result = new Map<ResolvedCoverageTarget, QueriedPageSpec>();
   if (targets.length <= 1 || !fallbackPages.size) return result;
   const clauses = targetClauses(texts, targets).map(({ text, owners }) => ({
     owners,
-    pages: extractQueriedPages([text], scanRanges),
+    spec: extractQueriedPageSpec([text], scanRanges),
   }));
   for (const target of targets) {
-    const own = clauses.filter((clause) => clause.pages.size && clause.owners.includes(target));
-    const exclusive = own.filter((clause) => clause.owners.length === 1);
-    const pages = new Set(
-      (exclusive.length ? exclusive : own).flatMap((clause) => [...clause.pages]),
+    const own = clauses.filter(
+      (clause) => clause.spec.pages.size && clause.owners.includes(target),
     );
-    if (pages.size) result.set(target, pages);
+    const exclusive = own.filter((clause) => clause.owners.length === 1);
+    if (own.length)
+      result.set(target, mergePageSpecs((exclusive.length ? exclusive : own).map((c) => c.spec)));
   }
   return result;
 }

@@ -10,17 +10,96 @@ import { stripUnitTerms } from "./units.js";
 
 const standalonePercentile = new RegExp(`(?<![-_/])(?:${percentilePattern.source})(?![-_/])`, "gi");
 
-const filenameStart = String.raw`(?<![\p{L}\p{N}_.-])`;
+const filenameStart = String.raw`(?<![\p{L}\p{N}_./-])`;
 const filenameEnd = String.raw`(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}])`;
 const extension = /\.(?:pdf|docx?|md|markdown|txt|csv|tsv)/i;
-const documentExtension = new RegExp(extension.source + "$", "i");
+export const documentExtension = new RegExp(extension.source + "$", "i");
 const documentFilename = new RegExp(
   filenameStart + String.raw`[\p{L}\p{N}][\p{L}\p{N}_-]*` + extension.source + filenameEnd,
   "giu",
 );
 
-function fileBoundaryPattern(filename: string) {
-  return new RegExp(filenameStart + escapeRegExp(filename) + filenameEnd, "iu");
+const quotedFilename = new RegExp(
+  String.raw`^[\p{L}\p{N}][\p{L}\p{N}. _/-]*` + extension.source + "$",
+  "iu",
+);
+export const delimited =
+  /《[^》\r\n]+》|«[^»\r\n]+»|"[^"\r\n]+"|'[^'\r\n]+'|“[^”\r\n]+”|‘[^’\r\n]+’|`[^`\r\n]+`/g;
+const normalizeFile = (path: string) =>
+  path.trim().replaceAll("\\", "/").replace(/^\.\//, "").toLowerCase();
+const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
+export function sceneSourceFiles(scene: SceneDoc): string[] {
+  return [
+    ...(scene.frontmatter.sources ?? []).flatMap((source) => (source.path ? [source.path] : [])),
+    ...(scene.frontmatter.anchors ?? [])
+      .filter((anchor) => anchor.kind === "document" || documentExtension.test(anchor.file))
+      .map((anchor) => anchor.file),
+  ].map(normalizeFile);
+}
+
+function matchesSourcePath(candidate: string, target: ResolvedCoverageTarget): boolean {
+  const file = normalizeFile(target.label);
+  return file.includes("/")
+    ? candidate === file || candidate.endsWith("/" + file)
+    : basename(candidate) === file;
+}
+
+export function matchesSceneSourceFile(scene: SceneDoc, target: ResolvedCoverageTarget): boolean {
+  return sceneSourceFiles(scene).some((path) => matchesSourcePath(path, target));
+}
+
+export function matchesAnchorSourceFile(
+  scene: SceneDoc,
+  anchor: Anchor,
+  target: ResolvedCoverageTarget,
+) {
+  const file = normalizeFile(anchor.file);
+  const document = anchor.kind === "document" || documentExtension.test(file);
+  if (document && matchesSourcePath(file, target)) return true;
+  const references = (scene.frontmatter.sources ?? [])
+    .filter((ref) => !anchor.source || ref.source === anchor.source)
+    .flatMap((ref) => (ref.path ? [normalizeFile(ref.path)] : []));
+  if (document) {
+    const owners = references.filter((path) => path.endsWith("/" + file));
+    return owners.length > 0 && owners.every((path) => matchesSourcePath(path, target));
+  }
+  // An asset path has no document basename. Its source must identify the owner unambiguously.
+  const paths = references.length && anchor.source ? references : sceneSourceFiles(scene);
+  return paths.length > 0 && paths.every((path) => matchesSourcePath(path, target));
+}
+
+export function fileBoundaryPattern(filename: string, flags = "iu") {
+  return new RegExp(
+    filenameStart + "(?:\\./)?" + escapeRegExp(normalizeFile(filename)) + filenameEnd,
+    flags,
+  );
+}
+
+function extractFiles(text: string, known: readonly string[], register: (name: string) => void) {
+  const prose = text.replace(/\b[\w+.-]+:\/\/\S+/g, (url) => " ".repeat(url.length));
+  const paths = prose.replaceAll("\\", "/");
+  const consumed: [number, number][] = [];
+  const hits: { start: number; label: string }[] = [];
+  function consume(match: RegExpExecArray, label: string) {
+    const start = match.index;
+    const end = start + match[0].length;
+    if (consumed.some(([s, e]) => start < e && s < end)) return;
+    consumed.push([start, end]);
+    hits.push({ start, label });
+  }
+  for (const match of paths.matchAll(delimited)) {
+    const inner = match[0].slice(1, -1).trim();
+    if (quotedFilename.test(inner)) consume(match, inner);
+  }
+  for (const file of known)
+    for (const match of paths.matchAll(fileBoundaryPattern(file, "giu"))) consume(match, match[0]);
+  for (const match of paths.matchAll(documentFilename)) consume(match, match[0]);
+  for (const hit of hits.sort((a, b) => a.start - b.start)) register(hit.label);
+  let remaining = prose;
+  for (const [s, e] of consumed)
+    remaining = remaining.slice(0, s) + " ".repeat(e - s) + remaining.slice(e);
+  return remaining;
 }
 
 export interface ResolvedCoverageTarget {
@@ -51,7 +130,9 @@ export function extractResolvedTargets(
     if (!trimmedLabel) {
       return;
     }
-    const primaryKey = designatorVariants[0] ?? trimmedLabel.toLowerCase().replace(/[\s_-]+/g, " ");
+    const primaryKey = literalPattern
+      ? normalizeFile(trimmedLabel)
+      : (designatorVariants[0] ?? trimmedLabel.toLowerCase().replace(/[\s_-]+/g, " "));
 
     // Deduplicate if any canonical designator variant or key already belongs to an existing target
     if (seenVariantKeys.has(primaryKey) || designatorVariants.some((v) => seenVariantKeys.has(v))) {
@@ -89,10 +170,17 @@ export function extractResolvedTargets(
     });
   }
 
-  // 1. Explicit caller targets preserve caller-chosen display label
+  const registerFile = (label: string) =>
+    registerTarget(label, [], [normalizeFile(label)], fileBoundaryPattern(label));
+
+  // Explicit targets preserve caller-chosen display labels.
   for (const rawTarget of explicitTargets ?? []) {
     const trimmed = rawTarget.trim();
     if (!trimmed) {
+      continue;
+    }
+    if (documentExtension.test(trimmed)) {
+      registerFile(trimmed);
       continue;
     }
     const desigs = extractDesignatorTokens(trimmed);
@@ -101,16 +189,23 @@ export function extractResolvedTargets(
     const terms = Array.from(new Set([lower, ...(spaced !== lower ? [spaced] : [])])).filter(
       (t) => t.length > 0,
     );
-    registerTarget(
-      trimmed,
-      desigs,
-      terms,
-      documentExtension.test(trimmed) ? fileBoundaryPattern(trimmed) : undefined,
-    );
+    registerTarget(trimmed, desigs, terms);
   }
 
-  // 2. Auto-extracted designators from query + queries
-  for (const text of texts) {
+  const known = new Set(
+    targets.filter((target) => target.sourceFile).map((target) => normalizeFile(target.label)),
+  );
+  if (texts.some((text) => extension.test(text))) {
+    for (const scene of wiki.scenes.values())
+      for (const file of sceneSourceFiles(scene))
+        if (documentExtension.test(file)) {
+          known.add(file);
+          known.add(basename(file));
+        }
+  }
+  const longestFirst = [...known].sort((a, b) => b.length - a.length);
+  const remainder = texts.map((text) => extractFiles(text, longestFirst, registerFile));
+  for (const text of remainder) {
     if (!text) {
       continue;
     }
@@ -119,12 +214,7 @@ export function extractResolvedTargets(
     for (const mention of extractDesignatorMentions(prose)) {
       if (visual && !stripUnitTerms(mention.raw).trim()) continue;
       const lower = mention.raw.toLowerCase();
-      registerTarget(
-        mention.raw,
-        mention.variants,
-        [lower],
-        documentExtension.test(mention.raw) ? fileBoundaryPattern(mention.raw) : undefined,
-      );
+      registerTarget(mention.raw, mention.variants, [lower]);
     }
   }
 
@@ -133,7 +223,7 @@ export function extractResolvedTargets(
       .filter((t) => t.designatorVariants.length && /^[a-z]+[- ]\d+[a-z]?$/i.test(t.label))
       .map((t) => /^[a-z]+/i.exec(t.label)?.[0]?.toLowerCase()),
   );
-  for (const text of texts) {
+  for (const text of remainder) {
     const editions = sourceYearMentions(text);
     if (visual)
       for (const m of text.matchAll(/\b(report)\s+(?:19[7-9]\d|20[0-4]\d)\b/gi)) {
@@ -157,19 +247,6 @@ export function extractResolvedTargets(
       registerTarget(match[0], [], [match[0].toLowerCase()]);
     }
   }
-  for (const text of texts) {
-    const prose = text.replace(/\b[\w+.-]+:\/\/\S+/g, " ");
-    for (const [filename] of prose.matchAll(documentFilename)) {
-      const pattern = fileBoundaryPattern(filename);
-      if ([...wiki.scenes.values()].some((scene) => pattern.test(sourceIdentity(scene))))
-        registerTarget(
-          filename,
-          extractDesignatorTokens(filename),
-          [filename.toLowerCase()],
-          pattern,
-        );
-    }
-  }
   return targets;
 }
 
@@ -179,6 +256,12 @@ export function matchesTarget(
   designators?: ReadonlySet<string>,
 ): boolean {
   const lower = designators ? text : text.toLowerCase();
+  if (target.sourceFile) {
+    const paths = text.replaceAll("\\", "/");
+    return target.literalDesignator!.test(
+      normalizeFile(target.label).includes("/") ? paths : paths.replaceAll("/", " "),
+    );
+  }
   const year = target.sourceYear;
   if (year) return year.prefix.test(lower) && (year.year.test(lower) || lower.includes(year.short));
   if (!target.literalDesignator)

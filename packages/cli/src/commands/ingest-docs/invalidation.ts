@@ -34,7 +34,7 @@ export function ingestDigest(
   return createHash("sha256")
     .update(
       JSON.stringify({
-        v: 4,
+        v: 5,
         sourceDigest: sourceMarkdown && createHash("sha256").update(sourceMarkdown).digest("hex"),
         intro: doc.intro,
         sectionBodies: doc.sections?.map((section) => section.body),
@@ -48,7 +48,7 @@ export function ingestDigest(
         pageCount: doc.pageCount ?? null,
         anchorsWithoutSourceDigest,
         pendingItems,
-        pageFramingVersion: pagesMarkdown !== undefined ? 1 : 0,
+        pageFramingVersion: pagesMarkdown !== undefined ? 2 : 0,
       }),
     )
     .digest("hex");

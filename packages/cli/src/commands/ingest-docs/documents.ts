@@ -201,11 +201,16 @@ export function buildPaginatedDetailMarkdown(
   if (options?.includeRawMap ?? rawPages.some((p) => p.includes("\r") || p !== p.trim())) {
     let rawStart = 0;
     const rawMap = rawPages.map((page): SourcePageRawMapEntry => {
-      const core = page.trimStart();
-      const entry = {
+      const afterLead = page.trimStart();
+      const lead = page.slice(0, page.length - afterLead.length);
+      const core = afterLead.trimEnd();
+      const trail = afterLead.slice(core.length);
+      const entry: SourcePageRawMapEntry = {
         rawStart,
-        leadTrim: page.length - core.length,
-        cr: Array.from(core.trimEnd().matchAll(/\r\n/g), (match, index) => match.index - index),
+        leadTrim: lead.length,
+        cr: Array.from(core.matchAll(/\r\n/g), (match, index) => match.index - index),
+        ...(lead ? { lead } : {}),
+        ...(trail ? { trail } : {}),
       };
       rawStart += page.length + 1;
       return entry;

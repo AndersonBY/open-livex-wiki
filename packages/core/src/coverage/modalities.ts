@@ -6,7 +6,7 @@ import { visualAnchor } from "./visuals.js";
 const FIGURE_MODALITY_EN_REGEX =
   /\b(?:figures?|fig\.?|charts?|graphs?|plots?|scatter(?:\s+plots?)?|histograms?|diagrams?)\b/i;
 const PIXEL_INSPECTION_EN_REGEX =
-  /\b(?:inspect|verify|check|examine|read)\s+(?:against\s+)?(?:the\s+)?(?:original|raw)\s+(?:[a-z0-9_-]+\s+){0,2}(?:images?|figures?|fig\.?|charts?|graphs?|plots?|scatter(?:\s+plots?)?|histograms?|diagrams?|photos?|scans?|pixels?)\b|\bread\s+(?:the\s+)?raw\s+(?:images?|pixels?)\b|\bwhat\b[^.!?\n]{0,80}\bin\s+(?:the\s+)?(?:original|raw)\s+(?:[a-z0-9_-]+\s+){0,2}(?:images?|figures?|fig\.?|charts?|graphs?|plots?|scatter(?:\s+plots?)?|histograms?|diagrams?|photos?|scans?)\b/i;
+  /\b(?:inspect|verify|check|examine|read)\s+(?:against\s+)?(?:(?:the|an?)\s+)?(?:original|raw)\s+(?:[a-z0-9_-]+\s+){0,2}(?:images?|figures?|fig\.?|charts?|graphs?|plots?|scatter(?:\s+plots?)?|histograms?|diagrams?|photos?|scans?|pixels?)\b|\bread\s+(?:the\s+)?raw\s+(?:images?|pixels?)\b|\bwhat\b[^.!?\n]{0,80}\bin\s+(?:the\s+)?(?:original|raw)\s+(?:[a-z0-9_-]+\s+){0,2}(?:images?|figures?|fig\.?|charts?|graphs?|plots?|scatter(?:\s+plots?)?|histograms?|diagrams?|photos?|scans?)\b/i;
 const ORIGINAL_FIGURE_EN_REGEX =
   /\b(?:original|raw)\s+(?:[a-z0-9_-]+\s+){0,2}(?:images?|figures?|fig\.?|charts?|graphs?|plots?|scatter(?:\s+plots?)?|histograms?|diagrams?|photos?|scans?)\b/i;
 const ORIGINAL_VISUAL_CJK_REGEX =
@@ -90,7 +90,7 @@ export function requestsPixelInspection(text: string) {
 
 type VisualModality = "figure" | "table";
 
-function isPageScopedVisualScene(scene: SceneDoc, modality: VisualModality) {
+export function isPageScopedVisualScene(scene: SceneDoc, modality: VisualModality): boolean {
   return (
     isMultiPageScene(scene) ||
     (scene.frontmatter.anchors ?? []).some(
