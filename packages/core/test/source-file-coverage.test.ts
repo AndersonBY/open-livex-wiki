@@ -423,6 +423,61 @@ it("requires individual pages by default and treats ranges as search windows", (
   expect(check(undefined, true).reasons.join(" ")).toContain("missing figure on page 2, 4");
   expect(check([1, 2], false).satisfiedModalities).toEqual(["figure"]);
   expect(check([[4, 5]]).missingModalities).toEqual(["figure"]);
+  const range = { start: 1, end: 3 };
+  for (const flag of [false, undefined])
+    expect(check([range], flag).satisfiedModalities).toEqual(["figure"]);
+  expect(check([range], true).reasons.join(" ")).toContain("missing figure on page 2");
+  expect(check([3, range]).satisfiedModalities).toEqual(["figure"]);
+  expect(check([2, range]).missingModalities).toEqual(["figure"]);
+  expect(() => check([{ start: 5, end: 1 }])).toThrow(/Page range start/);
+});
+
+it("accepts 25 and 100 structured requests and rejects 101", () => {
+  const batch = (n: number) =>
+    evaluateRouteCoverage(wiki, {
+      requests: Array.from({ length: n }, () => ({ sceneId: docs[0]!.id })),
+    });
+  for (const n of [25, 100]) expect(batch(n).coveredTargets).toHaveLength(n);
+  expect(() => batch(101)).toThrow(/100/);
+});
+
+it.each([
+  "Sample.pdfx",
+  "Ledger.xlsx",
+  "Slides.pptx",
+  "chart.png",
+  "DATA.JSON",
+  "archive.zip",
+  '"Unknown Sample.pdfx"',
+  "《Annual Ledger.xlsx》",
+])("keeps %s from leaking another source's figures", (surface) => {
+  const file = surface.replace(/^["《]|["》]$/g, "");
+  expect(
+    evaluateRouteCoverage(wiki, { query: `Find the Harbor figure in ${surface}.` }),
+  ).toMatchObject({
+    missingTargets: [file],
+    evidenceHandles: [],
+    missingModalities: ["figure"],
+    satisfiedModalities: [],
+  });
+});
+
+it.each([
+  "3.14",
+  "v1.2",
+  "fig.2",
+  "Rev.2",
+  "p.1",
+  "pp.1",
+  "https://example.com/a",
+  "example.com",
+  "example.com/path/chart.png",
+  '"https://example.org/Slides.pptx"',
+  "sentence.Next",
+  "client.getItem",
+  "Company.LTD",
+])("keeps %s out of missing targets", (token) => {
+  expect(evaluateRouteCoverage(wiki, { query: token }).missingTargets).toEqual([]);
 });
 
 it("binds hints, pages and modalities to each request in a shared scene", () => {

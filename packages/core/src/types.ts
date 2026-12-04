@@ -115,6 +115,7 @@ export interface SceneDoc {
   headings: string[];
   chains: ChainSummary[];
   pendingItems: string[];
+  tamperedMediaAnchorIndices?: number[];
   hasPendingConfirmations: boolean;
   details: DetailDoc[];
 }
@@ -266,7 +267,8 @@ export interface DiscoverScenesOptions {
 export type RouteDecision = "fast_path" | "escalate_to_agent";
 export type RouteModality = "figure" | "table" | "section" | "code";
 
-export type PageRangeInput = number | readonly [number, number];
+export type PageRangeObject = { readonly start: number; readonly end: number };
+export type PageRangeInput = number | readonly [number, number] | PageRangeObject;
 
 export interface RouteEvidenceRequest {
   /** Relative document path or filename supplied by the caller. */

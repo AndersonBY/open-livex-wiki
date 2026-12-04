@@ -1,4 +1,4 @@
-export { RouteEvidenceRequestSchema } from "./coverage/requests.js";
+export { MAX_ROUTE_EVIDENCE_REQUESTS, RouteEvidenceRequestSchema } from "./coverage/requests.js";
 export { evaluateRouteCoverage } from "./coverage.js";
 export {
   querySceneTableRows,
@@ -119,6 +119,7 @@ export type {
   ResolveLocalRepoOptions,
   ResolveLocalSourceOptions,
   PageRangeInput,
+  PageRangeObject,
   RouteEvidenceRequest,
   RouteResolutionMode,
   RouteCoverageOptions,

@@ -19,10 +19,14 @@ import { basename, normalizeFile, sceneSourcePaths, unsafeSourcePath } from "./s
 import { extractResolvedTargets, type ResolvedCoverageTarget } from "./targets.js";
 import { prepareVisualQuery } from "./visuals.js";
 
+export const MAX_ROUTE_EVIDENCE_REQUESTS = 100;
 const page = z.number().int().min(1).max(1_000_000);
 const range = z
   .tuple([page, page])
   .refine(([start, end]) => start <= end, "Page range start must be <= end");
+const rangeObject = z
+  .strictObject({ start: page, end: page })
+  .refine(({ start, end }) => start <= end, "Page range start must be <= end");
 export const RouteEvidenceRequestSchema = z
   .strictObject({
     source: z
@@ -33,9 +37,9 @@ export const RouteEvidenceRequestSchema = z
     sceneId: z.string().min(1).optional().describe("Canonical domainId/sceneId from the catalog"),
     target: z.string().min(1).optional().describe("Non-file entity or report edition designator"),
     pages: z
-      .array(z.union([page, range]))
+      .array(z.union([page, range, rangeObject]))
       .optional()
-      .describe("Physical 1-based page numbers or closed [start, end] ranges"),
+      .describe("Physical 1-based page numbers or closed [start, end] or {start, end} ranges"),
     everyPage: z
       .boolean()
       .optional()
@@ -96,7 +100,8 @@ function requestPages(req: RouteEvidenceRequest) {
   const pages: PageInterval[] = [];
   const requiredPages: PageInterval[] = [];
   for (const p of req.pages ?? []) {
-    const interval: PageInterval = typeof p === "number" ? [p, p] : p;
+    const interval: PageInterval =
+      typeof p === "number" ? [p, p] : "start" in p ? [p.start, p.end] : p;
     pages.push(interval);
     if (req.everyPage ?? typeof p === "number") requiredPages.push(interval);
   }
@@ -112,7 +117,7 @@ export function prepareRequests(
   options: RouteCoverageOptions,
   input: readonly RouteEvidenceRequest[],
 ) {
-  const requests = RouteEvidenceRequestSchema.array().parse(input);
+  const requests = RouteEvidenceRequestSchema.array().max(MAX_ROUTE_EVIDENCE_REQUESTS).parse(input);
   const catalog = sourceCatalog(
     requests.some((r) => r.source && !r.sceneId?.trim())
       ? [...wiki.scenes.values()].filter(

@@ -15,9 +15,24 @@ export const columnSchema = z
   .union([z.string().min(1), z.number().int().positive()])
   .optional()
   .describe("Optional case-insensitive column header name or 1-based column index");
-export const rowRangeSchema = z
-  .tuple([z.number().int().positive(), z.number().int().positive()])
-  .refine(([a, b]) => a <= b, "Expected an ascending inclusive row range");
+const posInt = z.number().int().positive();
+const ascendingRange = "Expected an ascending inclusive row range";
+export const rowRangeSchema = z.union([
+  z
+    .array(posInt)
+    .min(2)
+    .max(2)
+    .refine((pair) => pair[0]! <= pair[1]!, ascendingRange),
+  z
+    .strictObject({ start: posInt, end: posInt })
+    .refine(({ start, end }) => start <= end, ascendingRange),
+]);
+export function normalizeRowRange(
+  range?: z.infer<typeof rowRangeSchema>,
+): [number, number] | undefined {
+  if (!range) return undefined;
+  return Array.isArray(range) ? [range[0]!, range[1]!] : [range.start, range.end];
+}
 export function filteredRows(scene: SceneDoc, options: QuerySceneTableRowsOptions) {
   const result = querySceneTableRows(scene, options);
   const source = sceneTableSource(scene);
@@ -62,9 +77,10 @@ export function registerTableTools(server: McpServer, resolveWiki: () => Promise
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ sceneId, ...options }) => {
+    async ({ sceneId, rowRange, ...options }) => {
       const scene = (await resolveWiki()).scenes.get(sceneId.trim());
-      const output = scene && filteredRows(scene, options);
+      const output =
+        scene && filteredRows(scene, { ...options, rowRange: normalizeRowRange(rowRange) });
       return output === undefined
         ? textResult("No generated rows detail found for this scene.", true)
         : textResult(output);

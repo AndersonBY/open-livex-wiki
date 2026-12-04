@@ -31,6 +31,10 @@ it("routes optional positional queries and JSON requests through the coverage co
     });
   }
   const args = ["--requests", '[{"source":"Station.md"}]'];
+  const item = { source: "east/Station.md", pages: [{ start: 1, end: 1 }] };
+  const batch = await coverage("--requests", JSON.stringify(Array(25).fill(item)), "--json");
+  expect(batch.exitCode).toBe(0);
+  expect(JSON.parse(batch.stdout).coveredTargets).toEqual(Array(25).fill(item.source));
   const json = JSON.parse((await coverage(...args, "--json")).stdout);
   expect(json.ambiguousSources["Station.md"]).toHaveLength(2);
   expect(json.evidenceHandles).toEqual([]);
@@ -54,5 +58,15 @@ it.each([
   expect(JSON.parse(result.stdout)).toMatchObject({
     ok: false,
     error: expect.stringMatching(/requests/i),
+  });
+});
+
+it("rejects a batch above the 100-request limit", async () => {
+  const requests = JSON.stringify(Array(101).fill({ source: "A" }));
+  const result = await invokeCli(["coverage", "--requests", requests, "--json"]);
+  expect(result.exitCode).toBe(1);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    ok: false,
+    error: expect.stringMatching(/100/),
   });
 });

@@ -16,7 +16,7 @@ import {
   type VisualQuery,
 } from "./visuals.js";
 
-import { visualsFor } from "./modalities.js";
+import { isTamperedMediaAnchor, visualsFor } from "./modalities.js";
 import { anchorMatchesPages, isRenderedPageAnchor, type PageIntervals } from "./pages.js";
 import { indexAnchorHandles } from "./anchor-handles.js";
 
@@ -77,7 +77,7 @@ export function buildEvidenceHandles(
     const pageVisuals = new Set([...byKind.figure, ...byKind.table]);
     const sceneHandles = handleIndex.handles.get(scene.id)!;
     for (const [idx, anchor] of allAnchors.entries()) {
-      if (!includesAnchor(scene, anchor)) continue;
+      if (isTamperedMediaAnchor(scene, idx) || !includesAnchor(scene, anchor)) continue;
       if (
         scenePages.length &&
         ((kinds.some((mod) => visualAnchor(anchor, mod)) && !pageVisuals.has(anchor)) ||

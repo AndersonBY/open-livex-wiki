@@ -21,7 +21,7 @@ import {
 import { buildSceneUntrustedLines, formatWikiHealthWarning } from "./formatters.js";
 import { READ_ONLY_ANNOTATIONS, textResult } from "./tool-result.js";
 import { renderSourceWithinBudget } from "./source-budget.js";
-import { columnSchema, filteredRows, rowRangeSchema } from "./table-tools.js";
+import { columnSchema, filteredRows, normalizeRowRange, rowRangeSchema } from "./table-tools.js";
 
 function compactSource(scene: SceneDoc, body: string) {
   const source = verbatimSourceDoc(scene)!;
@@ -191,7 +191,11 @@ export function registerReadTools(
       const exampleChainId = scene.chains[0]?.id ?? "<id>";
 
       if (rowQuery !== undefined || rowRange !== undefined || rowColumn !== undefined) {
-        const output = filteredRows(scene, { query: rowQuery, rowRange, column: rowColumn });
+        const output = filteredRows(scene, {
+          query: rowQuery,
+          rowRange: normalizeRowRange(rowRange),
+          column: rowColumn,
+        });
         return output === undefined
           ? textResult("No generated rows detail found for this scene.", true)
           : textResult(truncateAtLineBoundary(output, effectiveMaxChars, exampleChainId));
