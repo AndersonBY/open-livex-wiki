@@ -1,4 +1,6 @@
 import {
+  catalogEntry,
+  catalogLine,
   discoverDomains,
   discoverScenes,
   loadWiki,
@@ -10,6 +12,7 @@ import { type CliContext, type CliIo, writeErrorLine, writeJson, writeLine } fro
 import { resolveCliWikiAndRepos } from "../repo-utils.js";
 
 export interface DiscoverCommandOptions {
+  catalog?: boolean;
   domain?: string;
   query?: string;
   queries?: string[];
@@ -145,7 +148,11 @@ export async function runDiscoverCommand(
     );
     return;
   }
-  const limit = parsePositiveIntOption(options.limit, "--limit", 100);
+  const limit = parsePositiveIntOption(
+    options.limit ?? (options.catalog ? 500 : undefined),
+    "--limit",
+    options.catalog ? 500 : 100,
+  );
   if (limit instanceof Error) {
     fail(ctx, options.json, limit.message);
     return;
@@ -163,7 +170,7 @@ export async function runDiscoverCommand(
   }
 
   const wiki = await loadWiki(wikiDir, { strict: false });
-  const isSceneMode = Boolean(options.domain || options.kind);
+  const isSceneMode = Boolean(options.catalog || options.domain || options.kind);
 
   if (isSceneMode) {
     const kind = (options.kind ?? "all") as "scene" | "infrastructure" | "all";
@@ -176,8 +183,12 @@ export async function runDiscoverCommand(
       kind,
     });
 
+    const catalog = options.catalog
+      ? scenes.map((s) => catalogEntry(wiki.scenes.get(s.id)!))
+      : undefined;
     if (options.json) {
       writeJson(ctx.io, {
+        ...(catalog ? { view: "catalog", catalog } : {}),
         mode: "scenes",
         wikiName: wiki.config.name,
         domainId: options.domain ?? null,
@@ -191,6 +202,10 @@ export async function runDiscoverCommand(
       return;
     }
 
+    if (catalog) {
+      for (const entry of catalog) writeLine(ctx.io, catalogLine(entry));
+      return;
+    }
     writeLine(
       ctx.io,
       pc.bold(

@@ -12,7 +12,11 @@ import {
   stringifySafeYaml,
 } from "@open-livex-wiki/core";
 import { writeFileAtomic } from "../../repo-utils.js";
-import { isGeneratedPageDetail, isGeneratedRowsDetail } from "./documents.js";
+import {
+  isGeneratedPageDetail,
+  isGeneratedRowsDetail,
+  isGeneratedSourceDetail,
+} from "./documents.js";
 
 export interface PendingScene {
   assets: Map<string, Buffer>;
@@ -22,6 +26,7 @@ export interface PendingScene {
   body: string;
   pagesMarkdown?: string;
   rowsMarkdown?: string;
+  sourceMarkdown?: string;
 }
 
 export function manualDependencies(meta?: AnySceneFrontmatter): string[] {
@@ -95,10 +100,12 @@ export async function syncReferences(
             (d) =>
               !isGeneratedPageDetail(d) &&
               !isGeneratedRowsDetail(d) &&
+              !isGeneratedSourceDetail(d) &&
+              !(d.name === "source" && scene.sourceMarkdown !== undefined) &&
               !(d.name === "rows" && scene.rowsMarkdown !== undefined) &&
               !(d.name === "pages" && scene.pagesMarkdown !== undefined),
           ) ?? []),
-        ...[scene.pagesMarkdown, scene.rowsMarkdown].flatMap((content) =>
+        ...[scene.pagesMarkdown, scene.rowsMarkdown, scene.sourceMarkdown].flatMap((content) =>
           content === undefined ? [] : [{ content }],
         ),
       ]),

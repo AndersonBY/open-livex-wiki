@@ -29,6 +29,7 @@ import {
   collectTextDocuments,
   isGeneratedPageDetail,
   isGeneratedRowsDetail,
+  isGeneratedSourceDetail,
   isRegularFile,
   oneLine,
   slugifyKebab,
@@ -392,6 +393,11 @@ export async function ingestDocs(
   for (const plan of planned) {
     const { doc, sceneId, sha256, pagesMarkdown, rowsMarkdown, pendingItems } = plan;
     const id = `${domainId}/${sceneId}`;
+    const previousSource = existingWiki.scenes.get(id)?.details.find((d) => d.name === "source");
+    const manualSource = previousSource && !isGeneratedSourceDetail(previousSource);
+    const sourceMarkdown = manualSource ? undefined : plan.sourceMarkdown;
+    if (manualSource && plan.sourceMarkdown !== undefined)
+      warnings.push(`Preserved manual source.md for ${id}; generated verbatim source omitted`);
     const targetPath = path.resolve(wikiDir, domainsDir, domainId, sceneId, "index.md");
     assertTargetWithinRoot(wikiDir, targetPath);
     const relativePath = toPosixPath(path.relative(wikiDir, targetPath));
@@ -484,6 +490,7 @@ export async function ingestDocs(
       pendingItems,
       pagesMarkdown,
       rowsMarkdown,
+      sourceMarkdown,
     );
     if (
       exists &&
@@ -499,6 +506,7 @@ export async function ingestDocs(
         wikiDir,
         pagesMarkdown,
         rowsMarkdown,
+        sourceMarkdown,
       ))
     ) {
       sceneResults.push({
@@ -533,6 +541,7 @@ export async function ingestDocs(
     });
 
     const body = buildSceneMarkdown({
+      hadExplicitSummary: plan.hadExplicitSummary,
       doc,
       title,
       summary,
@@ -551,6 +560,7 @@ export async function ingestDocs(
       body,
       pagesMarkdown,
       rowsMarkdown,
+      sourceMarkdown,
       assets,
     });
     sceneResults.push({
@@ -579,7 +589,7 @@ export async function ingestDocs(
         );
   for (const [
     id,
-    { targetPath, frontmatter, body, pagesMarkdown, rowsMarkdown, assets },
+    { targetPath, frontmatter, body, pagesMarkdown, rowsMarkdown, sourceMarkdown, assets },
   ] of pending) {
     for (const [relative, bytes] of assets)
       await writeFileAtomic(path.resolve(wikiDir, relative), bytes, wikiDir);
@@ -590,6 +600,7 @@ export async function ingestDocs(
     for (const [name, markdown, generated] of [
       ["pages", pagesMarkdown, isGeneratedPageDetail],
       ["rows", rowsMarkdown, isGeneratedRowsDetail],
+      ["source", sourceMarkdown, isGeneratedSourceDetail],
     ] as const) {
       const detailPath = path.join(path.dirname(targetPath), `${name}.md`);
       const previous = details?.find((detail) => detail.name === name);

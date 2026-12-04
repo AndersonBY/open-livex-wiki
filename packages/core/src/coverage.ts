@@ -1,3 +1,4 @@
+import { ambiguousVisualCandidates } from "./coverage/ambiguity.js";
 import { escapeRegExp } from "./utils/regexp.js";
 import { discoverScenes, inspectSceneCoverageData } from "./discover.js";
 import {
@@ -567,21 +568,6 @@ export function evaluateRouteCoverage(
     );
   }
 
-  const decision = reasons.length > 0 ? "escalate_to_agent" : "fast_path";
-  if (decision === "fast_path") {
-    reasons.push(
-      `Fast-path verified: ${matchedScenes.length} scene(s) matched${
-        resolvedTargets.length > 0
-          ? `, ${coveredTargets.length}/${resolvedTargets.length} target(s) covered`
-          : ""
-      }${
-        requiredModalities.length > 0
-          ? `, modalities satisfied (${satisfiedModalities.join(", ")})`
-          : ""
-      }`,
-    );
-  }
-
   const sourcesByScene = new Map<string, ResolvedCoverageTarget[]>();
   for (const source of sourceTargets)
     for (const scene of covering.get(source)!) {
@@ -626,8 +612,34 @@ export function evaluateRouteCoverage(
     triggered,
   );
 
+  const ambiguousVisualSceneIds =
+    requiresLivePixelInspection || requiredModalities.includes("figure")
+      ? ambiguousVisualCandidates(matchedScenes, evidenceHandles, covering.values())
+      : undefined;
+  if (ambiguousVisualSceneIds)
+    reasons.push(
+      "Ambiguous visual candidates (" +
+        ambiguousVisualSceneIds.join(", ") +
+        "): top visual scenes tied without a title/alias match — compare sceneTitle across all returned evidenceHandles before selecting an image.",
+    );
+  const decision = reasons.length > 0 ? "escalate_to_agent" : "fast_path";
+  if (decision === "fast_path") {
+    reasons.push(
+      `Fast-path verified: ${matchedScenes.length} scene(s) matched${
+        resolvedTargets.length > 0
+          ? `, ${coveredTargets.length}/${resolvedTargets.length} target(s) covered`
+          : ""
+      }${
+        requiredModalities.length > 0
+          ? `, modalities satisfied (${satisfiedModalities.join(", ")})`
+          : ""
+      }`,
+    );
+  }
+
   return {
     decision,
+    ...(ambiguousVisualSceneIds ? { ambiguousVisualSceneIds } : {}),
     ...(requiresLivePixelInspection ? { requiresLivePixelInspection: true } : {}),
     reasons,
     coveredTargets,

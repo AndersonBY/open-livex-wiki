@@ -1,5 +1,4 @@
-import { crc32, inflateSync } from "node:zlib";
-import { encodePng } from "../src/commands/ingest-docs/png.js";
+import { loadImage } from "@napi-rs/canvas";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import { setup } from "./ingestion-workspace.js";
@@ -217,61 +216,6 @@ it.each([
   expect((await run("directory")).scenes[0]?.status).toBe("overwritten");
 });
 
-function inspectPng(bytes: Buffer) {
-  expect(bytes.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
-  const chunks = new Map<string, Buffer>();
-  let end = 8;
-  while (end < bytes.length) {
-    const length = bytes.readUInt32BE(end);
-    const name = bytes.toString("ascii", end + 4, end + 8);
-    const payload = bytes.subarray(end + 8, end + 8 + length);
-    expect(bytes.readUInt32BE(end + 8 + length)).toBe(
-      crc32(bytes.subarray(end + 4, end + 8 + length)),
-    );
-    chunks.set(name, payload);
-    end += length + 12;
-  }
-  expect(end).toBe(bytes.length);
-  expect([...chunks.keys()]).toEqual(["IHDR", "IDAT", "IEND"]);
-  expect(chunks.get("IEND")).toHaveLength(0);
-  const header = chunks.get("IHDR")!;
-  expect([...header.subarray(10)]).toEqual([0, 0, 0]);
-  return {
-    width: header.readUInt32BE(),
-    height: header.readUInt32BE(4),
-    depth: header[8],
-    color: header[9],
-    rows: [...inflateSync(chunks.get("IDAT")!)],
-  };
-}
-
-it.each([
-  {
-    kind: 2,
-    width: 1,
-    color: 2,
-    data: [12, 13, 14, 15, 16, 17],
-    rows: [0, 12, 13, 14, 0, 15, 16, 17],
-  },
-  {
-    kind: 3,
-    width: 1,
-    color: 6,
-    data: [22, 23, 24, 25, 26, 27, 28, 29],
-    rows: [0, 22, 23, 24, 25, 0, 26, 27, 28, 29],
-  },
-  { kind: undefined, width: 2, color: 0, data: [36, 37, 38, 39], rows: [0, 36, 37, 0, 38, 39] },
-  { kind: 1, width: 3, color: 0, data: [160, 64], rows: [0, 255, 0, 255, 0, 0, 255, 0] },
-  { kind: 1, width: 1, color: 0, data: [128, 0], rows: [0, 255, 0, 0] },
-])(
-  "encodes filtered PNG rows for kind $kind, width $width",
-  ({ kind, width, color, data, rows }) => {
-    expect(
-      inspectPng(encodePng({ kind, width, height: 2, data: Uint8ClampedArray.from(data) })),
-    ).toEqual({ width, height: 2, depth: 8, color, rows });
-  },
-);
-
 it.each([
   { pages: ["Opening", null] },
   { pages: [null, "Closing"] },
@@ -302,7 +246,7 @@ it.each([
     }
     const asset = `domains/library/register/assets/page-${p}.png`;
     const bytes = await fs.readFile(path.join(wiki, asset));
-    expect(inspectPng(bytes)).toMatchObject({ width: 500, height: 500, depth: 8 });
+    expect(await loadImage(bytes)).toMatchObject({ width: 500, height: 500 });
     expect(route).toMatchObject({
       decision: "escalate_to_agent",
       requiresLivePixelInspection: true,
@@ -322,7 +266,7 @@ it("composites inline and stored images on the physical PDF page", async () => {
   await fs.writeFile(path.join(docs, "plates.pdf"), pdf([null], [6, 3]));
   await run("directory");
   const bytes = await fs.readFile(path.join(wiki, "domains/library/plates/assets/page-1.png"));
-  expect(inspectPng(bytes)).toMatchObject({ width: 500, height: 500 });
+  expect(await loadImage(bytes)).toMatchObject({ width: 500, height: 500 });
 });
 
 it("separates source prose from synthesized section prefixes on new and legacy outlines", async () => {

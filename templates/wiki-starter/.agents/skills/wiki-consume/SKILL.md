@@ -25,7 +25,7 @@ Use either the MCP server (`@open-livex-wiki/mcp`) or CLI (`olw ... --json`):
 | Check Tier-0 route coverage & escalation | `evaluate_route_coverage` | `olw coverage --query "<q>" --json` |
 | Read domain / scene / sibling detail | `read_domain`, `read_scene` (`detailName`) | Read `domains/<domainId>/index.md`, `<sceneId>/index.md`, or `<detailName>.md` |
 | Batch-read 2–10 scenes (single envelope) | `read_scenes` | Read matched scene `index.md` files |
-| Look up CSV/TSV rows | `query_table_rows` (`query`, `rowRange`) or `read_scene` (`rowQuery`, `rowRange`) | `olw rows <sceneId> [--query <q>] [--range <start:end>]` |
+| Look up CSV/TSV rows | `query_table_rows` (`query`, `rowRange`, `column`) or `read_scene` (`rowQuery`, `rowRange`, `rowColumn`) | `olw rows <sceneId> [--query <q>] [--range <start:end>] [--column <nameOrIndex>]` |
 | Expand dependencies | `get_relations` | `olw relations <domainId>/<sceneId> --direction both --depth 1 --json` |
 | Check repo freshness | `analyze_diff_impact` | `olw diff-impact --repos-dir <dir> --json` (or `OLW_REPOS_DIR`) |
 
@@ -33,14 +33,16 @@ Use either the MCP server (`@open-livex-wiki/mcp`) or CLI (`olw ... --json`):
 
 1. **Query Wiki BEFORE Grepping Code**: Always call `discover_domains` / `discover_scenes` FIRST before running broad `rg` / `grep` / file scans across codebases or document corpora.
 2. **Decompose Multi-Claim Audits into Per-Claim `queries`**: Pass 1–3 core domain, feature, designator, or code-symbol keywords to `query` (e.g. `"check-in"`, `"settings_api"`, `"AX-12"`), **never** full natural-language sentences. For multi-claim or multi-report audits, pass **one focused sub-query per required claim/entity** in `queries: [...]` (e.g. `["AX-12 throughput", "AX-12 power draw", "BX-24 throughput"]`) rather than concatenating unrelated claims into a single phrase string, which dilutes specialist claim recall.
-3. **Catalog Overview Fast-Path (Stop Early!)**: When the user asks what domains or scenes the wiki covers, `discover_domains()` + `discover_scenes()` ALREADY gives the complete catalog — summarize directly and **DO NOT** call `read_scene` on every scene!
+3. Use `olw discover --catalog` or `discover_scenes` with `view: "catalog"` to list up to 500 scenes with source filenames, figure counts and table availability.
 4. **Use Sub-Scene Precision Before Full Reads**: Inspect `matchedChains`, `matchedDetails`, and `matchedAnchors` returned by `discover_scenes`, then fetch only the needed slice via `read_scene({ sceneId, chainId })`, `read_scene({ sceneId, detailName })`, or batch `read_scenes({ sceneIds: [...], detailLevel: "chains" })`.
 
-For a CSV or TSV lookup, search for a cell value or request an inclusive range of data rows. Row 1 is the first record after the header.
+CSV and TSV lookups reuse a row-offset index. Filter by column name or 1-based index with `olw rows --column`, `query_table_rows.column` or `read_scene.rowColumn`. Data rows start at 1.
+
+Read `source.md` for verbatim text from unpaginated Markdown, text and DOCX files. Check `provenanceStatus`, `matchedSourceSha256` and `matchedLocation` when citing. A `summaryOnlyMatch` fails quote verification.
 
 When filenames are opaque codes, first select the scene by its catalog `title` from `read_domain` or `discover_scenes`. Match that title to `sceneTitle` in the visual `evidenceHandles` from `evaluate_route_coverage` and verify the asset against its `mediaSha256`.
 
-PDF page surfaces (`assets/page-<n>.png`) composite images and fills in painter’s order. On a page with both text and raster content, coverage returns `requiresLivePixelInspection: true` if the text layer lacks any substantive query term. Inspect the page image before citing it.
+PDF.js (`pdfjs-dist`) and `@napi-rs/canvas` render physical page images with text over images, strokes, clipping paths and rotation. Inspect rendered scans and vector-only diagrams before citing visual evidence.
 
 ## Tier-0 Fast-Path vs. Agent Escalation Protocol
 

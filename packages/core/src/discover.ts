@@ -460,10 +460,11 @@ export function discoverScenes(
     const distinctWinner = subResults[1]?.item.score !== topScore;
     const windowLen = Math.min(subResults.length, rrfPerQueryCap);
 
+    let rank = 1;
     for (let idx = 0; idx < windowLen; idx++) {
       const { row, item, snippetTerms, pinpointTerms, pinpointDesignators } = subResults[idx]!;
-      const rank = idx + 1;
       const rawScore = item.score ?? 0;
+      if (idx > 0 && rawScore !== (subResults[idx - 1]?.item.score ?? -1)) rank = idx + 1;
       const rrfContribution =
         weight *
         (1200 / (1 + rank) +

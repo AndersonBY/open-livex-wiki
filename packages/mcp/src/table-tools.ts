@@ -11,6 +11,10 @@ import { z } from "zod";
 import { wrapUntrustedWikiContent } from "./content-safety.js";
 import { READ_ONLY_ANNOTATIONS, textResult } from "./tool-result.js";
 
+export const columnSchema = z
+  .union([z.string().min(1), z.number().int().positive()])
+  .optional()
+  .describe("Optional case-insensitive column header name or 1-based column index");
 export const rowRangeSchema = z
   .tuple([z.number().int().positive(), z.number().int().positive()])
   .refine(([a, b]) => a <= b, "Expected an ascending inclusive row range");
@@ -26,6 +30,14 @@ export function filteredRows(scene: SceneDoc, options: QuerySceneTableRowsOption
       : []),
     wrapUntrustedWikiContent(
       [
+        ...(result.unknownColumn !== undefined
+          ? [
+              'Unknown column "' +
+                result.unknownColumn +
+                '". Available columns: ' +
+                result.headers.join(", "),
+            ]
+          : []),
         header.done ? "" : header.value.rawLine,
         ...result.matches.map((row) => `[row #${row.rowNumber}] ${row.rawLine}`),
       ].join("\n"),
@@ -42,6 +54,7 @@ export function registerTableTools(server: McpServer, resolveWiki: () => Promise
         "Read verbatim CSV or TSV records by text or inclusive one-based data row range.",
       inputSchema: {
         sceneId: z.string().min(1),
+        column: columnSchema,
         query: z.string().optional(),
         rowRange: rowRangeSchema.optional(),
         limit: z.number().int().positive().optional(),

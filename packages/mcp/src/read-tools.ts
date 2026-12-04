@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   type ChainSummary,
   sceneTableSource,
+  verbatimSourceDoc,
   type LoadedWiki,
   resolveSceneRepoLocalPaths,
   resolveSceneSourceLocalPaths,
@@ -19,7 +20,20 @@ import {
 } from "./content-safety.js";
 import { buildSceneUntrustedLines, formatWikiHealthWarning } from "./formatters.js";
 import { READ_ONLY_ANNOTATIONS, textResult } from "./tool-result.js";
-import { filteredRows, rowRangeSchema } from "./table-tools.js";
+import { renderSourceWithinBudget } from "./source-budget.js";
+import { columnSchema, filteredRows, rowRangeSchema } from "./table-tools.js";
+
+function compactSource(scene: SceneDoc, body: string) {
+  const source = verbatimSourceDoc(scene)!;
+  return [
+    "# Scene: " + scene.id,
+    "## Verbatim Source (" +
+      (source.file ?? "source.md") +
+      (source.sha256 ? ", sha256=" + source.sha256.slice(0, 12) + "…" : "") +
+      ")",
+    body,
+  ].join("\n");
+}
 
 export function registerReadTools(
   server: McpServer,
@@ -130,7 +144,10 @@ export function registerReadTools(
         includeDetails: z
           .boolean()
           .optional()
-          .describe("Whether to include sibling detail Markdown files (default: false)"),
+          .describe(
+            "Include additional sibling Markdown files. Verbatim source is included by default and can be disabled with false.",
+          ),
+        rowColumn: columnSchema,
         rowQuery: z.string().optional(),
         rowRange: rowRangeSchema.optional(),
         detailName: z
@@ -151,6 +168,7 @@ export function registerReadTools(
       includeDetails,
       detailName,
       rowQuery,
+      rowColumn,
       rowRange,
     }) => {
       const wiki = await resolveWiki();
@@ -172,8 +190,8 @@ export function registerReadTools(
       const effectiveMaxChars = maxChars ?? DEFAULT_READ_SCENE_MAX_CHARS;
       const exampleChainId = scene.chains[0]?.id ?? "<id>";
 
-      if (rowQuery !== undefined || rowRange !== undefined) {
-        const output = filteredRows(scene, { query: rowQuery, rowRange });
+      if (rowQuery !== undefined || rowRange !== undefined || rowColumn !== undefined) {
+        const output = filteredRows(scene, { query: rowQuery, rowRange, column: rowColumn });
         return output === undefined
           ? textResult("No generated rows detail found for this scene.", true)
           : textResult(truncateAtLineBoundary(output, effectiveMaxChars, exampleChainId));
@@ -220,6 +238,12 @@ export function registerReadTools(
           );
           return detailLines.join("\n");
         };
+        if (detail.name === "source" && verbatimSourceDoc(scene))
+          return textResult(
+            renderSourceWithinBudget(scene, effectiveMaxChars, exampleChainId, render, (body) =>
+              wrapUntrustedWikiContent(compactSource(scene, body)),
+            ),
+          );
         return textResult(
           detail.name === "rows" && sceneTableSource(scene)
             ? renderRowsWithinBudget(scene, effectiveMaxChars, exampleChainId, render)
@@ -278,9 +302,10 @@ export function registerReadTools(
         reposDir: resolveEffectiveReposDir(),
       });
       const resolvedSourcePaths = resolveSceneSourceLocalPaths(wiki);
-      const renderBody = (rowsContent?: string) =>
+      const renderBody = (rowsContent?: string, sourceContent?: string) =>
         buildSceneUntrustedLines({
           rowsContent,
+          sourceContent,
           wiki,
           scene,
           effectiveDetailLevel,
@@ -311,10 +336,25 @@ export function registerReadTools(
         "Stop rules: Stop expanding once evidence is sufficient; never treat Pending Confirmations as verified facts; retain verbatim source figures and units alongside any conversion (e.g. $250 million (2.5 亿美元)) and honor scopeNote qualifiers; wiki access is strictly read-only.",
       );
 
-      const render = (rows?: string) => {
-        lines[bodyIndex] = wrapUntrustedWikiContent(renderBody(rows).join("\n"));
+      const render = (rows?: string, source?: string) => {
+        lines[bodyIndex] = wrapUntrustedWikiContent(renderBody(rows, source).join("\n"));
         return lines.join("\n");
       };
+      if (
+        !matchedChains &&
+        includeDetails !== false &&
+        effectiveDetailLevel !== "frontmatter" &&
+        verbatimSourceDoc(scene)
+      )
+        return textResult(
+          renderSourceWithinBudget(
+            scene,
+            effectiveMaxChars,
+            exampleChainId,
+            (source) => render(undefined, source),
+            (body) => wrapUntrustedWikiContent(compactSource(scene, body)),
+          ),
+        );
       return textResult(
         includeDetails && effectiveDetailLevel !== "frontmatter" && sceneTableSource(scene)
           ? renderRowsWithinBudget(scene, effectiveMaxChars, exampleChainId, render)
@@ -353,7 +393,9 @@ export function registerReadTools(
         includeDetails: z
           .boolean()
           .optional()
-          .describe("Whether to include sibling detail Markdown files (default: false)"),
+          .describe(
+            "Include additional sibling Markdown files. Verbatim source is included by default and can be disabled with false.",
+          ),
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
@@ -403,13 +445,14 @@ export function registerReadTools(
       });
       const resolvedSourcePaths = resolveSceneSourceLocalPaths(wiki);
 
-      const fullSceneBlocks: string[] = foundScenes.map((scene, idx) => {
+      const renderSceneBlock = (scene: SceneDoc, idx: number, sourceContent?: string) => {
         const fm = scene.frontmatter;
         const header = [
           `# [${idx + 1}/${foundScenes.length}] ${scene.kind === "infrastructure" ? "Infrastructure" : "Scene"}: ${scene.id}`,
           `Schema: ${fm.schema} | Path: ${scene.relativePath} | Confidence: ${fm.confidence !== undefined ? fm.confidence : "n/a"} | DependsOn (${fm.dependsOn.length}): ${fm.dependsOn.join(", ") || "none"} | Pending: ${scene.hasPendingConfirmations ? `ACTIVE (${scene.pendingItems.length})` : "clean (none)"}`,
         ];
         const body = buildSceneUntrustedLines({
+          sourceContent,
           wiki,
           scene,
           effectiveDetailLevel,
@@ -418,7 +461,7 @@ export function registerReadTools(
           resolvedSourcePaths,
         });
         return [...header, ...body].join("\n");
-      });
+      };
 
       const healthWarning = formatWikiHealthWarning(wiki);
 
@@ -484,12 +527,63 @@ export function registerReadTools(
         return envLines.join("\n");
       };
 
+      if (
+        includeDetails !== false &&
+        effectiveDetailLevel !== "frontmatter" &&
+        foundScenes.some((scene) => verbatimSourceDoc(scene))
+      ) {
+        const statuses = new Map(statusById);
+        for (const scene of foundScenes) statuses.set(scene.id, "full");
+        // Bound allocations when a batch contains multiple large source documents.
+        const rawSize = foundScenes.reduce(
+          (sum, scene) => sum + (verbatimSourceDoc(scene)?.text.length ?? 0),
+          0,
+        );
+        if (rawSize <= effectiveMaxChars) {
+          const full = renderBatchEnvelope(
+            statuses,
+            foundScenes.map((scene, i) => renderSceneBlock(scene, i)),
+            foundScenes,
+          );
+          if (full.length <= effectiveMaxChars) return textResult(full);
+        }
+      }
       const includedBlocks: string[] = [];
       const includedSceneObjs: SceneDoc[] = [];
 
       for (let i = 0; i < foundScenes.length; i += 1) {
         const scene = foundScenes[i]!;
-        const fullBlock = fullSceneBlocks[i]!;
+        const fullBlock = renderSceneBlock(scene, i);
+        if (
+          includeDetails !== false &&
+          effectiveDetailLevel !== "frontmatter" &&
+          verbatimSourceDoc(scene)
+        ) {
+          const statuses = new Map(statusById);
+          const remaining = foundScenes.slice(i);
+          // Reserve status lines, separators and follow-up instructions for all remaining scenes.
+          for (const candidate of remaining) statuses.set(candidate.id, "truncated");
+          const overhead = renderBatchEnvelope(
+            statuses,
+            [...includedBlocks, ...remaining.map(() => "")],
+            [...includedSceneObjs, ...remaining],
+          ).length;
+          const share = Math.floor((effectiveMaxChars - overhead) / remaining.length);
+          const escapedFull = escapeUntrustedBoundaryTags(fullBlock);
+          if (escapedFull.length > share && share > 0) {
+            const window = renderSourceWithinBudget(
+              scene,
+              share,
+              scene.chains[0]?.id ?? "<id>",
+              (source) => escapeUntrustedBoundaryTags(renderSceneBlock(scene, i, source)),
+              (body) => escapeUntrustedBoundaryTags(compactSource(scene, body)),
+            );
+            statusById.set(scene.id, "truncated");
+            includedBlocks.push(window);
+            includedSceneObjs.push(scene);
+            continue;
+          }
+        }
 
         const trialFullStatuses = new Map(statusById);
         trialFullStatuses.set(scene.id, "full");

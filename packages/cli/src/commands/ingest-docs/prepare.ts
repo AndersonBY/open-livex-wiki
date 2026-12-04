@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { computeFileSha256, extractReferenceLabels } from "@open-livex-wiki/core";
+import { computeFileSha256, extractReferenceLabels, sourceHeader } from "@open-livex-wiki/core";
 import {
   buildPaginatedDetailMarkdown,
   extractDocumentOutline,
@@ -15,7 +15,11 @@ import { extractPdf } from "./pdf-extractor.js";
 import { prepareTable } from "./tabular.js";
 import { DOCUMENT_LIMIT } from "./zip.js";
 
+export const MAX_INLINE_TEXT_BYTES = 16 * 1024 * 1024;
+
 export interface PreparedDocument {
+  sourceMarkdown?: string;
+  hadExplicitSummary: boolean;
   sha256?: string;
   pagesMarkdown?: string;
   rowsMarkdown?: string;
@@ -32,8 +36,8 @@ export async function prepareDocument(
   linkRefs: boolean,
   warnings: string[],
 ): Promise<PreparedDocument> {
-  const result: PreparedDocument = { images: [], pendingItems: [] };
   const hadExplicitSummary = Boolean(doc.summary);
+  const result: PreparedDocument = { images: [], pendingItems: [], hadExplicitSummary };
   const abs = path.resolve(sourceDir, doc.file);
   if (!(await isRegularFile(abs))) {
     warnings.push(
@@ -56,10 +60,27 @@ export async function prepareDocument(
     );
     return result;
   }
-  if (
-    !native &&
-    ((mode === "manifest" && size > 4_000_000) || !/\.(md|markdown|txt|csv|tsv)$/i.test(doc.file))
-  ) {
+  if (!native && !/\.(md|markdown|txt|csv|tsv)$/i.test(doc.file)) {
+    result.sha256 = await computeFileSha256(abs);
+    return result;
+  }
+  if (!native && size > MAX_INLINE_TEXT_BYTES) {
+    warnings.push(
+      `Text file "${doc.file}" (${size} bytes) exceeds inline verbatim source budget (${MAX_INLINE_TEXT_BYTES} bytes); verbatim source.md omitted — inspect raw source file directly`,
+    );
+    result.pendingItems.push(
+      `Text source \`${doc.file}\` (${size} bytes) exceeds inline verbatim source budget (${MAX_INLINE_TEXT_BYTES} bytes); inspect the raw source file before certifying quotes or completeness.`,
+    );
+    const handle = await fs.open(abs, "r");
+    try {
+      const sample = Buffer.alloc(64 * 1024);
+      const { bytesRead } = await handle.read(sample);
+      const outline = extractDocumentOutline(sample.toString("utf8", 0, bytesRead));
+      doc.title ??= outline.title;
+      if (mode === "directory") doc.summary ??= outline.summary ?? outline.firstParagraph;
+    } finally {
+      await handle.close();
+    }
     result.sha256 = await computeFileSha256(abs);
     return result;
   }
@@ -101,16 +122,16 @@ export async function prepareDocument(
     text = extracted.text;
   } else {
     text = bytes.toString("utf8");
-    if (size <= 4_000_000 && text.includes("\f")) pages = text.split("\f");
+    if (text.includes("\f")) pages = text.split("\f");
   }
   if (pages) {
     result.pagesMarkdown = buildPaginatedDetailMarkdown(pages);
     doc.pageCount ??= pages.length;
-  }
+  } else result.sourceMarkdown = sourceHeader + text;
   if (linkRefs) result.references = extractReferenceLabels(text);
+  const outline = extractDocumentOutline(text.replaceAll("\f", "\n\n"));
+  doc.title ??= outline.title;
   if (mode === "directory" || (native && (!doc.sections || !doc.summary))) {
-    const outline = extractDocumentOutline(text.replaceAll("\f", "\n\n"));
-    doc.title ??= outline.title;
     if (!doc.summary) doc.intro = outline.intro ?? "";
     doc.summary ??= outline.summary ?? outline.firstParagraph;
     doc.sections ??= outline.sectionDetails;

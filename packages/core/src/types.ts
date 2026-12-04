@@ -58,12 +58,14 @@ export interface TableRowMatch {
   cells: string[];
 }
 export interface QuerySceneTableRowsOptions {
+  column?: string | number;
   query?: string;
   rowRange?: [number, number];
   limit?: number;
   contextRows?: number;
 }
 export interface QuerySceneTableRowsResult {
+  unknownColumn?: string;
   sceneId: string;
   file?: string;
   delimiter: "," | "\t";
@@ -294,6 +296,7 @@ export interface EvidenceHandleItem {
 }
 
 export interface RouteCoverageResult {
+  ambiguousVisualSceneIds?: string[];
   requiresLivePixelInspection?: boolean;
   decision: "fast_path" | "escalate_to_agent";
   reasons: string[];
@@ -519,7 +522,26 @@ export type CitationIssueCode =
   | "missing_quote"
   | "unverified_quote"
   | "page_unverified";
+export type CitationProvenanceStatus =
+  | "verified_verbatim"
+  | "verified_scene_body"
+  | "summary_only"
+  | "unverified";
+
+export interface CitationMatchedLocation {
+  kind: "source" | "page" | "row" | "anchor" | "scene_body";
+  charOffset?: number;
+  length?: number;
+  lineRange?: [number, number];
+  page?: number;
+  rowNumber?: number;
+}
 export interface CitationVerificationItem {
+  provenanceStatus?: CitationProvenanceStatus;
+  summaryOnlyMatch?: boolean;
+  matchedSourcePath?: string;
+  matchedSourceSha256?: string;
+  matchedLocation?: CitationMatchedLocation;
   index: number;
   input: EvidenceCitationInput;
   valid: boolean;

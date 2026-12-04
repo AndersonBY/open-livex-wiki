@@ -141,11 +141,15 @@ flowchart LR
 
 当源文件以代号命名时，自动生成的摘要会包含文档标题，`evidenceHandles` 也会提供 `sceneTitle`，便于按标题选择场景。
 
-PDF 导入需要 Node.js 22.13 或更高版本。导入器逐页提取文本，按原始绘制顺序将栅格图像和填充路径合成到 `assets/page-<n>.png`。查询扫描页时需要检查该页图像。对于含文本和实质性图像的页面，如果查询中的内容词都出现在该页文本中，即可直接使用文本证据。
+使用 `olw discover --catalog` 或向 `discover_scenes` 传入 `view: "catalog"`，每行可查看一个场景的文件名、别名、图数与表格状态，最多列出 500 个场景。
+
+未分页的 Markdown、纯文本和 DOCX 提取文本保存在 `source.md`。核验引文时查看 `provenanceStatus`、`matchedSourceSha256` 和 `matchedLocation`；仅匹配摘要会返回 `summaryOnlyMatch` 并判为无效。超过 16 MiB 的文本文件须查阅原件。
+
+PDF 导入需要 Node.js 22.13 或更高版本。`pdfjs-dist` 与 `@napi-rs/canvas` 渲染完整物理页，保留图上文字、描边、裁剪路径和页面旋转。扫描页和纯矢量图页会生成 PNG；混合页面的文本层缺少查询关键词时，需要查看该页图像。
 
 DOCX 内嵌图片的 `mediaPath` 是相对于场景目录的路径，`mediaSha256` 用于校验图片内容。默认图片句柄按场景顺序编号，格式为 `FIG-<SCENE>-<N>`。多个场景的局部句柄重名时，各自使用 `<domain>/<scene>#<handle>`，与结果顺序无关。
 
-不超过 16 MiB 的 CSV 和 TSV 会保留完整的 `rows.md`。场景索引最多预览前 30 行和末 10 行，并汇总全表的维度值。超过上限会产生警告和待确认项，核验行值时须查看原文件。`olw rows` 与 MCP `query_table_rows` 支持按词和行号查询，跨行的引号字段计为一条记录。
+不超过 16 MiB 的 CSV 和 TSV 会保留完整的 `rows.md`。场景索引最多预览前 30 行和末 10 行，并汇总全表的维度值。超过上限会产生警告和待确认项，核验行值时须查看原文件。`olw rows` 与 MCP `query_table_rows` 支持按词和行号查询，跨行的引号字段计为一条记录。行偏移索引可复用，按列筛选使用 CLI 的 `--column`、MCP 的 `column` 或 `read_scene` 的 `rowColumn`，支持列名和从 1 开始的列号。
 
 `traceReferences` 和 `olw refs trace --json` 在每一步及汇总结果的 `suppressedSceneIds` 中列出省略的重复传阅件。含数值的原件、明确引用的页，以及仅因结果数量上限而未返回的场景，都不计为重复件。
 

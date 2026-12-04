@@ -152,6 +152,8 @@ export async function runCoverageCommand(
     ctx.io,
     `${pc.bold("Modalities:")} required=[${result.requiredModalities.join(", ")}] satisfied=[${result.satisfiedModalities.join(", ")}] missing=[${result.missingModalities.join(", ")}]`,
   );
+  if (result.ambiguousVisualSceneIds?.length)
+    writeLine(ctx.io, "Ambiguous Visual Candidates: " + result.ambiguousVisualSceneIds.join(", "));
   if (result.lowConfidenceScenes.length > 0) {
     writeLine(
       ctx.io,
