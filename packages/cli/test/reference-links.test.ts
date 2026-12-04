@@ -443,6 +443,7 @@ it("checks page attribution in a file-level scene through ingest and verify-cita
     );
     expect((await invoke(root, "ingest-docs", manifest, "--domain", "reports")).code).toBe(0);
     const evidence = [
+      { ref: "reports:2", quote: "Opening totals." },
       { ref: "reports:2", quote: "Reading confirmed." },
       { ref: "reports:2", quote: "Closing totals." },
       { ref: "reports:2", quote: "Unpaginated observation." },
@@ -465,9 +466,10 @@ it("checks page attribution in a file-level scene through ingest and verify-cita
         verifiedCount: 1,
         missingRequiredGroups: [["reports:9"]],
         results: [
-          { pageVerified: true, issues: [] },
+          { pageVerified: true, issues: [], matchedLocation: { kind: "anchor", page: 2 } },
+          { provenanceStatus: "summary_only", issues: ["unverified_quote"] },
           { issues: ["unverified_quote"] },
-          { sceneVerified: true, pageVerified: false, issues: ["page_unverified"] },
+          { summaryOnlyMatch: true, sceneVerified: false, issues: ["unverified_quote"] },
           { issues: ["conflicting_reference"] },
         ],
       },

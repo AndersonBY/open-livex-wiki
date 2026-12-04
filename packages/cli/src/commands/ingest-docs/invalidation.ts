@@ -5,6 +5,7 @@ import { assertTargetWithinRoot } from "../../repo-utils.js";
 import {
   isGeneratedPageDetail,
   isGeneratedRowsDetail,
+  isGeneratedSourceDetail,
   isRegularFile,
   oneLine,
 } from "./documents.js";
@@ -21,6 +22,7 @@ export function ingestDigest(
   pendingItems: string[],
   pagesMarkdown?: string,
   rowsMarkdown?: string,
+  sourceMarkdown?: string,
 ) {
   const sectionSummaries = (doc.sections ?? []).map((section) =>
     section.summary ? oneLine(section.summary, 600) : undefined,
@@ -32,7 +34,8 @@ export function ingestDigest(
   return createHash("sha256")
     .update(
       JSON.stringify({
-        v: 3,
+        v: 4,
+        sourceDigest: sourceMarkdown && createHash("sha256").update(sourceMarkdown).digest("hex"),
         intro: doc.intro,
         sectionBodies: doc.sections?.map((section) => section.body),
         rowsDigest: rowsMarkdown && createHash("sha256").update(rowsMarkdown).digest("hex"),
@@ -61,6 +64,7 @@ export async function isCurrent(
   wikiDir: string,
   pagesMarkdown?: string,
   rowsMarkdown?: string,
+  sourceMarkdown?: string,
 ) {
   const previous = scene.frontmatter.sources![0]!;
   if (previous.sha256 !== source.sha256 || previous.pageCount !== source.pageCount) return false;
@@ -73,6 +77,11 @@ export async function isCurrent(
     return false;
   const rows = scene.details.find((detail) => detail.name === "rows");
   if (rowsMarkdown !== undefined ? rowsMarkdown !== rows?.raw : rows && isGeneratedRowsDetail(rows))
+    return false;
+  const src = scene.details.find((d) => d.name === "source");
+  if (
+    sourceMarkdown !== undefined ? src?.raw !== sourceMarkdown : src && isGeneratedSourceDetail(src)
+  )
     return false;
   if (!previous.ingestDigest)
     return (

@@ -19,6 +19,7 @@ export function registerRowsCommand(program: Command, ctx: CliContext) {
   program
     .command("rows <sceneId>")
     .description("Query verbatim CSV or TSV records")
+    .option("--column <nameOrIndex>", "Column header name or 1-based index")
     .option("--query <q>", "Search record text")
     .option("--range <start:end>", "Inclusive data row range", range)
     .option("--limit <n>", "Maximum records", (s) => integer(s, 1))
@@ -31,6 +32,7 @@ export function registerRowsCommand(program: Command, ctx: CliContext) {
         opts: {
           wiki?: string;
           query?: string;
+          column?: string;
           range?: [number, number];
           context?: number;
           limit?: number;
@@ -42,6 +44,7 @@ export function registerRowsCommand(program: Command, ctx: CliContext) {
         if (!scene) throw new Error("Scene not found: " + sceneId);
         const result = querySceneTableRows(scene, {
           query: opts.query,
+          column: opts.column,
           rowRange: opts.range,
           contextRows: opts.context,
           limit: opts.limit,
@@ -53,6 +56,14 @@ export function registerRowsCommand(program: Command, ctx: CliContext) {
             ctx.io,
             [
               `${result.matchedCount} matched of ${result.totalRows} rows`,
+              ...(result.unknownColumn !== undefined
+                ? [
+                    'Unknown column "' +
+                      result.unknownColumn +
+                      '". Available columns: ' +
+                      result.headers.join(", "),
+                  ]
+                : []),
               result.headers.join(result.delimiter),
               ...result.matches.map((r) => `[row #${r.rowNumber}] ${r.rawLine}`),
             ].join("\n"),

@@ -307,6 +307,7 @@ export function createProgram(ctx?: CliContext): Command {
 
   program
     .command("discover")
+    .option("--catalog", "Compact 1-line-per-scene catalog view (allows --limit up to 500)")
     .description("Progressive discovery of wiki domains (Level-1) and scenes (Level-2)")
     .option("--domain <id>", "Filter scenes by kebab-case domain ID")
     .option("--query <q>", "Filter by keyword, alias, repo, or chain name")
@@ -321,7 +322,7 @@ export function createProgram(ctx?: CliContext): Command {
     )
     .option("--kind <kind>", "Filter scene kind: scene, infrastructure, or all")
     .option(
-      "--wiki <dir>",
+      "-w, --wiki <dir>",
       "Path to wiki repository root (defaults to OLW_WIKI_DIR, linked .mcp.json, or cwd)",
     )
     .option("--json", "Output machine-readable JSON", false)

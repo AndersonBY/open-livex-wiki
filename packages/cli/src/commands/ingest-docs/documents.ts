@@ -4,6 +4,7 @@ import {
   type Anchor,
   AnchorSchema,
   rowsHeader,
+  sourceHeader,
   extractReferenceLabels,
   toPosixPath,
 } from "@open-livex-wiki/core";
@@ -213,6 +214,10 @@ export function isGeneratedRowsDetail(detail: { name: string; raw: string }) {
   return detail.name === "rows" && detail.raw.replace(/\r\n/g, "\n").startsWith(rowsHeader);
 }
 
+export function isGeneratedSourceDetail(detail: { name: string; raw: string }) {
+  return detail.name === "source" && detail.raw.replace(/\r\n/g, "\n").startsWith(sourceHeader);
+}
+
 export function buildDocumentAnchors(
   doc: IngestManifestDocument,
   source: string,
@@ -255,6 +260,7 @@ export function buildSceneMarkdown(options: {
   source: string;
   sha256?: string;
   modeLabel: string;
+  hadExplicitSummary?: boolean;
   hasPages?: boolean;
   pendingItems?: readonly string[];
   tables?: readonly { section: string; markdown: string }[];
@@ -302,7 +308,11 @@ export function buildSceneMarkdown(options: {
     lines.push(`### Document Overview (${doc.file})`);
     lines.push("");
     lines.push(`- **Location**: \`${doc.file}\`${doc.pageCount ? ` pp.1-${doc.pageCount}` : ""}`);
-    lines.push(`- **Summary**: ${oneLine(summary, 640)}`);
+    const label =
+      modeLabel === "JSON bookmark-outline manifest" && options.hadExplicitSummary
+        ? "Retrieval Summary (Derived — cite Verbatim Source for quotes)"
+        : "Summary";
+    lines.push(`- **${label}**: ${oneLine(summary, 640)}`);
     lines.push("");
   } else {
     sections.forEach((section, idx) => {

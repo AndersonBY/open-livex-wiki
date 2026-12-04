@@ -3,6 +3,8 @@ import process from "node:process";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
+  catalogEntry,
+  catalogLine,
   discoverDomains,
   discoverScenes,
   evaluateRouteCoverage,
@@ -258,18 +260,26 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
           .optional()
           .describe("Filter by entry kind: scene, infrastructure, or all (default: all)"),
         queries: QUERIES_INPUT_SCHEMA,
-        limit: LIMIT_INPUT_SCHEMA,
+        view: z
+          .enum(["full", "catalog"])
+          .optional()
+          .describe(
+            "Output view: 'full' (default) or 'catalog' (compact 1-line-per-scene catalog, up to 500 scenes)",
+          ),
+        limit: z.number().int().positive().max(500).optional(),
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ domainId, query, kind, queries, limit, ...relations }) => {
+    async ({ domainId, query, kind, queries, view, limit, ...relations }) => {
+      if (view !== "catalog" && limit !== undefined && limit > 100)
+        return textResult("Full discovery limit must be at most 100.", true);
       const wiki = await resolveWiki();
       const scenes = discoverScenes(wiki, {
         domainId,
         query,
         queries,
         kind,
-        limit,
+        limit: limit ?? (view === "catalog" ? 500 : undefined),
         expandRelations: expansion(relations),
       });
       const trimmedDomain = domainId?.trim();
@@ -283,6 +293,15 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
         lines.push(healthWarning);
       }
 
+      if (view === "catalog")
+        return textResult(
+          [
+            ...lines,
+            wrapUntrustedWikiContent(
+              scenes.map((s) => catalogLine(catalogEntry(wiki.scenes.get(s.id)!))).join("\n"),
+            ),
+          ].join("\n"),
+        );
       if (scenes.length === 0) {
         if (trimmedDomain && trimmedQuery && wiki.domains.has(trimmedDomain)) {
           const domainScenes = discoverScenes(wiki, { domainId: trimmedDomain, kind });

@@ -18,7 +18,7 @@ it("allocates scene-local labels without consuming reserved or duplicated explic
 });
 
 it("round-trips colliding handles across retrieval orders, limit and citation constraints", () => {
-  const docs = ["mill-inspection", "wharf-survey"].map((id, i) => {
+  const docs = ["mill-inspection", "bridge-survey"].map((id, i) => {
     const doc = scene(id, id.replace("-", " "), "", "city");
     doc.frontmatter.anchors = [
       {
@@ -36,7 +36,7 @@ it("round-trips colliding handles across retrieval orders, limit and citation co
     const index = indexAnchorHandles(wiki);
     expect(index.owners.has("FIG-1")).toBe(false);
     expect(index.entriesByHandle.get("FIG-1")?.map((e) => e.sceneId)).toEqual(
-      docs.map((d) => d.id),
+      docs.map((d) => d.id).sort(),
     );
     for (const doc of docs) {
       const other = docs.find((s) => s !== doc)!;

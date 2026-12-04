@@ -1,5 +1,6 @@
 import type { DiffImpactResult, RelationsResult, ValidationResult } from "@open-livex-wiki/core";
 import {
+  verbatimSourceDoc,
   type Anchor,
   type ChainSummary,
   type DomainDiscoveryItem,
@@ -161,6 +162,8 @@ export function formatRouteCoverageReport(result: RouteCoverageResult): string {
     }`,
     `Modalities: required=[${result.requiredModalities.join(", ")}] satisfied=[${result.satisfiedModalities.join(", ")}] missing=[${result.missingModalities.join(", ")}]`,
   ];
+  if (result.ambiguousVisualSceneIds?.length)
+    lines.push("Ambiguous Visual Candidates: " + result.ambiguousVisualSceneIds.join(", "));
   if (result.lowConfidenceScenes.length > 0) {
     lines.push(`Low-Confidence Scenes: ${result.lowConfidenceScenes.join(", ")}`);
   }
@@ -226,6 +229,7 @@ export function buildSceneUntrustedLines(options: {
   effectiveDetailLevel: "frontmatter" | "chains" | "full";
   includeDetails?: boolean;
   rowsContent?: string;
+  sourceContent?: string;
   matchedChains?: ChainSummary[];
   trimmedChainId?: string;
   resolvedRepoPaths: Record<string, string>;
@@ -380,39 +384,40 @@ export function buildSceneUntrustedLines(options: {
       }
     }
 
-    if (includeDetails && scene.details.length > 0) {
-      bodyLines.push("");
-      bodyLines.push("## Sibling Detail Docs");
-      for (const detail of scene.details) {
-        bodyLines.push("");
-        bodyLines.push(`### ${detail.title} (${detail.relativePath})`);
-        bodyLines.push(
-          detail.name === "rows" && options.rowsContent !== undefined
-            ? options.rowsContent
-            : detail.content.trim(),
-        );
-      }
-    }
     untrustedLines.push("");
     untrustedLines.push(bodyLines.join("\n"));
   } else if (effectiveDetailLevel === "full") {
     const bodyLines: string[] = ["## Document Content", scene.content.trim()];
 
-    if (includeDetails && scene.details.length > 0) {
-      bodyLines.push("");
-      bodyLines.push("## Sibling Detail Docs");
-      for (const detail of scene.details) {
-        bodyLines.push("");
-        bodyLines.push(`### ${detail.title} (${detail.relativePath})`);
-        bodyLines.push(
-          detail.name === "rows" && options.rowsContent !== undefined
-            ? options.rowsContent
-            : detail.content.trim(),
-        );
-      }
-    }
     untrustedLines.push("");
     untrustedLines.push(bodyLines.join("\n"));
+  }
+
+  if (!matchedChains && effectiveDetailLevel !== "frontmatter" && includeDetails !== false) {
+    const verbatim = verbatimSourceDoc(scene);
+    if (verbatim) {
+      const label =
+        [verbatim.file, verbatim.sha256 && "sha256=" + verbatim.sha256.slice(0, 12) + "…"]
+          .filter(Boolean)
+          .join(", ") || "source.md";
+      untrustedLines.push(
+        "",
+        "## Verbatim Source (" + label + ")",
+        options.sourceContent ?? verbatim.text,
+      );
+    }
+    const details = includeDetails
+      ? scene.details.filter((d) => !(verbatim && d.name === "source"))
+      : [];
+    if (details.length) {
+      untrustedLines.push("", "## Sibling Detail Docs");
+      for (const d of details)
+        untrustedLines.push(
+          "",
+          "### " + d.title + " (" + d.relativePath + ")",
+          (d.name === "rows" ? options.rowsContent : undefined) ?? d.content.trim(),
+        );
+    }
   }
 
   return untrustedLines;

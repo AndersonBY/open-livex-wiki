@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { inflateSync } from "node:zlib";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { expect, it } from "vitest";
 import {
   evaluateRouteCoverage,
@@ -8,14 +8,13 @@ import {
   querySceneTableRows,
   verifyEvidenceCitations,
 } from "@open-livex-wiki/core";
-import { compositePdfPageSurface } from "../src/commands/ingest-docs/pdf-compositor.js";
 import { extractPdf } from "../src/commands/ingest-docs/pdf-extractor.js";
 import { MAX_INLINE_TABLE_BYTES } from "../src/commands/ingest-docs/tabular.js";
 import { setup } from "./ingestion-workspace.js";
 import { buildPdf } from "./native-fixtures.js";
 import { runCli } from "../src/index.js";
 
-function panelPdf() {
+function panelPdf(extra: string[] = [], rotateLast = false) {
   const top = "q 32 0 0 16 4 284 cm /A Do Q",
     bottom = "q 32 0 0 16 4 20 cm /B Do Q";
   const header = "BT /F1 12 Tf 10 309 Td (Station temperature) Tj ET";
@@ -27,6 +26,7 @@ function panelPdf() {
     "",
     header,
     header + " q 2 0 0 2 10 10 cm /C Do Q",
+    ...extra,
   ];
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
@@ -34,9 +34,9 @@ function panelPdf() {
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
   ];
   const image = 4 + 2 * pages.length;
-  for (const stream of pages) {
+  for (const [i, stream] of pages.entries()) {
     objects.push(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 480 320] /Resources << /Font << /F1 3 0 R >> /XObject << /A ${image} 0 R /B ${image + 1} 0 R /C ${image + 2} 0 R >> >> /Contents ${objects.length + 2} 0 R >>`,
+      `<< /Type /Page /Parent 2 0 R /Rotate ${rotateLast && i === pages.length - 1 ? 90 : 0} /MediaBox [0 0 480 320] /Resources << /Font << /F1 3 0 R >> /XObject << /A ${image} 0 R /B ${image + 1} 0 R /C ${image + 2} 0 R >> >> /Contents ${objects.length + 2} 0 R >>`,
     );
     objects.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
   }
@@ -67,11 +67,9 @@ it("renders physical PDF panels upright, respects overpainting, and scopes hybri
       a.mediaPath?.endsWith("/page-" + page + ".png"),
     )!;
     const png = await fs.readFile(path.join(wiki, anchor.mediaPath!));
-    expect([png.readUInt32BE(16), png.readUInt32BE(20), png[25]]).toEqual([480, 320, 2]);
-    const offset = png.indexOf("IDAT");
-    const data = inflateSync(png.subarray(offset + 4, offset + 4 + png.readUInt32BE(offset - 4)));
-    return (x: number, y: number) =>
-      Array.from(data.subarray(y * 1441 + 1 + x * 3, y * 1441 + 4 + x * 3));
+    const { width, height, pixel } = await decodePixels(png);
+    expect([width, height]).toEqual([480, 320]);
+    return pixel;
   }
   const visible = await pixels(1),
     covered = await pixels(3);
@@ -109,123 +107,60 @@ it("renders physical PDF panels upright, respects overpainting, and scopes hybri
   }
 });
 
-it("interpolates scaled RGBA samples with premultiplied opacity and applies transforms to repeated stencils", async () => {
-  const ops = {
-    save: 1,
-    restore: 2,
-    transform: 3,
-    paintInlineImageXObject: 4,
-    setFillRGBColor: 5,
-    paintImageMaskXObjectRepeat: 6,
+async function decodePixels(png: Buffer) {
+  const image = await loadImage(png);
+  const { width, height } = image;
+  const ctx = createCanvas(width, height).getContext("2d");
+  ctx.drawImage(image, 0, 0);
+  const { data } = ctx.getImageData(0, 0, width, height);
+  return {
+    width,
+    height,
+    pixel: (x: number, y: number) =>
+      Array.from(data.subarray((width * y + x) * 4, (width * y + x) * 4 + 3)),
   };
-  const image = {
-    width: 2,
-    height: 1,
-    kind: 3,
-    data: Uint8Array.from([255, 0, 0, 255, 0, 255, 0, 0]),
-  };
-  const mask = { width: 2, height: 1, kind: 1, data: Uint8Array.of(0x40) };
-  const result = await compositePdfPageSurface({
-    viewport: { width: 4, height: 2, transform: [1, 0, 0, -1, 0, 2] },
-    ops,
-    fnArray: [1, 3, 4, 2, 5, 6],
-    argsArray: [
-      [],
-      [4, 0, 0, 1, 0, 1],
-      [image],
-      [],
-      ["#123"],
-      [{ data: "mask" }, 2, 0, 0, 1, new Float32Array([0, 0, 2, 0])],
-    ],
-    resolveRaster: async (ref) => (ref === "mask" ? mask : undefined),
-  });
-  expect([...result.data]).toEqual([
-    255, 0, 0, 255, 64, 64, 255, 191, 191, 255, 255, 255, 17, 34, 51, 255, 255, 255, 17, 34, 51,
-    255, 255, 255,
-  ]);
-});
+}
 
-it("distinguishes winding rules on nested paths and blends with saved fill color", async () => {
-  const ops = { constructPath: 1, rectangle: 2, fill: 3, eoFill: 4, setFillRGBColor: 5 };
-  for (const paint of [3, 4]) {
-    const result = await compositePdfPageSurface({
-      viewport: { width: 4, height: 4, transform: [1, 0, 0, 1, 0, 0] },
-      ops,
-      fnArray: [5, 1, paint],
-      argsArray: [
-        ["rgba(0,0,0,0.5)"],
-        [
-          [2, 2],
-          [0, 0, 4, 4, 1, 1, 2, 2],
-        ],
-        [],
-      ],
-      resolveRaster: async () => undefined,
-    });
-    expect(result.data[0]).toBe(128);
-    expect(result.data[15]).toBe(paint === 3 ? 128 : 255);
+it("renders glyphs, strokes, clipping, vector-only ink and page rotation", async () => {
+  const raster = "q 100 0 0 50 0 0 cm /A Do Q";
+  const pdf = panelPdf(
+    [
+      raster + " 1 g 0 0 480 320 re f 0 g BT /F1 42 Tf 12 22 Td (FINAL: 64 kg) Tj ET",
+      raster + " 1 g 0 0 480 320 re f 8 w 20 20 m 80 20 l S",
+      "q 10 0 15 50 re W n " + raster + " Q",
+      "0 0 1 rg 20 20 80 80 re f",
+      "1 g 0 0 480 320 re f",
+      raster,
+    ],
+    true,
+  );
+  const extracted = await extractPdf(pdf);
+  if (!extracted.isPdf) throw new Error("Missing PDF");
+  const page = async (n: number) =>
+    decodePixels(extracted.images.find((img) => img.pageRange?.[0] === n)!.data);
+  const glyphs = await page(8);
+  let ink = 0;
+  for (let y = 245; y < 320; y++)
+    for (let x = 0; x < 320; x++) if (glyphs.pixel(x, y)[0] < 250) ink++;
+  expect(ink).toBeGreaterThan(1000);
+  expect((await page(9)).pixel(50, 300)).toEqual([0, 0, 0]);
+  const clip = await page(10);
+  expect(clip.pixel(15, 280)).toEqual([255, 0, 0]);
+  expect(clip.pixel(30, 280)).toEqual([255, 255, 255]);
+  const rotated = await page(13);
+  expect([rotated.width, rotated.height]).toEqual([320, 480]);
+  expect(rotated.pixel(40, 10)).toEqual([255, 0, 0]);
+  expect(rotated.pixel(10, 10)).toEqual([0, 255, 0]);
+  const { docs, wiki, run } = await setup();
+  await fs.writeFile(path.join(docs, "plates.pdf"), pdf);
+  await run("directory");
+  const loaded = await loadWiki(wiki);
+  for (const n of [11, 12]) {
+    const route = evaluateRouteCoverage(loaded, { query: "plates.pdf page " + n });
+    expect(route.decision).toBe(n === 11 ? "escalate_to_agent" : "fast_path");
+    expect(Boolean(route.requiresLivePixelInspection)).toBe(n === 11);
+    expect(route.evidenceHandles.some((h) => h.mediaPath)).toBe(n === 11);
   }
-});
-
-it("rotates grayscale pixels and places repeated images using the current transform", async () => {
-  const image = { width: 2, height: 2, data: Uint8Array.of(10, 20, 30, 40) };
-  const result = await compositePdfPageSurface({
-    viewport: { width: 4, height: 2, transform: [0, 1, 1, 0, 0, 0] },
-    ops: { paintImageXObjectRepeat: 1 },
-    fnArray: [1],
-    argsArray: [["panel", 2, 2, Float32Array.of(0, 0, 0, 2)]],
-    resolveRaster: async (ref) => (ref === "panel" ? image : undefined),
-  });
-  expect([...result.data]).toEqual([30, 10, 30, 10, 40, 20, 40, 20].flatMap((v) => [v, v, v]));
-});
-
-it("flattens packed curves and restores color and opacity across paint operations", async () => {
-  const ops = {
-    setFillColor: 1,
-    constructPath: 2,
-    fill: 3,
-    save: 4,
-    restore: 5,
-    setFillTransparent: 6,
-    rectangle: 7,
-    stroke: 8,
-    paintSolidColorImageMask: 9,
-  };
-  const shape = Float32Array.of(0, 0, 4, 2, 0, 0, 4, 0, 4, 4, 3, 2, 8, 0, 4, 4, 4);
-  const canvas = await compositePdfPageSurface({
-    viewport: { width: 6, height: 7, transform: [1, 0, 0, 1, 0, 0] },
-    ops,
-    fnArray: [1, 2, 4, 6, 7, 3, 5, 7, 8, 3, 9],
-    argsArray: [
-      [[0, 0.5, 1]],
-      [ops.fill, [shape]],
-      [],
-      [],
-      [0, 0, 6, 7],
-      [],
-      [],
-      [0, 0, 6, 7],
-      [],
-      [],
-      [],
-    ],
-    resolveRaster: async () => undefined,
-  });
-  const pixel = (x: number, y: number) => [
-    ...canvas.data.slice((y * 6 + x) * 3, (y * 6 + x + 1) * 3),
-  ];
-  for (const [x, y] of [
-    [0, 0],
-    [2, 2],
-    [2, 5],
-  ])
-    expect(pixel(x, y)).toEqual([0, 128, 255]);
-  for (const [x, y] of [
-    [0, 1],
-    [2, 6],
-    [5, 4],
-  ])
-    expect(pixel(x, y)).toEqual([255, 255, 255]);
 });
 
 it("preserves title and quote boundaries when the file stem is opaque", async () => {

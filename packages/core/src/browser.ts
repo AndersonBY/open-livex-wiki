@@ -143,9 +143,13 @@ export { verifyEvidenceCitations } from "./citations.js";
 export type {
   EvidenceCitationInput,
   CitationIssueCode,
+  CitationMatchedLocation,
+  CitationProvenanceStatus,
   CitationVerificationItem,
   VerifyEvidenceCitationsOptions,
   VerifyEvidenceCitationsResult,
 } from "./types.js";
 
 export { indexAnchorHandles, allocateSceneAnchorHandles } from "./coverage/anchor-handles.js";
+export { sourceHeader, verbatimSourceDoc } from "./verbatim-source.js";
+export { catalogEntry, catalogLine } from "./scene-catalog.js";

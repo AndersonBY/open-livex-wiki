@@ -57,17 +57,21 @@ Use `olw refs audit` to inspect legacy `dependsOn` edges. Preview changes with `
 
 Use `olw refs trace --code QA-123` or MCP `trace_references` to follow a code across documents, including groups omitted from the dependency graph. Tracing suppresses repeats when a circulation notice has at least three identical copies, but keeps vouchers with distinct amounts or details. It treats a title prefix containing a code before `|` as a record label, not an organization series. The CLI's `--json` output and the `traceReferences` result report `suppressedTerminalCount` per step and in total. To include the copies, pass `--include-all-terminals` to the CLI or set `includeAllTerminals: true` in the SDK.
 
+Use `olw discover --catalog` or `discover_scenes` with `view: "catalog"` to list up to 500 scenes with source filenames, figure counts and table availability.
+
 For sources paginated with form feeds (`\f`), `olw ingest-docs` records each physical page's text length in `pages.md` (`olw-page-lengths`). These lengths define page boundaries, so inline `(p.N)` references and reproduced headings stay on their physical page. Citing a multi-page asset alongside a page verifies both that the quote belongs to the asset and that it appears on that page.
 
 Re-run the same ingest command after editing a source or manifest. Managed scenes refresh when their inputs change. Unchanged files keep their timestamps.
 
 For opaque filenames, generated summaries include the document title, and `evidenceHandles` carry `sceneTitle` so readers can select the scene by title.
 
-PDF ingestion requires Node.js 22.13 or later. On scanned pages and text pages with substantive embedded images, ingestion composites raster images and filled paths in drawing order into `assets/page-<n>.png`. A query targeting a scan requires pixel inspection. On a hybrid page, the route checks whether the extracted page text contains all substantive query terms before returning a page image for inspection.
+Read `source.md` for verbatim text from unpaginated Markdown, text and DOCX files. Check `provenanceStatus`, `matchedSourceSha256` and `matchedLocation` when citing. A `summaryOnlyMatch` fails quote verification. Text files over 16 MiB carry a pending item directing readers to the original.
+
+PDF ingestion requires Node.js 22.13 or later. PDF.js (`pdfjs-dist`) and `@napi-rs/canvas` render physical page images with text over images, strokes, clipping paths and rotation. Inspect rendered scans and vector-only diagrams before citing visual evidence. On hybrid pages, coverage requests pixel inspection when a substantive query term is missing from the text layer.
 
 Embedded DOCX images have a scene-relative `mediaPath` and a `mediaSha256` content hash. Default figure handles follow a deterministic per-scene sequence, `FIG-<SCENE>-<N>`. When scenes share a local handle, each uses `<domain>/<scene>#<handle>` regardless of result order.
 
-CSV and TSV sources up to 16 MiB retain all records in `rows.md`. The index summarizes dimensions across the table and previews up to 40 data rows, keeping the first 30 and last 10 on larger tables. Larger files receive a warning and a pending item directing readers to verify the raw source. Use `olw rows` or MCP `query_table_rows` to retrieve original records by text or inclusive row range. A quoted multiline field belongs to one record.
+CSV and TSV sources up to 16 MiB retain all records in `rows.md`. The index summarizes dimensions across the table and previews up to 40 data rows, keeping the first 30 and last 10 on larger tables. Larger files receive a warning and a pending item directing readers to verify the raw source. CSV and TSV lookups reuse a row-offset index. Filter by column name or 1-based index with `olw rows --column`, `query_table_rows.column` or `read_scene.rowColumn`. Data rows start at 1. A quoted multiline field belongs to one record.
 
 `traceReferences` and `olw refs trace --json` list omitted circulation copies in `suppressedSceneIds`, per step and for the whole trace. Quantified originals, explicitly cited folios, and scenes omitted only because of the result limit are not counted as copies.
 
