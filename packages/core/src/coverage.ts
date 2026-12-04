@@ -19,6 +19,8 @@ import {
   formatPageIntervals,
   mergePageSpecs,
   normalizePageIntervals,
+  type PageIntervals,
+  scenePageCount,
   subtractIntervals,
   type QueriedPageSpec,
   resolveTargetQueriedPages,
@@ -236,11 +238,7 @@ export function evaluateRouteCoverage(
     }
 
   const queriedSpec = extractQueriedPageSpec(queryTexts);
-  const targetQueriedPages = resolveTargetQueriedPages(
-    queryTexts,
-    resolvedTargets,
-    queriedSpec.pages,
-  );
+  const targetQueriedPages = resolveTargetQueriedPages(queryTexts, resolvedTargets, queriedSpec);
   const pageSpecForScene = (scene: SceneDoc, source?: ResolvedCoverageTarget): QueriedPageSpec => {
     const explicit = source && targetQueriedPages.get(source);
     if (explicit) return explicit;
@@ -252,7 +250,21 @@ export function evaluateRouteCoverage(
     }
     return queriedSpec;
   };
-  const pagesForScene = (scene: SceneDoc) => pageSpecForScene(scene).pages;
+  const searchPages = (
+    scene: SceneDoc,
+    spec: QueriedPageSpec,
+    source?: ResolvedCoverageTarget,
+  ): PageIntervals => {
+    if (!spec.allPagesRequired || spec.pages.length) return spec.pages;
+    const count = scenePageCount(scene, source);
+    return count ? [[1, count]] : spec.requiredPages;
+  };
+  const pagesForScene = (scene: SceneDoc) =>
+    normalizePageIntervals(
+      (sourcesByScene.get(scene.id) ?? [undefined]).flatMap((source) =>
+        searchPages(scene, pageSpecForScene(scene, source), source),
+      ),
+    );
   const includesAnchor = (scene: SceneDoc, anchor: Anchor) =>
     !allFiles ||
     files.some(
@@ -279,7 +291,12 @@ export function evaluateRouteCoverage(
           (anchor) => !source?.sourceFile || matchesAnchorSourceFile(scene, anchor, source),
         );
         const aligned = scope ? visuals.filter((anchor) => aligns(anchor, scope)) : visuals;
-        if (spec.requiredPages.length && isPageScopedVisualScene(scene, mod)) {
+        const effectiveRequiredPages: PageIntervals = spec.allPagesRequired
+          ? spec.pages.length
+            ? normalizePageIntervals([...spec.requiredPages, ...spec.pages])
+            : searchPages(scene, spec, source)
+          : spec.requiredPages;
+        if (effectiveRequiredPages.length && isPageScopedVisualScene(scene, mod)) {
           const coveredRanges = aligned.flatMap((anchor) =>
             anchor.pageRange &&
             (!vq.hasVisualIntent || anchorSatisfiesVisualQuery(anchor, mod, vq, visuals).ok)
@@ -287,7 +304,7 @@ export function evaluateRouteCoverage(
               : [],
           );
           const missingRanges = subtractIntervals(
-            spec.requiredPages,
+            effectiveRequiredPages,
             normalizePageIntervals(coveredRanges),
           );
           if (missingRanges.length)

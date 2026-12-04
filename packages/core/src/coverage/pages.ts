@@ -1,7 +1,13 @@
 import type { Anchor, SceneDoc } from "../types.js";
 import { sourcePages } from "../source-pages.js";
 import { sentences, targetClauses } from "./subqueries.js";
-import type { ResolvedCoverageTarget } from "./targets.js";
+import {
+  matchesAnchorSourceFile,
+  matchesSourcePath,
+  normalizeFile,
+  sceneSourceFiles,
+  type ResolvedCoverageTarget,
+} from "./targets.js";
 
 export type PageInterval = readonly [number, number];
 export type PageIntervals = readonly PageInterval[];
@@ -63,12 +69,14 @@ export function isScannedPageAnchor(anchor: Anchor) {
 export interface QueriedPageSpec {
   pages: PageIntervals;
   requiredPages: PageIntervals;
+  allPagesRequired?: boolean;
 }
 
 export function mergePageSpecs(specs: readonly QueriedPageSpec[]): QueriedPageSpec {
   return {
     pages: normalizePageIntervals(specs.flatMap((spec) => spec.pages)),
     requiredPages: normalizePageIntervals(specs.flatMap((spec) => spec.requiredPages)),
+    ...(specs.some((spec) => spec.allPagesRequired) ? { allPagesRequired: true } : {}),
   };
 }
 
@@ -80,25 +88,29 @@ const endpoint = (text: string) =>
       .replace(/[第页]/g, ""),
   );
 
+const explicitPageQuantifier =
+  /\b(?:each|every(?:\s+single)?)\s+page\b|\ball\s+pages\b|\bpage\s+by\s+page\b|\bper\s+page\b|各页|每(?:一|个|张)?页(?:面)?|逐(?:一)?页|(?:所有|全部)页(?:面)?/i;
+const distributiveCue = new RegExp(explicitPageQuantifier.source + "|分别", "i");
+
 export function extractQueriedPageSpec(texts: readonly string[]): QueriedPageSpec {
   const pages: PageInterval[] = [];
   const requiredPages: PageInterval[] = [];
+  let allPagesRequired = false;
   for (const text of texts.flatMap((raw) => sentences(raw.replace(/\b[\w+.-]+:\/\/\S+/g, " ")))) {
+    let sentenceHadPageHit = false;
     for (const pattern of [
       /\b(?:pages?|pp?\.)\s*(?:from\s+)?(\d+(?:\s*(?:,\s*(?:and\s+)?|\band\b|&|-|–|—|\b(?:to|through|thru)\b)\s*(?:(?:pages?|pp?\.)\s*)?\d+)*)\b/gi,
       /第\s*(\d+(?:\s*页?\s*(?:[、,，]|和|及|与|-|–|—|至|到)\s*(?:第\s*)?\d+)*)\s*页/g,
       /(?<![\w/-])[a-zA-Z][\w-]*:(\d+)(?![\w/-])/g,
     ]) {
       for (const hit of text.matchAll(pattern)) {
+        sentenceHadPageHit = true;
         const items = hit[1]!.split(/,\s*(?:and\s+)?|[、，&和及与]|\band\b/i);
         const before = text.slice(0, hit.index);
         const distributive =
           /\b(?:each(?:\s+of)?|every(?:\s+(?:single\s+)?page\s+(?:from|in|of))?|both|all(?:\s+of)?)\s+(?:the\s+)?$/i.test(
             before,
-          ) ||
-          /\b(?:each|every(?:\s+single)?)\s+page\b|\ball\s+pages\b|分别|各页|每(?:一|个|张)?页(?:面)?|逐(?:一)?页/i.test(
-            text,
-          );
+          ) || distributiveCue.test(text);
         for (const item of items) {
           const [start, end] = item.split(/\s*(?:[-–—至到]|\b(?:to|through|thru)\b)\s*/i);
           const first = endpoint(start!);
@@ -108,10 +120,12 @@ export function extractQueriedPageSpec(texts: readonly string[]): QueriedPageSpe
         }
       }
     }
+    if (!sentenceHadPageHit && explicitPageQuantifier.test(text)) allPagesRequired = true;
   }
   return {
     pages: normalizePageIntervals(pages),
     requiredPages: normalizePageIntervals(requiredPages),
+    ...(allPagesRequired ? { allPagesRequired: true } : {}),
   };
 }
 
@@ -122,17 +136,20 @@ export function extractQueriedPages(texts: readonly string[]) {
 export function resolveTargetQueriedPages(
   texts: readonly string[],
   targets: readonly ResolvedCoverageTarget[],
-  fallbackPages: PageIntervals,
+  fallbackSpec: QueriedPageSpec,
 ) {
   const result = new Map<ResolvedCoverageTarget, QueriedPageSpec>();
-  if (targets.length <= 1 || !fallbackPages.length) return result;
+  if (targets.length <= 1 || (!fallbackSpec.pages.length && !fallbackSpec.allPagesRequired))
+    return result;
   const clauses = targetClauses(texts, targets).map(({ text, owners }) => ({
     owners,
     spec: extractQueriedPageSpec([text]),
   }));
   for (const target of targets) {
     const own = clauses.filter(
-      (clause) => clause.spec.pages.length && clause.owners.includes(target),
+      (clause) =>
+        (clause.spec.pages.length || clause.spec.allPagesRequired) &&
+        clause.owners.includes(target),
     );
     const exclusive = own.filter((clause) => clause.owners.length === 1);
     if (own.length)
@@ -143,6 +160,37 @@ export function resolveTargetQueriedPages(
 
 export function matchesScanPage(anchor: Anchor, pages: PageIntervals) {
   return isScannedPageAnchor(anchor) && matchesRenderedPage(anchor, pages);
+}
+
+export function scenePageCount(
+  scene: SceneDoc,
+  source?: ResolvedCoverageTarget,
+): number | undefined {
+  let declared = 0;
+  for (const ref of scene.frontmatter.sources ?? []) {
+    if (source?.sourceFile && (!ref.path || !matchesSourcePath(normalizeFile(ref.path), source)))
+      continue;
+    if (ref.pageCount !== undefined && Number.isSafeInteger(ref.pageCount))
+      declared = Math.max(declared, ref.pageCount);
+  }
+  if (declared) return declared;
+  let documentEnd = 0;
+  let anchorEnd = 0;
+  for (const anchor of scene.frontmatter.anchors ?? []) {
+    if (
+      !anchor.pageRange ||
+      (source?.sourceFile && !matchesAnchorSourceFile(scene, anchor, source))
+    )
+      continue;
+    anchorEnd = Math.max(anchorEnd, anchor.pageRange[1]);
+    if (anchor.kind === "document") documentEnd = Math.max(documentEnd, anchor.pageRange[1]);
+  }
+  if (documentEnd) return documentEnd;
+  if (!source?.sourceFile || new Set(sceneSourceFiles(scene)).size <= 1) {
+    const count = sourcePages(scene)?.length;
+    if (count) return count;
+  }
+  return anchorEnd || undefined;
 }
 
 export function isHybridPageAnchor(anchor: Anchor) {

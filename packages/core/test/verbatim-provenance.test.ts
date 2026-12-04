@@ -251,7 +251,20 @@ it("maps strict and normalized single-page quotes to both LF and original CRLF o
       const partial = verifyEvidenceCitations([doc], [{ sceneId: doc.id, quote }], {
         normalizeWhitespace,
       });
-      expect(partial.results[0]).toMatchObject({ valid: false, issues: ["unverified_quote"] });
+      if (normalizeWhitespace) {
+        const expanded = quote.replace(/\r|\n/, "\r\n");
+        expect(partial.results[0]).toMatchObject({
+          valid: true,
+          exactMatch: false,
+          provenanceStatus: "verified_normalized",
+          matchedLocation: {
+            rawSourceCharOffset: original.indexOf(expanded),
+            rawPageLength: expanded.length,
+          },
+        });
+      } else {
+        expect(partial.results[0]).toMatchObject({ valid: false, issues: ["unverified_quote"] });
+      }
     }
     const crossPage = verifyEvidenceCitations(
       [doc],
@@ -291,6 +304,49 @@ it("prefers each verbatim occurrence to an earlier whitespace-equivalent passage
       provenanceStatus: "verified_verbatim",
       matchedLocation: { charOffset: original.indexOf(quote), length: quote.length },
     });
+});
+
+it.each([
+  ["\r\nUnit.\nUnit.", "\nUnit.", 7, true],
+  ["Intro.\r\nUnit.\nUnit.", "\nUnit.", 13, true],
+  ["Intro.\nUnit.\r\nUnit.", "\nUnit.", 6, true],
+  ["Intro.\r\nUnit.\r\nUnit.", "\nUnit.", 6, false],
+  ["Unit.\r\nUnit.\rNext.", "Unit.\r", 7, true],
+  ["Unit.\rNext. Unit.\r\nNext.", "Unit.\r", 0, true],
+  ["Unit.\r\nNext.", "Unit.\r", 0, false],
+] as const)("chooses complete line endings in %j for %j", (original, quote, start, exact) => {
+  const doc = scene("sample", "Sample");
+  const lead = original.slice(0, original.length - original.trimStart().length);
+  const core = original.slice(lead.length);
+  const page = core.replaceAll("\r\n", "\n");
+  const cr = Array.from(core.matchAll(/\r\n/g), (match, index) => match.index - index);
+  const map = [{ rawStart: 0, leadTrim: lead.length, lead, cr }];
+  doc.frontmatter.anchors = [{ kind: "document", file: "sample.txt", pageRange: [1, 1] }];
+  doc.details = [
+    detail(
+      "pages",
+      `# Source Pages\n<!-- olw-page-lengths: [${page.length}] -->\n<!-- olw-page-raw-map: ${JSON.stringify(map)} -->\n\n## Page 1 (p.1)\n\n${page}\n`,
+    ),
+  ];
+  for (const options of [{}, { normalizeWhitespace: false }]) {
+    const result = verifyEvidenceCitations([doc], [{ ref: doc.domainId + ":1", quote }], options)
+      .results[0];
+    if (!exact && options.normalizeWhitespace === false) {
+      expect(result).toMatchObject({ valid: false, issues: ["unverified_quote"] });
+    } else {
+      expect(result).toMatchObject({
+        valid: true,
+        exactMatch: exact,
+        provenanceStatus: exact ? "verified_verbatim" : "verified_normalized",
+        matchedLocation: {
+          kind: "page",
+          rawPageCharOffset: start,
+          rawSourceCharOffset: start,
+          rawPageLength: quote.length + Number(!exact),
+        },
+      });
+    }
+  }
 });
 
 it.each([
