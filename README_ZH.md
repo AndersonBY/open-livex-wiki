@@ -92,7 +92,7 @@ flowchart TB
   subgraph Engine["确定性工具链（@open-livex-wiki/*）"]
     CORE["@open-livex-wiki/core（Schema 校验、发现、关系、影响分析与治理门禁）"]
     CLI["olw CLI（创作脚手架、项目关联、图谱服务与结构化输出）"]
-MCP["@open-livex-wiki/mcp（13 个只读 Stdio 工具）"]
+MCP["@open-livex-wiki/mcp（14 个只读 Stdio 工具）"]
     UI["@open-livex-wiki/graph-ui（有机布局与依赖层次双视图前端）"]
     EVAL["@open-livex-wiki/eval（四维路由 F1 评测与消费日志分析）"]
   end
@@ -193,7 +193,7 @@ open-livex-wiki/
 | --- | --- |
 | [`@open-livex-wiki/core`](./packages/core) | OKF 数据契约的唯一权威实现（`domain-index/v1`、`scene-index/v1`、`infrastructure-index/v1`、`livex-graph/v1`），提供渐进发现打分、防环依赖遍历、裸仓与工作树代码锚点核验、`analyzeDiffImpact` 与 `evaluateGovernanceGate`。 |
 | [`open-livex-wiki`](./packages/cli) | 提供 `olw` 命令行工具，内置空库与实体创作脚手架（`init --bare`、`domain new`、`scene new`、`schema`）、业务代码仓一键关联（`olw link`）、可读终端报告与确定性 `--json` 输出。 |
-| [`@open-livex-wiki/mcp`](./packages/mcp) | Model Context Protocol 服务端，暴露 13 个只读工具（含单信封批量读取 `read_scenes` 与零命中自恢复提示），内嵌渐进式消费指令。 |
+| [`@open-livex-wiki/mcp`](./packages/mcp) | Model Context Protocol 服务端，暴露 14 个只读工具（含单信封批量读取 `read_scenes` 与零命中自恢复提示），内嵌渐进式消费指令。 |
 | [`@open-livex-wiki/graph-ui`](./packages/graph-ui) | 浅色系交互式知识图谱单页应用，支持**有机布局**与**依赖层次**两种视图切换、`⌘K`/`Ctrl+K` 瞬时搜索、健康度与陈旧状态筛选，以及 Markdown 详情抽屉。 |
 | [`@open-livex-wiki/eval`](./packages/eval) | 离线与 CI 评测套件，计算 `domain`、`scene`、`repo`、`chain` 四维精确率/召回率/F1、按 `fully_covered` 与 `partially_uncovered` 拆分的**归一化 F1**，以及消费遥测统计指标。 |
 
@@ -286,6 +286,7 @@ npm install @open-livex-wiki/core
 | `olw discover` | 一级领域发现与二级场景发现 / 关键词与别名路由 | `--domain <id>`、`--query <q>`、`--kind <scene\|infrastructure\|all>`、`--wiki <dir>`、`--json` |
 | `olw ingest-docs <inputPath>` | 从 Markdown、文本、CSV/TSV、PDF、DOCX 或 JSON 清单导入场景，按 SHA-256 固定来源 | `--domain <id>`、`--source <sourceId>`、`--maintainers <csv>`、`--keep-edge "from->to"`（可重复）、`--preserve-unmarked-derived`、`--wiki <dir>`、`--json` |
 | `olw rows <sceneId>` | 按内容或行号查询 CSV/TSV 原始记录 | `--query <q>`、`--range <start:end>`、`--context <n>`、`--limit <n>`、`--wiki <dir>`、`--json` |
+| `olw sql [query]` | 查询可重建的 `.olw/query.sqlite`。仅 SQL 功能要求运行时支持 FTS5 与 `setAuthorizer`（如 Node 24.10+）。 | `--schema`、`--param`、`--params-json`、`--max-rows`、`--in-memory`、`--rebuild`、`--build-only`、`--wiki`、`--json` |
 | `olw relations <sceneId>` | 遍历依赖或反向依赖。`both` 和 `undirected` 在每一跳都沿两个方向查找。 | `--direction <both\|deps\|dependents\|undirected>`（默认 `"both"`）、`--depth <n>`（默认 `"1"`）、`--wiki <dir>`、`--json` |
 | `olw validate` | 校验 Frontmatter Schema、目录与 ID 一致性、必填章节、图谱及锚点 | `--strict`、`--check-anchors`、`--repos-dir <dir>`（或 `OLW_REPOS_DIR`）、`--wiki <dir>`、`--json` |
 | `olw gate` | 评估分级 Git 治理门禁（`auto_merge` \| `maintainer_review` \| `blocked`） | `--base <ref>`（`"HEAD~1"`）、`--head <ref>`（`"HEAD"`）、`--strict`、`--check-anchors`、`--repos-dir <dir>`（或 `OLW_REPOS_DIR`）、`--wiki <dir>`、`--json` |
@@ -330,7 +331,7 @@ olw eval logs --file examples/demo-wiki/eval/consumption-logs.json
 
 > **业务研发仓 / 测试仓最快接入方式**：直接运行 `olw link /path/to/your-app-repo --wiki /absolute/path/to/your-wiki [--repos-dir /path/to/repos]`，即可一键配置 `.codex/config.toml`、`.mcp.json`、`.agents/skills/wiki-consume/SKILL.md`，并在目标项目 `AGENTS.md` 中幂等更新 `<!-- open-livex-wiki:start -->` 受控区块（完整保留原有项目规范）。
 
-`olw mcp --wiki <path>`（或直接运行 `packages/mcp/dist/stdio.js`）暴露了 **13 个只读工具**，所有工具均标注 `readOnlyHint: true`，并内嵌五步渐进式消费指令：
+`olw mcp --wiki <path>`（或直接运行 `packages/mcp/dist/stdio.js`）暴露了 **14 个只读工具**，所有工具均标注 `readOnlyHint: true`，并内嵌五步渐进式消费指令：
 
 1. `discover_domains` — 返回紧凑的单行领域目录，包含别名、场景数、相关性得分、命中摘要，并在查询零命中时自动内联全量领域目录以实现零轮次恢复。
 2. `discover_scenes` — 按 `domainId`、精炼的 1–3 词 `query` 或 `kind` 筛选业务场景与共享基础设施，内置领域内零命中兜底列表与目录概览问题的提前停止提示。
@@ -345,6 +346,7 @@ olw eval logs --file examples/demo-wiki/eval/consumption-logs.json
 11. `verify_citations` — 核验引用是否指向已交付的场景、页码或锚点，以及逐字引文是否连续。
 12. `query_table_rows` — 按文本或行号读取 CSV/TSV 记录，可附带相邻行。`read_scene` 也接受 `rowQuery` 和 `rowRange`，省略筛选时按字符预算显示表格首尾。
 13. `render_pdf_page` — 按物理页码渲染本地 PDF，核对已记录或传入的源文件 SHA-256，返回 PNG 及源文件和图片的摘要。CLI 用法为 `olw render-page <sceneId> --page 2 --out page.png`。
+14. `query_wiki_sql` — 跨 CSV/TSV 联表、汇总多个场景、检索完整物理页或递归追踪凭证。用 `olw sql --schema` 查看字段与示例，最终引文仍用 `verify_citations` 核验。
 
 ### Claude Code（`.mcp.json` 或 CLI）
 

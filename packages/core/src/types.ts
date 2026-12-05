@@ -116,6 +116,7 @@ export interface SceneDoc {
   chains: ChainSummary[];
   pendingItems: string[];
   tamperedMediaAnchorIndices?: number[];
+  cachedMedia?: { integrity: "ok" | "mismatch" | "missing" | "none"; digest?: string }[];
   hasPendingConfirmations: boolean;
   details: DetailDoc[];
 }
@@ -134,6 +135,7 @@ export interface LoadedWiki {
   rootDir: string;
   /** True when `wiki.config.yaml` exists on disk (or in the inspected Git tree), false when missing */
   configExists: boolean;
+  configDigest?: string;
   config: WikiConfig;
   domains: Map<string, DomainDoc>;
   scenes: Map<string, SceneDoc>;
@@ -535,6 +537,7 @@ export interface EvidenceCitationInput {
   ref?: string;
   sceneId?: string;
   handle?: string;
+  page?: number;
   quote?: string;
 }
 export type CitationIssueCode =

@@ -11,6 +11,10 @@ function restoreCrlf(page: string, cr: number[]) {
   return parts.join("") + page.slice(start);
 }
 
+export function rawPageText(page: string, entry?: SourcePageRawMapEntry) {
+  return entry ? (entry.lead ?? "") + restoreCrlf(page, entry.cr) + (entry.trail ?? "") : page;
+}
+
 export function matchCitationPage(
   page: string,
   pageNumber: number,
@@ -18,9 +22,8 @@ export function matchCitationPage(
   quote: string,
   locate: (text: string) => ReturnType<typeof findQuoteSpan>,
 ) {
-  const rawCore = entry ? restoreCrlf(page, entry.cr) : page;
   const lead = entry?.lead ?? "";
-  const fullRaw = lead + rawCore + (entry?.trail ?? "");
+  const fullRaw = rawPageText(page, entry);
   const raw = locate(fullRaw);
   if (!raw) return;
   const start = raw.charOffset;
@@ -39,7 +42,7 @@ export function matchCitationPage(
 
   const baseLeadOffset = entry.lead === undefined ? entry.leadTrim : 0;
   const lfOffset = (i: number) => {
-    const coreIdx = Math.max(0, Math.min(rawCore.length, i - lead.length));
+    const coreIdx = Math.max(0, Math.min(page.length + entry.cr.length, i - lead.length));
     return coreIdx - entry.cr.filter((c, j) => c + j < coreIdx).length;
   };
   return {

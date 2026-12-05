@@ -44,13 +44,20 @@ export function registerInspectionTools(
     {
       title: "Verify evidence citations",
       description:
-        "Check scene IDs, page references or anchor handles and contiguous verbatim quotes against delivered scenes.",
+        "Verify contiguous verbatim quotes against exact scenes and physical pages. Pass { sceneId, page, quote } or { ref: '<scene_id>#p<page_no>' | '<domainId>:<page_no>' | '[HANDLE]', quote }.",
       inputSchema: {
         citations: z.array(
           z.object({
             ref: z.string().optional(),
             sceneId: z.string().optional(),
             handle: z.string().optional(),
+            page: z
+              .number()
+              .int()
+              .min(1)
+              .max(1_000_000)
+              .optional()
+              .describe("1-based physical page number when paired with sceneId or handle"),
             quote: z.string().optional(),
           }),
         ),

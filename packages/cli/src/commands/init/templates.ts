@@ -28,6 +28,7 @@ export function buildBuiltinStarterFiles(
   const configuredRepos = options.repositories ?? (bare ? [] : defaultStarterRepos);
 
   const baseFiles: Record<string, string> = {
+    ".gitignore": ".olw/\n",
     "wiki.config.yaml": serializeWikiConfigYaml({
       version: 1,
       name: wikiName,

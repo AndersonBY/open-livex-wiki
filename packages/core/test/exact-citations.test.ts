@@ -2,10 +2,101 @@ import { expect, it } from "vitest";
 import {
   verifyEvidenceCitations,
   discoverScenes,
+  rowsHeader,
   evaluateRouteCoverage,
   tokenizeDiscoveryQuery,
 } from "../src/browser.js";
 import { scene, corpus } from "./discovery-fixture.js";
+
+it("binds SQL page IDs and typed pages to the physical frame, not a reproduced heading", () => {
+  const doc = scene("directory", "Directory", "", "docs");
+  const sibling = scene("other", "Other directory", "", "docs");
+  const quote = "原始目录：north wing";
+  const first = `Reprinted excerpt:\n\n## Page 2 (p.2)\n\n${quote}`;
+  const second = "Second physical page.";
+  const content = `# Source Pages\n<!-- olw-page-lengths: [${first.length},${second.length}] -->\n\n## Page 1 (p.1)\n\n${first}\n\n## Page 2 (p.2)\n\n${second}\n`;
+  doc.details.push({
+    name: "pages",
+    title: "Source Pages",
+    raw: content,
+    content,
+    frontmatter: {},
+    filePath: "",
+    relativePath: "pages.md",
+  });
+  for (const entry of [doc, sibling])
+    entry.frontmatter.sources = [{ source: "docs", path: "directory.md", pageCount: 2 }];
+  const verify = (input: Parameters<typeof verifyEvidenceCitations>[1][number]) =>
+    verifyEvidenceCitations([doc, sibling], [{ quote, ...input }]).results[0];
+  for (const page of [1, 2, 3]) {
+    for (const input of [{ sceneId: doc.id, page }, { ref: `${doc.id}#p${page}` }]) {
+      expect(verify(input)).toMatchObject(
+        page === 1
+          ? {
+              valid: true,
+              pageVerified: true,
+              normalizedPageRef: "docs:1",
+              resolvedSceneId: doc.id,
+            }
+          : { valid: false, pageVerified: false, issues: ["page_unverified"] },
+      );
+    }
+  }
+  for (const page of [0, -1, 1.5, NaN, Infinity])
+    expect(verify({ sceneId: doc.id, page })?.issues).toContain("unknown_reference");
+  for (const input of [
+    { sceneId: sibling.id, ref: `${doc.id}#p1` },
+    { page: 2, ref: `${doc.id}#p1` },
+    { sceneId: doc.id, page: 2, ref: "docs:1" },
+  ])
+    expect(verify(input)?.issues).toContain("conflicting_reference");
+  expect(verify({ ref: "docs:1", page: 1 })?.issues).toContain("ambiguous_reference");
+  expect(verify({ sceneId: doc.id, ref: `${sibling.id}#p2 docs:1` })?.issues).toContain(
+    "ambiguous_reference",
+  );
+  expect(verify({ ref: "directory.md", page: 1 })?.issues).toContain("filename_only_citation");
+});
+
+it.each([
+  ["N14.csv", ","],
+  ["R82.tsv", "\t"],
+])("grounds physical page citations in complete records from %s", (file, delimiter) => {
+  const doc = scene(file.slice(0, 3).toLowerCase(), file, "Markdown preview only", "docs");
+  doc.frontmatter.sources = [{ source: "docs", path: file }];
+  const header = ["Region", "Visits"].join(delimiter);
+  const row = ["North  Bay", "480"].join(delimiter);
+  const raw = `${rowsHeader}${header}\r\n${row}\r\n`;
+  doc.details.push({
+    name: "rows",
+    raw,
+    content: raw,
+    title: file,
+    filePath: "",
+    relativePath: "rows.md",
+    frontmatter: {},
+  });
+  for (const scope of [{ ref: `${doc.id}#p1` }, { sceneId: doc.id, page: 1 }]) {
+    const verify = (quote: string) =>
+      verifyEvidenceCitations([doc], [{ ...scope, quote }]).results[0];
+    for (const [quote, rowNumber, exactMatch] of [
+      [row, 1, true],
+      [header, 0, true],
+      ["North Bay", 1, false],
+    ] as const)
+      expect(verify(quote)).toMatchObject({
+        valid: true,
+        pageVerified: true,
+        exactMatch,
+        matchedLocation: { kind: "row", carrier: "rows_detail", rowNumber },
+      });
+    for (const quote of [row.slice(0, -1), row.replace("480", "481"), doc.content])
+      expect(verify(quote)).toMatchObject({
+        valid: false,
+        pageVerified: false,
+        issues: ["page_unverified"],
+      });
+  }
+});
 
 it("preserves timestamp and clock spans, including seconds and offsets", () => {
   for (const [raw, primary] of [

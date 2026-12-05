@@ -2,6 +2,7 @@ import { isMultiPageScene } from "./source-pages.js";
 import { findQuoteSpan } from "./citation-provenance.js";
 import { type AnchorHandleEntry, indexAnchorHandles } from "./coverage/anchor-handles.js";
 import {
+  matchesPhysicalPage,
   matchesWholeScene,
   singlePage,
   soleScenePageRef,
@@ -20,6 +21,7 @@ import type {
 
 const urls = /\b[\w+.-]+:\/\/\S+/g;
 const pageToken = /(?<![\w/-])([a-zA-Z][\w-]*):(\d+)(?![\w/-])/g;
+const sqlPageId = /^([^\s/#]+\/[^\s/#]+)#p([1-9]\d*)$/;
 function extractPageTokens(raw: string): string[] {
   const matches = raw.replace(urls, " ").matchAll(pageToken);
   return [...new Set(Array.from(matches, (m) => `${m[1]}:${Number(m[2])}`))];
@@ -129,6 +131,9 @@ export function verifyEvidenceCitations(
     let anchor: Anchor | undefined;
     const constraints: Set<string>[] = [];
     let pageKey: string | undefined;
+    let physicalPage = input.page;
+    if (physicalPage !== undefined && (!Number.isSafeInteger(physicalPage) || physicalPage < 1))
+      issue("unknown_reference");
     function identify(id: string | undefined) {
       if (!id || !scenes.has(id)) issue("unknown_reference");
       else constraints.push(new Set([id]));
@@ -153,6 +158,8 @@ export function verifyEvidenceCitations(
       item.matchedHandle = h;
     }
     function resolvePage(key: string, constrained = false) {
+      if (physicalPage !== undefined && Number(key.split(":")[1]) !== physicalPage)
+        issue("conflicting_reference");
       const ids = constrained ? pageOwners.all(key) : pageOwners.tiered(key);
       if (!ids?.size) issue("unknown_reference");
       else {
@@ -180,7 +187,15 @@ export function verifyEvidenceCitations(
       else issue("unknown_reference");
     }
     if (handle) resolveHandle(unwrap(handle));
-    if (ref) {
+    const pageId = ref && sqlPageId.exec(ref);
+    if (pageId) {
+      identify(pageId[1]);
+      const page = Number(pageId[2]);
+      if (!Number.isSafeInteger(page)) issue("unknown_reference");
+      if (physicalPage !== undefined && physicalPage !== page) issue("conflicting_reference");
+      physicalPage = page;
+      if (hasHandle(pageId[0])) issue("ambiguous_reference");
+    } else if (ref) {
       const tokens = extractPageTokens(ref);
       const clean = ref.replace(urls, " ").replace(pageToken, " ");
       const mentions = new Set(
@@ -189,6 +204,7 @@ export function verifyEvidenceCitations(
       let mentionsScene = false;
       for (const [word] of clean.matchAll(/[\w/#-]+/g)) {
         if (hasHandle(word)) mentions.add(word);
+        else if (sqlPageId.test(word)) issue("ambiguous_reference");
         else if (scenes.has(word)) mentionsScene = true;
         else for (const part of word.split("/")) if (hasHandle(part)) mentions.add(part);
       }
@@ -235,6 +251,11 @@ export function verifyEvidenceCitations(
     }
     const scene = item.resolvedSceneId && scenes.get(item.resolvedSceneId);
     if (scene && !item.issues.length) {
+      if (physicalPage !== undefined) {
+        const key = `${scene.domainId}:${physicalPage}`;
+        if (pageKey && pageKey !== key) issue("conflicting_reference");
+        item.normalizedPageRef = key;
+      }
       const sole = soleScenePageRef(scene);
       const range = anchor?.pageRange;
       if (item.normalizedPageRef && anchor) {
@@ -252,7 +273,17 @@ export function verifyEvidenceCitations(
       if (!item.issues.length) {
         if (allowed && !allowed.some((entry) => matchesEntry(entry, item)))
           issue("undelivered_scene");
-        if (quote !== undefined) verifyScopedQuote(scene, item, anchor, locate);
+        if (
+          physicalPage !== undefined &&
+          !matchesPhysicalPage(scene, physicalPage, quote, locate)
+        ) {
+          item.pageVerified = false;
+          issue("page_unverified");
+        } else if (quote !== undefined) {
+          verifyScopedQuote(scene, item, anchor, locate);
+          if (physicalPage !== undefined && item.sceneVerified && !item.pageVerified)
+            issue("page_unverified");
+        }
       }
     }
     if (quote === undefined && (options.requireQuote ?? true)) issue("missing_quote");

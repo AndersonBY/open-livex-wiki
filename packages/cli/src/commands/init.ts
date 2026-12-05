@@ -120,7 +120,7 @@ async function listFilesRecursively(baseDir: string, currentDir = baseDir): Prom
   const entries = await fs.readdir(currentDir, { withFileTypes: true });
   const files: string[] = [];
   for (const entry of entries) {
-    if (entry.name === ".git" || entry.name === "node_modules") {
+    if (entry.name === ".git" || entry.name === ".olw" || entry.name === "node_modules") {
       continue;
     }
     const absPath = path.join(currentDir, entry.name);

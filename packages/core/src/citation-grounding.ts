@@ -1,5 +1,5 @@
 import { type findQuoteSpan, rawSpan } from "./citation-provenance.js";
-import { verbatimSourceDoc } from "./verbatim-source.js";
+import { singlePageText, verbatimSourceDoc } from "./verbatim-source.js";
 import { isMultiPageScene, sourcePages, sourcePagesWithRawMap } from "./source-pages.js";
 import { matchCitationPage } from "./citation-page.js";
 import { findExactTableRecord, tableRecordAt, sceneTableSource } from "./tabular-query.js";
@@ -96,6 +96,35 @@ const prose = (s: SceneDoc) => [
 ];
 type QuoteMatch = (fields: (string | undefined)[]) => boolean;
 type Locate = (field: string, carrier?: "normalized_pages") => ReturnType<typeof findQuoteSpan>;
+
+export function matchesPhysicalPage(
+  scene: SceneDoc,
+  page: number,
+  quote: string | undefined,
+  locate: Locate,
+) {
+  if (scene.details.some((detail) => detail.name === "pages")) {
+    const framed = sourcePagesWithRawMap(scene);
+    const text = framed?.pages[page - 1];
+    return (
+      text !== undefined &&
+      (quote === undefined ||
+        !!matchCitationPage(text, page, framed?.rawMap?.[page - 1], quote, locate))
+    );
+  }
+  if (!isMultiPageScene(scene)) {
+    if (page !== 1) return false;
+    if (quote === undefined) return true;
+    if (sceneTableSource(scene)) return backedMatch(scene, quote, locate)?.location.kind === "row";
+    return !!locate(singlePageText(scene));
+  }
+  return (
+    scene.frontmatter.sources?.some((source) => page <= (source.pageCount ?? 0)) ||
+    scene.frontmatter.anchors?.some(
+      ({ pageRange }) => pageRange && pageRange[0] <= page && page <= pageRange[1],
+    )
+  );
+}
 
 function hasBacking(scene: SceneDoc) {
   return Boolean(verbatimSourceDoc(scene) || sourcePages(scene) || sceneTableSource(scene));

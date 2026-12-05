@@ -26,6 +26,7 @@ import { registerInspectionTools } from "./inspection-tools.js";
 import { registerReadTools } from "./read-tools.js";
 import { registerPdfTools } from "./pdf-tools.js";
 import { registerTableTools } from "./table-tools.js";
+import { createSqlCache, registerSqlTool } from "./sql-tools.js";
 import { READ_ONLY_ANNOTATIONS, textResult } from "./tool-result.js";
 
 export { computeWikiFingerprint, type WikiMcpCacheStats } from "./cache-fingerprint.js";
@@ -49,6 +50,7 @@ export const PROGRESSIVE_CONSUMPTION_INSTRUCTIONS = [
   "Open LiveX Wiki MCP Server (strictly read-only).",
   "Mandatory Consumption & Token-Efficiency Protocol:",
   "For large tabular scenes use query_table_rows or read_scene with rowQuery or rowRange.",
+  "Use query_wiki_sql for multi-hop ledgers, multi-voucher counts and sums, cross-table CSV/TSV joins or differences, and global aggregation. Verify final quotes and pages with verify_citations.",
   "1. Query Wiki BEFORE Grepping Code: Always call discover_domains / discover_scenes FIRST before scanning codebases with rg, grep, or broad file searches.",
   '2. Short Keyword Queries & Claim Decomposition: Pass 1-3 core domain, feature, or code-symbol keywords to query (e.g. "高超音速", "settings_api", "check-in"), NEVER full natural-language sentences. For multi-claim or multi-report audits, pass one focused sub-query per required claim/entity in queries: [...] (e.g. ["AX-12 throughput", "AX-12 power draw", "BX-24 throughput"]) rather than concatenating unrelated claims into one string.',
   "3. Catalog Overview Fast-Path (Stop Early!): When the user asks what domains/scenes the wiki covers, discover_domains() + discover_scenes() ALREADY gives the complete catalog — summarize directly and DO NOT call read_scene on every scene!",
@@ -147,7 +149,12 @@ function describeQueryLabel(query?: string, queries?: string[]): string | undefi
 
 export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServer {
   const resolvedWikiDir = path.resolve(options.wikiDir);
-  const { resolveWiki, getCacheStats, invalidateCache } = createWikiCache(resolvedWikiDir, options);
+  const sqlCache = createSqlCache();
+  const { resolveWiki, getCacheStats, invalidateCache } = createWikiCache(
+    resolvedWikiDir,
+    options,
+    sqlCache.clear,
+  );
 
   function resolveEffectiveReposDir(explicitReposDir?: string): string | undefined {
     const raw =
@@ -410,6 +417,8 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
 
   registerReadTools(server, resolveWiki, resolveEffectiveReposDir);
   registerTableTools(server, resolveWiki);
+  registerSqlTool(server, async () => sqlCache.get(await resolveWiki()));
+  server.server.onclose = () => sqlCache.clear();
   registerPdfTools(server, resolveWiki);
   registerInspectionTools(server, resolveWiki, resolveEffectiveReposDir);
 

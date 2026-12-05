@@ -70,7 +70,7 @@ export async function loadWiki(
     rootRealPath = resolvedRoot;
   }
 
-  const { config, configExists, configPath } = await loadWikiConfig(
+  const { config, configExists, configPath, configDigest } = await loadWikiConfig(
     resolvedRoot,
     rootRealPath,
     options,
@@ -101,6 +101,7 @@ export async function loadWiki(
     return {
       rootDir: resolvedRoot,
       configExists,
+      configDigest,
       config,
       domains,
       scenes,
@@ -113,6 +114,7 @@ export async function loadWiki(
     return {
       rootDir: resolvedRoot,
       configExists,
+      configDigest,
       config,
       domains,
       scenes,
@@ -136,6 +138,7 @@ export async function loadWiki(
     return {
       rootDir: resolvedRoot,
       configExists,
+      configDigest,
       config,
       domains,
       scenes,
@@ -334,6 +337,7 @@ export async function loadWiki(
   return {
     rootDir: resolvedRoot,
     configExists,
+    configDigest,
     config,
     domains,
     scenes,

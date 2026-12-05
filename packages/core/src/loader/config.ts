@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { parseSafeYaml } from "../frontmatter.js";
@@ -13,6 +14,7 @@ export async function loadWikiConfig(
 ) {
   let config: WikiConfig;
   let configExists = false;
+  let configDigest: string | undefined;
   const configPath = path.join(resolvedRoot, "wiki.config.yaml");
   if (await pathExists(configPath)) {
     if (!(await isRealpathStrictlyInside(rootRealPath, configPath))) {
@@ -37,6 +39,7 @@ export async function loadWikiConfig(
       if (isRegularConfig) {
         configExists = true;
         const rawConfig = await fs.readFile(configPath, "utf8");
+        configDigest = createHash("sha256").update(rawConfig).digest("hex");
         try {
           const parsedYaml = parseSafeYaml(rawConfig) ?? {};
           const validated = WikiConfigSchema.safeParse(parsedYaml);
@@ -76,5 +79,5 @@ export async function loadWikiConfig(
   } else {
     config = WikiConfigSchema.parse({ name: path.basename(resolvedRoot) || "wiki" });
   }
-  return { config, configExists, configPath };
+  return { config, configExists, configPath, configDigest };
 }

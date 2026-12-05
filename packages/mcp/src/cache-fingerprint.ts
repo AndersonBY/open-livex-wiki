@@ -49,6 +49,7 @@ async function collectMarkdownStats(
   rootDir: string,
   rootReal: string,
   currentDir: string,
+  currentReal: string,
   entries: string[],
   visitedRealDirs: Set<string>,
 ): Promise<void> {
@@ -59,54 +60,62 @@ async function collectMarkdownStats(
     return;
   }
 
-  for (const entry of dirEntries) {
-    if (entry.name.startsWith(".")) {
-      continue;
-    }
-    const absPath = path.join(currentDir, entry.name);
-    const relPosix = toPosixPath(path.relative(rootDir, absPath));
-    let entryReal: string;
-    try {
-      entryReal = await fs.realpath(absPath);
-    } catch {
-      entries.push(`broken:${relPosix}`);
-      continue;
-    }
-    if (!isStrictlyInsideReal(rootReal, entryReal)) {
-      entries.push(`escaped:${relPosix}`);
-      continue;
-    }
-
-    let isDir = entry.isDirectory();
-    let isFile = entry.isFile();
-    if (entry.isSymbolicLink()) {
+  await Promise.all(
+    dirEntries.map(async (entry) => {
+      if (entry.name.startsWith(".")) {
+        return;
+      }
+      const absPath = path.join(currentDir, entry.name);
+      const relPosix = toPosixPath(path.relative(rootDir, absPath));
+      let entryReal = path.join(currentReal, entry.name);
       try {
-        const targetStat = await fs.stat(entryReal);
-        isDir = targetStat.isDirectory();
-        isFile = targetStat.isFile();
+        if (entry.isSymbolicLink()) entryReal = await fs.realpath(absPath);
       } catch {
         entries.push(`broken:${relPosix}`);
-        continue;
+        return;
       }
-    }
+      if (!isStrictlyInsideReal(rootReal, entryReal)) {
+        entries.push(`escaped:${relPosix}`);
+        return;
+      }
 
-    if (isDir) {
-      const realKey = normalizeRealKey(entryReal);
-      if (visitedRealDirs.has(realKey)) {
-        entries.push(`cycle:${relPosix}`);
-        continue;
+      let isDir = entry.isDirectory();
+      let isFile = entry.isFile();
+      if (entry.isSymbolicLink()) {
+        try {
+          const targetStat = await fs.stat(entryReal);
+          isDir = targetStat.isDirectory();
+          isFile = targetStat.isFile();
+        } catch {
+          entries.push(`broken:${relPosix}`);
+          return;
+        }
       }
-      visitedRealDirs.add(realKey);
-      entries.push(`dir:${relPosix}`);
-      await collectMarkdownStats(rootDir, rootReal, absPath, entries, visitedRealDirs);
-    } else if (isFile && fingerprintedFile.test(entry.name)) {
-      try {
-        entries.push(`file:${relPosix}:${await statFingerprint(entryReal)}`);
-      } catch {
-        entries.push(`file:${relPosix}:missing`);
+
+      if (isDir) {
+        const realKey = normalizeRealKey(entryReal);
+        if (visitedRealDirs.has(realKey)) {
+          entries.push(`cycle:${relPosix}`);
+          return;
+        }
+        entries.push(`dir:${relPosix}`);
+        await collectMarkdownStats(
+          rootDir,
+          rootReal,
+          absPath,
+          entryReal,
+          entries,
+          new Set(visitedRealDirs).add(realKey),
+        );
+      } else if (isFile && fingerprintedFile.test(entry.name)) {
+        try {
+          entries.push(`file:${relPosix}:${await statFingerprint(entryReal)}`);
+        } catch {
+          entries.push(`file:${relPosix}:missing`);
+        }
       }
-    }
-  }
+    }),
+  );
 }
 
 /**
@@ -128,8 +137,8 @@ export async function computeWikiFingerprint(
   }
   const entries: string[] = [];
 
-  for (const relativePath of ["wiki.config.yaml", ...additionalMedia]) {
-    if (!isSafeContainedRelativePath(relativePath)) continue;
+  async function recordFile(relativePath: string) {
+    if (!isSafeContainedRelativePath(relativePath)) return;
     try {
       const real = await fs.realpath(path.join(resolvedRoot, relativePath));
       const metadata = isStrictlyInsideReal(rootReal, real)
@@ -141,26 +150,35 @@ export async function computeWikiFingerprint(
     }
   }
 
-  if (!isSafeContainedRelativePath(domainsDir)) {
-    entries.push(`dir:${toPosixPath(domainsDir)}:unsafe`);
-  } else {
-    const domainsRoot = path.resolve(resolvedRoot, domainsDir);
-    try {
-      const domainsReal = await fs.realpath(domainsRoot);
-      const domainsStat = await fs.stat(domainsReal);
-      if (domainsStat.isDirectory() && isStrictlyInsideReal(rootReal, domainsReal)) {
-        const visitedRealDirs = new Set<string>([normalizeRealKey(domainsReal)]);
-        entries.push(`dir:${toPosixPath(domainsDir)}`);
-        await collectMarkdownStats(resolvedRoot, rootReal, domainsRoot, entries, visitedRealDirs);
-      } else {
-        entries.push(`dir:${toPosixPath(domainsDir)}:invalid`);
+  async function recordDomains() {
+    if (!isSafeContainedRelativePath(domainsDir)) {
+      entries.push(`dir:${toPosixPath(domainsDir)}:unsafe`);
+    } else {
+      const domainsRoot = path.resolve(resolvedRoot, domainsDir);
+      try {
+        const domainsReal = await fs.realpath(domainsRoot);
+        const domainsStat = await fs.stat(domainsReal);
+        if (domainsStat.isDirectory() && isStrictlyInsideReal(rootReal, domainsReal)) {
+          const visitedRealDirs = new Set<string>([normalizeRealKey(domainsReal)]);
+          entries.push(`dir:${toPosixPath(domainsDir)}`);
+          await collectMarkdownStats(
+            resolvedRoot,
+            rootReal,
+            domainsRoot,
+            domainsReal,
+            entries,
+            visitedRealDirs,
+          );
+        } else {
+          entries.push(`dir:${toPosixPath(domainsDir)}:invalid`);
+        }
+      } catch {
+        entries.push(`dir:${toPosixPath(domainsDir)}:missing`);
       }
-    } catch {
-      entries.push(`dir:${toPosixPath(domainsDir)}:missing`);
     }
   }
-
-  entries.sort((a, b) => a.localeCompare(b));
+  await Promise.all([recordDomains(), ...["wiki.config.yaml", ...additionalMedia].map(recordFile)]);
+  entries.sort();
   return crypto.createHash("sha256").update(entries.join("\n")).digest("hex");
 }
 
@@ -181,7 +199,11 @@ function additionalMediaPaths(wiki: LoadedWiki): string[] {
   return [...paths].sort();
 }
 
-export function createWikiCache(resolvedWikiDir: string, options: { wiki?: LoadedWiki }) {
+export function createWikiCache(
+  resolvedWikiDir: string,
+  options: { wiki?: LoadedWiki },
+  onInvalidate?: (force?: boolean) => void,
+) {
   let cachedWiki: LoadedWiki | undefined = options.wiki;
   let cachedFingerprint: string | null = null;
   let cachedDomainsDir = options.wiki?.config.domainsDir ?? "domains";
@@ -207,6 +229,7 @@ export function createWikiCache(resolvedWikiDir: string, options: { wiki?: Loade
     cacheMisses += 1;
     loadCount += 1;
     const loaded = await loadWiki(resolvedWikiDir, { strict: false });
+    onInvalidate?.();
     cachedWiki = loaded;
     cachedDomainsDir = loaded.config.domainsDir;
     additionalMedia = additionalMediaPaths(loaded);
@@ -229,6 +252,7 @@ export function createWikiCache(resolvedWikiDir: string, options: { wiki?: Loade
       lastFingerprint: cachedFingerprint,
     }),
     invalidateCache: (): void => {
+      onInvalidate?.(true);
       if (!options.wiki) {
         cachedWiki = undefined;
       }

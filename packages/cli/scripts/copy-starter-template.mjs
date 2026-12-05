@@ -17,7 +17,7 @@ async function collectFiles(baseDir, currentDir = baseDir, acc = {}) {
   const entries = await fs.readdir(currentDir, { withFileTypes: true });
   entries.sort((a, b) => a.name.localeCompare(b.name));
   for (const entry of entries) {
-    if (entry.name === ".git" || entry.name === "node_modules") {
+    if (entry.name === ".git" || entry.name === ".olw" || entry.name === "node_modules") {
       continue;
     }
     const absPath = path.join(currentDir, entry.name);
@@ -47,6 +47,7 @@ async function main() {
   await fs.cp(sourceTemplateDir, destTemplateDir, {
     recursive: true,
     force: true,
+    filter: (file) => path.basename(file) !== ".olw",
   });
 
   const bundledFiles = await collectFiles(sourceTemplateDir);

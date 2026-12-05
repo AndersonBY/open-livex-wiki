@@ -122,7 +122,7 @@ flowchart TB
   subgraph Engine["Deterministic Toolkit (@open-livex-wiki/*)"]
     CORE["@open-livex-wiki/core (Zod Schemas, Discovery/RRF, Coverage Router, Validator, Diff-Impact, Gate)"]
     CLI["olw CLI (--json, Authoring, Coverage, Ingest-Docs, Linker, Graph Server)"]
-    MCP["@open-livex-wiki/mcp (13 Read-Only Stdio Tools)"]
+    MCP["@open-livex-wiki/mcp (14 Read-Only Stdio Tools)"]
     UI["@open-livex-wiki/graph-ui (Organic + Dependency Hierarchy SPA)"]
     EVAL["@open-livex-wiki/eval (4D Routing F1, All-Scenes Hit Rate, Escalation Calibration)"]
   end
@@ -211,7 +211,7 @@ open-livex-wiki/
 | --- | --- |
 | [`@open-livex-wiki/core`](./packages/core) | Sole authoritative implementation of OKF schemas (`domain-index/v1`, `scene-index/v1`, `infrastructure-index/v1`, `livex-graph/v1`), parallel sub-second `loadWiki`, designator-normalized & Corpus-IDF discovery with Multi-Query RRF, Tier-0 `evaluateRouteCoverage`, cycle-safe dependency traversal, Git & content-addressed `sources` (`sha256`) validation, `analyzeDiffImpact`, and `evaluateGovernanceGate`. |
 | [`open-livex-wiki`](./packages/cli) | `olw` CLI providing authoring scaffolds (`init --bare`, `domain new`, `scene new`, `ingest-docs`, `schema`), Tier-0 routing (`olw coverage`), cross-repo linking (`olw link`), human-readable reports, and deterministic `--json` outputs. |
-| [`@open-livex-wiki/mcp`](./packages/mcp) | Model Context Protocol server exposing 13 read-only tools (including `evaluate_route_coverage`, `detailName` reads, batch `read_scenes`, and a stat-fingerprinted wiki cache) with embedded progressive consumption prompts. |
+| [`@open-livex-wiki/mcp`](./packages/mcp) | Model Context Protocol server exposing 14 read-only tools (including `evaluate_route_coverage`, `detailName` reads, batch `read_scenes`, and a stat-fingerprinted wiki cache) with embedded progressive consumption prompts. |
 | [`@open-livex-wiki/graph-ui`](./packages/graph-ui) | Interactive light-theme knowledge graph SPA supporting **Organic** and **Dependency Hierarchy** layouts, `⌘K`/`Ctrl+K` search, health and staleness filters, and a Markdown detail drawer. |
 | [`@open-livex-wiki/eval`](./packages/eval) | Offline and CI evaluation suite computing 4-dimension (`domain`, `scene`, `repo`, `chain`) Precision/Recall/F1, **Normalized F1** across `fully_covered` vs. `partially_uncovered` task groups, strict `allExpectedScenesHitRate`, `escalationCalibration`, and consumption telemetry metrics. |
 
@@ -304,6 +304,7 @@ Every read and validation command supports `--json` for deterministic agent and 
 | `olw coverage [query]` | Tier-0 deterministic route coverage gate returning `fast_path` vs. `escalate_to_agent`, target/modality checks, and deterministic `evidenceHandles` | `--requests <json>`, `--queries <q...>`, `--targets <t...>`, `--modality <figure\|table\|section\|code...>`, `--top-k <n>`, `--min-confidence <n>`, `--domain <id>`, `--wiki <dir>`, `--json` |
 | `olw ingest-docs <inputPath>` | Import Markdown, text, CSV/TSV, PDF, DOCX, or a JSON manifest as SHA-256-pinned scenes | `--domain <id>`, `--source <sourceId>`, `--maintainers <csv>`, `--keep-edge "from->to"` (repeatable), `--preserve-unmarked-derived`, `--wiki <dir>`, `--json` |
 | `olw rows <sceneId>` | Read original CSV/TSV records by text or one-based row range | `--query <q>`, `--range <start:end>`, `--context <n>`, `--limit <n>`, `--wiki <dir>`, `--json` |
+| `olw sql [query]` | Query the rebuildable `.olw/query.sqlite` cache. SQL requires FTS5 and `setAuthorizer` (e.g. Node 24.10+); other commands do not. | `--schema`, `--param`, `--params-json`, `--max-rows`, `--in-memory`, `--rebuild`, `--build-only`, `--wiki`, `--json` |
 | `olw relations <sceneId>` | Follow dependencies or dependents. `both` and `undirected` follow either direction at each hop. | `--direction <both\|deps\|dependents\|undirected>` (default `"both"`), `--depth <n>` (default `"1"`), `--wiki <dir>`, `--json` |
 | `olw validate` | Validate frontmatter schemas, folder IDs, required sections, graph, Git anchors, and content-addressed `sources` (`sha256`) | `--strict`, `--check-anchors`, `--repos-dir <dir>` (or `OLW_REPOS_DIR`), `--wiki <dir>`, `--json` |
 | `olw gate` | Evaluate tiered Git governance gate (`auto_merge` \| `maintainer_review` \| `blocked`) | `--base <ref>` (`"HEAD~1"`), `--head <ref>` (`"HEAD"`), `--strict`, `--check-anchors`, `--repos-dir <dir>` (or `OLW_REPOS_DIR`), `--wiki <dir>`, `--json` |
@@ -354,7 +355,7 @@ olw eval logs --file examples/demo-wiki/eval/consumption-logs.json
 
 > **Fastest Setup for Business Code / QA Repos**: Run `olw link /path/to/your-app-repo --wiki /absolute/path/to/your-wiki [--repos-dir /path/to/repos]` to automatically configure `.codex/config.toml`, `.mcp.json`, `.agents/skills/wiki-consume/SKILL.md`, and an idempotent `<!-- open-livex-wiki:start -->` section inside your project's `AGENTS.md` without overwriting existing instructions.
 
-`olw mcp --wiki <path>` (or `packages/mcp/dist/stdio.js`) exposes **13 read-only tools** backed by a fast stat-fingerprinted wiki cache, annotated with `readOnlyHint: true` and embedded 5-step Progressive Consumption prompts:
+`olw mcp --wiki <path>` (or `packages/mcp/dist/stdio.js`) exposes **14 read-only tools** backed by a fast stat-fingerprinted wiki cache, annotated with `readOnlyHint: true` and embedded 5-step Progressive Consumption prompts:
 
 1. `discover_domains` — Compact one-line-per-domain catalog with aliases, scene counts, relevance scores, optional multi-query RRF (`queries`) & `limit`, match snippets, and automatic full-catalog fallback on zero-hit queries.
 2. `discover_scenes` — High-recall, sub-25ms inverted-index scene and infrastructure discovery supporting `domainId`, `query`, claim-decomposed multi-query RRF `queries`, `limit`, `kind`, CJK & alphanumeric designator normalization (`FFG-62` ↔ `FFG 62`), domain-local IDF weighting, numbered figure/table phrase preservation, and sub-scene pinpointing (`matchedChains`, `matchedDetails`, `matchedAnchors`).
@@ -369,6 +370,7 @@ olw eval logs --file examples/demo-wiki/eval/consumption-logs.json
 11. `verify_citations` — Check delivered scene, page, or anchor citations and their verbatim quotes.
 12. `query_table_rows` — Select CSV/TSV records by text or row range, with optional neighboring rows. `read_scene` also accepts `rowQuery` and `rowRange`. Its default 32,000-character view keeps the head and tail of a large table.
 13. Use `render_pdf_page` or `olw render-page <sceneId> --page 2 --out page.png` to inspect a physical PDF page. Rendering checks the recorded or supplied source SHA-256 and reports both the source and PNG digests.
+14. `query_wiki_sql` — Join CSV/TSV rows, count records across scenes, search full physical pages, or trace reference codes. Use `olw sql --schema` for columns and examples; verify final evidence with `verify_citations`.
 
 ### Claude Code (`.mcp.json` or CLI)
 

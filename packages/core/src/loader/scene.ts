@@ -23,28 +23,33 @@ export interface SceneTask {
   sceneDirEntry: Dirent;
 }
 
-async function cachedMediaMatches(
+async function inspectCachedMedia(
   root: string,
   rootRealPath: string,
   mediaPath: string,
   sha256: string,
-  hasIngestDigest: boolean,
-): Promise<boolean> {
+): Promise<NonNullable<SceneDoc["cachedMedia"]>[number]> {
   const file = path.resolve(root, mediaPath);
   if (!isSafeContainedRelativePath(mediaPath) || !isPathStrictlyInsideRoot(root, file))
-    return false;
+    return { integrity: "mismatch" };
   // Only an absent directory entry is optional for non-ingested scenes. A dangling link is invalid.
   try {
     await fs.lstat(file);
   } catch (error) {
-    return !hasIngestDigest && error instanceof Error && "code" in error && error.code === "ENOENT";
+    return {
+      integrity:
+        error instanceof Error && "code" in error && error.code === "ENOENT"
+          ? "missing"
+          : "mismatch",
+    };
   }
-  if (!(await isRealpathStrictlyInside(rootRealPath, file))) return false;
+  if (!(await isRealpathStrictlyInside(rootRealPath, file))) return { integrity: "mismatch" };
   try {
-    if (!(await fs.stat(file)).isFile()) return false;
-    return (await computeFileSha256(file)) === sha256.toLowerCase();
+    if (!(await fs.stat(file)).isFile()) return { integrity: "mismatch" };
+    const digest = await computeFileSha256(file);
+    return { integrity: digest === sha256.toLowerCase() ? "ok" : "mismatch", digest };
   } catch {
-    return false;
+    return { integrity: "mismatch" };
   }
 }
 
@@ -304,20 +309,16 @@ export async function loadScene(
   const { headings, chains, pending } = parseSceneMarkdownStructure(parsedMatter.content);
   const hasIngestDigest = Boolean(validation.data.sources?.some((s) => Boolean(s.ingestDigest)));
   const anchors = validation.data.anchors ?? [];
-  const matches = await Promise.all(
+  const cachedMedia = await Promise.all(
     anchors.map((a) =>
       a.mediaPath && a.mediaSha256
-        ? cachedMediaMatches(
-            resolvedRoot,
-            rootRealPath,
-            a.mediaPath,
-            a.mediaSha256,
-            hasIngestDigest,
-          )
-        : true,
+        ? inspectCachedMedia(resolvedRoot, rootRealPath, a.mediaPath, a.mediaSha256)
+        : { integrity: "none" as const },
     ),
   );
-  const tampered = matches.flatMap((valid, index) => (valid ? [] : [index]));
+  const tampered = cachedMedia.flatMap(({ integrity }, index) =>
+    integrity === "mismatch" || (hasIngestDigest && integrity === "missing") ? [index] : [],
+  );
   const mismatches = tampered.map(
     (index) => `Cached media SHA-256 mismatch for ${anchors[index]!.mediaPath}`,
   );
@@ -334,6 +335,7 @@ export async function loadScene(
     raw: rawScene,
     headings,
     chains,
+    ...(anchors.length && { cachedMedia }),
     ...(tampered.length && { tamperedMediaAnchorIndices: tampered }),
     pendingItems: tampered.length ? [...new Set([...pending.items, ...mismatches])] : pending.items,
     hasPendingConfirmations: pending.hasActiveItems || tampered.length > 0,

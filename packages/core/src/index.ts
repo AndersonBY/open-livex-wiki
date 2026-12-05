@@ -192,3 +192,4 @@ export type {
 export { indexAnchorHandles, allocateSceneAnchorHandles } from "./coverage/anchor-handles.js";
 export { sourceHeader, verbatimSourceDoc } from "./verbatim-source.js";
 export { catalogEntry, catalogLine } from "./scene-catalog.js";
+export * from "./sqlite/index.js";

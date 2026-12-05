@@ -1,6 +1,16 @@
+import { sceneTableSource } from "./tabular-query.js";
 import type { SceneDoc } from "./types.js";
 
 export const sourceHeader = "# Verbatim Source Document\n<!-- olw-generated-source: v1 -->\n\n";
+
+export function singlePageText(scene: SceneDoc) {
+  return (
+    verbatimSourceDoc(scene)?.text ??
+    sceneTableSource(scene)?.text ??
+    scene.details.find((detail) => detail.name === "source")?.content ??
+    scene.content
+  );
+}
 
 export function verbatimSourceDoc(scene: SceneDoc) {
   const detail = scene.details.find((d) => d.name === "source");

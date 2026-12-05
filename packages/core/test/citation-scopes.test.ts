@@ -297,7 +297,7 @@ it("requires exact page prose for spanning figures and rejects sibling-only capt
     caption: "Span caption.",
   });
   doc.chains[0]!.markdown += "\n- **Figure**: [FIG-2] `alpha` (p.2) — Opening totals.";
-  const verify = (input: { handle?: string; ref?: string; quote: string }) =>
+  const verify = (input: { handle?: string; ref?: string; page?: number; quote: string }) =>
     verifyEvidenceCitations(corpus(doc), [input]).results[0];
   expect(verify({ handle: "FIG-303", quote: "Span caption." })).toMatchObject({
     valid: true,
@@ -320,6 +320,21 @@ it("requires exact page prose for spanning figures and rejects sibling-only capt
     pageVerified: false,
   });
   doc.chains[0]!.markdown += "\nSpan caption.";
+  expect(verify({ handle: "FIG-303", page: 2, quote: "Opening totals." })).toMatchObject({
+    valid: false,
+    pageVerified: false,
+  });
+  expect(verify({ handle: "FIG-303", page: 2, quote: "Span caption." })).toMatchObject({
+    valid: true,
+    pageVerified: true,
+  });
+  expect(verify({ handle: "FIG-303", page: 3, quote: "Span caption." })).toMatchObject({
+    valid: false,
+    pageVerified: false,
+  });
+  expect(verify({ handle: "FIG-303", page: 1, quote: "Span caption." })?.issues).toContain(
+    "conflicting_reference",
+  );
   expect(verify({ handle: "FIG-303", ref: "library:2", quote: "Span caption." })).toMatchObject({
     valid: true,
     pageVerified: true,

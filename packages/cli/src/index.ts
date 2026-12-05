@@ -43,6 +43,7 @@ import {
 import { runMcpCommand } from "./commands/mcp.js";
 import { registerRenderPageCommand } from "./commands/render-page.js";
 import { registerRowsCommand } from "./commands/rows.js";
+import { registerSqlCommand } from "./commands/sql.js";
 import { registerReferenceCommands } from "./commands/refs.js";
 import { runRelationsCommand } from "./commands/relations.js";
 import {
@@ -99,6 +100,7 @@ const KNOWN_TOP_LEVEL_ARGS = new Set([
   "relations",
   "refs",
   "rows",
+  "sql",
   "render-page",
   "verify-citations",
   "validate",
@@ -553,6 +555,7 @@ export function createProgram(ctx?: CliContext): Command {
 
   registerReferenceCommands(program, context);
   registerRowsCommand(program, context);
+  registerSqlCommand(program, context);
   registerRenderPageCommand(program, context);
   return program;
 }
