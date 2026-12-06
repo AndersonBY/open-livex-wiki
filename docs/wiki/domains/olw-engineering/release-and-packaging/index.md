@@ -1,0 +1,73 @@
+---
+schema: scene-index/v1
+sceneId: release-and-packaging
+title: Release Gates, Version Sync & Topological npm Publishing
+aliases:
+  - publish-pipeline
+  - version-bump
+  - pack-verify
+summary: Seven-gate verification pipeline (including self-hosted docs/wiki anchor check), 6-manifest + 3-constant version sync, standalone tarball smoke check, and topological 5-package npm release.
+maintainers:
+  - AndersonBY
+confidence: 0.95
+confidenceBreakdown:
+  architecture: 0.95
+  chain: 0.95
+  config: 0.95
+  experiment: 0.95
+dependsOn:
+  - olw-architecture/core-contracts
+  - olw-architecture/mcp-and-cli
+  - olw-architecture/graph-ui-and-eval
+repositories:
+  - repo: AndersonBY/open-livex-wiki
+    gitUrl: https://github.com/AndersonBY/open-livex-wiki.git
+    branch: main
+    commitId: c38fcb9
+    paths:
+      - scripts/bump-version.mjs
+      - scripts/publish-packages.mjs
+      - scripts/pack-verify.mjs
+      - .github/workflows/ci.yml
+      - .github/workflows/release-npm.yml
+anchors:
+  - repo: AndersonBY/open-livex-wiki
+    file: scripts/bump-version.mjs
+    symbol: PACKAGE_JSON_PATHS
+    kind: config
+  - repo: AndersonBY/open-livex-wiki
+    file: scripts/publish-packages.mjs
+    symbol: PUBLISH_ORDER
+    kind: config
+  - repo: AndersonBY/open-livex-wiki
+    file: .github/workflows/ci.yml
+    symbol: verify
+    kind: config
+  - repo: AndersonBY/open-livex-wiki
+    file: .github/workflows/release-npm.yml
+    symbol: publish
+    kind: config
+---
+
+## 1. Business Background
+
+`open-livex-wiki` ships 5 interdependent public npm packages from a single pnpm workspace. Any version skew, broken `workspace:*` rewrite, missing bundled template, or Node runtime mismatch breaks fresh `npx open-livex-wiki` installations.
+
+## 2. Change History
+
+- **v0.4.0 (`aca111b`, `c38fcb9`)**: Upgraded CI and release workflows to Node 24 (required by `node:sqlite` `setAuthorizer` tests), verified 6 release gates plus `DRY_RUN=true` preflight, and published all 5 packages via tag `v0.4.0`.
+
+## 3. Chain Details
+
+### Chain 1: Mandatory Pre-Release Verification & Version Synchronization
+- Every release candidate must pass: `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm test`, `pnpm demo:verify`, `pnpm pack:verify`, and `olw validate --wiki docs/wiki --strict --check-anchors`.
+- `pnpm version:bump <semver>` (`scripts/bump-version.mjs`) updates all 6 `package.json` manifests (`PACKAGE_JSON_PATHS`) plus the 3 hardcoded runtime version constants (`CLI_VERSION`, `MCP_PACKAGE_VERSION`, `EVAL_PACKAGE_VERSION`).
+
+### Chain 2: Topological Tag-Triggered npm Release
+- Pushing an annotated `v<semver>` tag triggers `.github/workflows/release-npm.yml` on Node 24 / pnpm 11.
+- `scripts/publish-packages.mjs` checks tag-to-manifest alignment, skips already-published versions idempotently, and publishes in strict `PUBLISH_ORDER`: `@open-livex-wiki/core` -> `@open-livex-wiki/eval` -> `@open-livex-wiki/graph-ui` -> `@open-livex-wiki/mcp` -> `open-livex-wiki`, then creates the GitHub Release via `gh release create`.
+- Before pushing a release tag, run `DRY_RUN=true GITHUB_REF_NAME=v<semver> node scripts/publish-packages.mjs` locally as a dry-run preflight.
+
+## 4. Pending Confirmations
+
+None

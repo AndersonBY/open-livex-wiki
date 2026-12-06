@@ -1,0 +1,67 @@
+---
+schema: scene-index/v1
+sceneId: graph-ui-and-eval
+title: Static Graph Viewer & Routing Eval Harness
+aliases:
+  - graph-ui-viewer
+  - routing-eval
+  - consumption-telemetry
+summary: Static React/Cytoscape dependency graph SPA (Organic + Hierarchy layouts) and 4D routing Precision/Recall/F1 evaluation harness.
+maintainers:
+  - AndersonBY
+confidence: 0.95
+confidenceBreakdown:
+  architecture: 0.95
+  chain: 0.95
+  config: 0.95
+  experiment: 0.95
+dependsOn:
+  - olw-architecture/core-contracts
+repositories:
+  - repo: AndersonBY/open-livex-wiki
+    gitUrl: https://github.com/AndersonBY/open-livex-wiki.git
+    branch: main
+    commitId: c38fcb9
+    paths:
+      - packages/graph-ui/src/
+      - packages/eval/src/
+anchors:
+  - repo: AndersonBY/open-livex-wiki
+    file: packages/graph-ui/src/index.ts
+    symbol: getGraphUiDistDir
+    kind: function
+  - repo: AndersonBY/open-livex-wiki
+    file: packages/graph-ui/src/index.ts
+    symbol: computeHierarchyLayout
+    kind: function
+  - repo: AndersonBY/open-livex-wiki
+    file: packages/eval/src/index.ts
+    symbol: evaluateRouting
+    kind: function
+  - repo: AndersonBY/open-livex-wiki
+    file: packages/eval/src/index.ts
+    symbol: analyzeConsumptionLogs
+    kind: function
+---
+
+## 1. Business Background
+
+`@open-livex-wiki/graph-ui` renders `graph.json` as a static zero-backend web bundle (served by `olw graph serve` or deployed to GitHub Pages). `@open-livex-wiki/eval` quantifies wiki routing accuracy and consumption telemetry so teams can measure knowledge coverage objectively.
+
+## 2. Change History
+
+- **v0.1.0–v0.4.0**: Dual-layout Cytoscape viewer (Organic force layout + domain-grouped Dependency Hierarchy layout), lazy Markdown drawer fetching, and 4D F1 routing eval with `fully_covered` vs `partially_uncovered` coverage splitting.
+
+## 3. Chain Details
+
+### Chain 1: Graph UI Build & Browser-Safe Core Consumption
+- `packages/graph-ui` builds both the static Vite SPA (`dist/`) and the Node helper entry (`dist-lib/index.js` exporting `getGraphUiDistDir`) consumed by `packages/cli` (`olw graph build` / `olw graph serve`).
+- All browser code in `graph-ui` MUST import core types and helpers solely via `@open-livex-wiki/core/browser`, keeping the production Vite bundle completely free of Node built-ins.
+
+### Chain 2: 4D Routing Evaluation & Consumption Telemetry
+- `evaluateRouting` scores predictions across `domain`, `scene`, `repo`, and `chain` dimensions, partitioning tasks against the live wiki catalog into `fully_covered` vs `partially_uncovered` slices.
+- `analyzeConsumptionLogs` aggregates hit rates, adoption rates, and mismatch breakdowns into Markdown and JSON reports.
+
+## 4. Pending Confirmations
+
+None

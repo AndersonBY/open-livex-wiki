@@ -23,6 +23,7 @@
     "lint:fix": "biome check --write .",
     "test": "vitest run",
     "demo:verify": "node scripts/demo-verify.mjs",
+    "wiki:validate": "node packages/cli/dist/bin.js validate --wiki docs/wiki --strict --check-anchors",
     "pack:verify": "node scripts/pack-verify.mjs",
     "version:bump": "node scripts/bump-version.mjs"
   },

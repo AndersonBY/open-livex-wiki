@@ -1,0 +1,58 @@
+---
+schema: infrastructure-index/v1
+sceneId: core-contracts
+title: Core OKF Schemas, Loader & Browser Boundary
+aliases:
+  - okf-schemas
+  - browser-boundary
+  - validator-anchors
+summary: Single source of truth for OKF Zod schemas, wiki loading, strict validation, anchor resolution, and the Node-vs-Browser export split.
+maintainers:
+  - AndersonBY
+confidence: 0.95
+dependsOn: []
+repositories:
+  - repo: AndersonBY/open-livex-wiki
+    gitUrl: https://github.com/AndersonBY/open-livex-wiki.git
+    branch: main
+    commitId: c38fcb9
+    paths:
+      - packages/core/src/schemas.ts
+      - packages/core/src/browser.ts
+      - packages/core/src/validator.ts
+      - packages/core/src/validator/source-resolver.ts
+anchors:
+  - repo: AndersonBY/open-livex-wiki
+    file: packages/core/src/schemas.ts
+    symbol: WikiConfigSchema
+    kind: interface
+  - repo: AndersonBY/open-livex-wiki
+    file: packages/core/src/browser.ts
+    symbol: exportJsonSchemas
+    kind: function
+  - repo: AndersonBY/open-livex-wiki
+    file: packages/core/src/validator.ts
+    symbol: validateWiki
+    kind: function
+  - repo: AndersonBY/open-livex-wiki
+    file: packages/core/src/validator/source-resolver.ts
+    symbol: resolveLocalRepoDir
+    kind: function
+---
+
+## Shared Foundation Contract
+
+`packages/core` is the sole authoritative definition of OKF frontmatter schemas, directory loading, validation, dependency graph traversal, diff-impact analysis, and governance gates. Downstream packages (`cli`, `mcp`, `graph-ui`, `eval`) MUST import contracts from `@open-livex-wiki/core` rather than duplicating schemas.
+
+## Non-Negotiable Invariants
+
+1. **Browser Entry Purity (`packages/core/src/browser.ts`)**:
+   - `@open-livex-wiki/core/browser` is bundled into `@open-livex-wiki/graph-ui` by Vite.
+   - It MUST NOT import Node-only built-ins (`node:fs`, `node:child_process`, `node:sqlite`, or `./sqlite/*`). Any Node-only export belongs exclusively in `packages/core/src/index.ts`.
+2. **POSIX Logical Paths**:
+   - All canonical IDs (`<domainId>/<sceneId>`), relative Markdown paths, and `graph.json` paths MUST use `/` on Windows and POSIX hosts alike.
+3. **Path Containment & Repo Identity Guards**:
+   - `domainsDir` and `reposDir` lookups reject absolute paths, drive prefixes, and `..` escapes (`isSafeContainedRelativePath`).
+   - `resolveLocalRepoDir` validates `.git/config` origin remotes against declared network `gitUrl` keys (`hasConflictingOriginRemote`) to prevent cross-repo spoofing.
+4. **Governance Gate Strictness**:
+   - Edits to `domain-index/v1` and `infrastructure-index/v1` are never `auto_merge`; they always escalate to `maintainer_review`.

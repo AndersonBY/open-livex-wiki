@@ -1,0 +1,75 @@
+---
+schema: scene-index/v1
+sceneId: mcp-and-cli
+title: MCP Server & CLI Adapter Layer
+aliases:
+  - olw-mcp
+  - olw-cli
+  - tuple-free-mcp
+summary: Read-only 14-tool MCP server (with tuple-free Zod schemas and persistent SQL cache) and the olw Commander CLI entrypoint.
+maintainers:
+  - AndersonBY
+confidence: 0.95
+confidenceBreakdown:
+  architecture: 0.95
+  chain: 0.95
+  config: 0.95
+  experiment: 0.95
+dependsOn:
+  - olw-architecture/core-contracts
+  - olw-architecture/sqlite-analytical-engine
+  - olw-architecture/citation-grounding
+repositories:
+  - repo: AndersonBY/open-livex-wiki
+    gitUrl: https://github.com/AndersonBY/open-livex-wiki.git
+    branch: main
+    commitId: c38fcb9
+    paths:
+      - packages/mcp/src/
+      - packages/cli/src/
+anchors:
+  - repo: AndersonBY/open-livex-wiki
+    file: packages/mcp/src/server.ts
+    symbol: PROGRESSIVE_CONSUMPTION_INSTRUCTIONS
+    kind: config
+  - repo: AndersonBY/open-livex-wiki
+    file: packages/mcp/src/sql-tools.ts
+    symbol: createSqlCache
+    kind: function
+  - repo: AndersonBY/open-livex-wiki
+    file: packages/mcp/src/sql-tools.ts
+    symbol: registerSqlTool
+    kind: function
+  - repo: AndersonBY/open-livex-wiki
+    file: packages/cli/src/index.ts
+    symbol: CLI_VERSION
+    kind: config
+  - repo: AndersonBY/open-livex-wiki
+    file: packages/cli/src/commands/sql.ts
+    symbol: registerSqlCommand
+    kind: function
+---
+
+## 1. Business Background
+
+`packages/mcp` and `packages/cli` are thin, agent-agnostic adapters over `@open-livex-wiki/core`. Neither package may re-implement core schema validation, SQL security guards, or citation matching.
+
+## 2. Change History
+
+- **v0.3.1 (`d46fed3`)**: Replaced all `z.tuple(...)` inputs in MCP tool schemas with `{ start, end }` objects and arrays to maintain compatibility with strict JSON Schema MCP clients.
+- **v0.4.0 (`aca111b`)**: Added `olw sql` CLI command and the 14th MCP tool `query_wiki_sql` backed by a fingerprint-synchronized read-only SQLite handle with automatic in-memory fallback on read-only filesystems (`EACCES`/`EPERM`/`EROFS`).
+
+## 3. Chain Details
+
+### Chain 1: MCP Read-Only Tool Surface & Cache Synchronization
+- `packages/mcp/src/server.ts` mounts 14 strictly read-only tools (`READ_ONLY_ANNOTATIONS`) and broadcasts `PROGRESSIVE_CONSUMPTION_INSTRUCTIONS` enforcing progressive discovery, bounded relation expansion, SQL aggregation, and citation verification.
+- Every MCP tool input schema MUST stay tuple-free (never emit JSON Schema `prefixItems` via `z.tuple(...)`) so strict tool-calling clients accept all 14 tool definitions.
+- `createSqlCache()` shares invalidation lifecycle with `createWikiCache`, keeping one persistent read-only SQLite handle warm while rebuilding automatically whenever wiki files change.
+
+### Chain 2: CLI Dispatch & Starter Template Bundling
+- `packages/cli/src/index.ts` registers top-level `olw` commands (`init`, `discover`, `relations`, `validate`, `gate`, `diff-impact`, `sql`, `rows`, `verify-citations`, `graph`, `eval`, `link`, `mcp`, etc.) with deterministic `--json` output.
+- During `packages/cli` build (`scripts/copy-starter-template.mjs`), `templates/wiki-starter/` (including `.gitignore` ignoring `.olw/`) is copied into `dist/templates/` so standalone npm installs execute `olw init` without workspace paths.
+
+## 4. Pending Confirmations
+
+None

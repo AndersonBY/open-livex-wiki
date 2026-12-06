@@ -56,6 +56,9 @@ jobs:
       - name: Verify demo wiki end-to-end
         run: pnpm demo:verify
 
+      - name: Validate self-hosted architecture wiki
+        run: pnpm wiki:validate
+
       - name: Verify standalone npm tarballs
         run: pnpm pack:verify
 
