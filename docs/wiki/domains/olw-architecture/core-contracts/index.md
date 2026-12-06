@@ -15,7 +15,7 @@ repositories:
   - repo: AndersonBY/open-livex-wiki
     gitUrl: https://github.com/AndersonBY/open-livex-wiki.git
     branch: main
-    commitId: c38fcb9
+    commitId: 020f183
     paths:
       - packages/core/src/schemas.ts
       - packages/core/src/browser.ts

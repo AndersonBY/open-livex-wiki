@@ -1,6 +1,6 @@
 {
   "name": "@open-livex-wiki/eval",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Routing evaluation harness (4D Precision/Recall/F1 + coverage-split analysis) and consumption telemetry reporter.",
   "author": "AndersonBY",
   "license": "MIT",

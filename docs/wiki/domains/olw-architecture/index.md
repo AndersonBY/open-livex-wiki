@@ -15,4 +15,4 @@ maintainers:
 
 - **Owns**: Authoritative cross-package invariants across `packages/core`, `packages/cli`, `packages/mcp`, `packages/graph-ui`, and `packages/eval`.
 - **Does Not Own**: CI release automation, tarball smoke verification, and version bumping (owned by `olw-engineering`).
-- **In-Repo Governance Note**: Scene `commitId` baselines are refreshed on release milestones (`v0.4.0` = `c38fcb9`), while every PR verifies live file and symbol anchors via `olw validate --wiki docs/wiki --strict --check-anchors`.
+- **In-Repo Governance Note**: Scene `commitId` baselines are refreshed on release milestones (`v0.5.0` = `020f183`), while every PR verifies live file and symbol anchors via `olw validate --wiki docs/wiki --strict --check-anchors`.
