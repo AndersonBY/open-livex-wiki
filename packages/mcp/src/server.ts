@@ -3,8 +3,6 @@ import process from "node:process";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
-  catalogEntry,
-  catalogLine,
   discoverDomains,
   discoverScenes,
   evaluateRouteCoverage,
@@ -20,6 +18,7 @@ import { escapeUntrustedBoundaryTags, wrapUntrustedWikiContent } from "./content
 import {
   formatDomainDiscoveryLine,
   formatRouteCoverageReport,
+  formatSceneCatalogLine,
   formatSceneDiscoveryLine,
   formatWikiHealthWarning,
 } from "./formatters.js";
@@ -67,7 +66,7 @@ export const PROGRESSIVE_CONSUMPTION_INSTRUCTIONS = [
   "1. Query Wiki BEFORE Grepping Code: Always call discover_domains / discover_scenes FIRST before scanning codebases with rg, grep, or broad file searches.",
   '2. Short Keyword Queries & Claim Decomposition: Pass 1-3 core domain, feature, or code-symbol keywords to query (e.g. "高超音速", "settings_api", "check-in"), NEVER full natural-language sentences. For multi-claim or multi-report audits, pass one focused sub-query per required claim/entity in queries: [...] (e.g. ["AX-12 throughput", "AX-12 power draw", "BX-24 throughput"]) rather than concatenating unrelated claims into one string.',
   "3. Catalog Overview Fast-Path (Stop Early!): When the user asks what domains/scenes the wiki covers, discover_domains() + discover_scenes() ALREADY gives the complete catalog — summarize directly and DO NOT call read_scene on every scene!",
-  "4. Tier-0 Route Gate: For factual/report questions, call evaluate_route_coverage once. Always parse file, report, page and modality references into requests: [...]. Attach pages, everyPage, modalities and visualHint to each item. Use queries for claim-decomposed discovery. Decision fast_path => answer from the listed scenes/evidence handles; escalate_to_agent => treat Missing Targets/Modalities as knowledge gaps and investigate live sources instead of guessing.",
+  "4. Tier-0 Route Gate: For factual/report questions, call evaluate_route_coverage once. Always parse file, report, page and modality references into requests: [...]. Attach pages, everyPage, modalities and visualHint to each item. Use queries for claim-decomposed discovery. Decision fast_path => answer from the listed scenes/evidence handles; escalate_to_agent => coverage checks scene metadata/anchors only, so search verbatim pages/table_rows via query_wiki_sql (when present) and verify live sources BEFORE concluding gaps are absent.",
   "5. Targeted Deep Read & Local Checkout Paths: Call read_scene (or batch read_scenes for 2-10 scenes) ONLY on the 1-3 task-relevant scenes; use chainId or detailName (sibling detail doc, from matchedChains/matchedDetails) to read just the pinpointed part. Expand direct dependsOn via get_relations (with a visited list and bounded depth), and use the reported localPath on Repositories/Sources to verify exact files (Assertion -> Live Evidence -> Verdict; never blind-crawl parent directories like '..' or drive roots!).",
   "6. Baseline Drift & Diff-Impact Fast-Path: Whenever checking what changed since the wiki's baseline commitIds, repository freshness, or direct/indirect scene blast radius, call analyze_diff_impact FIRST in 1 deterministic call instead of manually looping git rev-parse/git log across repositories.",
   "Citation & Verbatim Numeric/Unit Guardrail: Cite evidence with the exact [handle] labels (e.g. [FIG-1], [SEC-2]), assetId, and pageRange verbatim, and preserve every scopeNote qualifier — never broaden a figure/section claim beyond its scopeNote. Whenever citing financial, engineering, or statistical numbers across unit systems (e.g. million/billion -> 亿/万), ALWAYS retain the verbatim source figure and unit alongside any conversion (e.g. $250 million (2.5 亿美元); 1,000 million = 1 billion = 10 亿) so 10x unit slips never occur silently.",
@@ -192,6 +191,11 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
     PROGRESSIVE_CONSUMPTION_INSTRUCTIONS,
   );
   const compact = plan.compact;
+  const hasCorpusCaps = Boolean(
+    capabilities &&
+      (capabilities.hasPages || capabilities.hasTables || capabilities.hasEvidenceSources),
+  );
+  const hasRepoCaps = Boolean(capabilities?.hasRepositories);
 
   const sqlCache = createSqlCache();
   const { resolveWiki, getCacheStats, invalidateCache } = createWikiCache(
@@ -348,13 +352,16 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
   );
 
   // 2. discover_scenes (Level-2 Discovery)
+  const DEFAULT_INLINE_ANCHOR_SCENE_LIMIT = 8;
   server.registerTool(
     "discover_scenes",
     {
       title: "Discover Scenes (Level-2)",
       description: compact
-        ? "List scenes/infrastructure by domainId or 1-3 short keywords (view='catalog' for compact 1-line entries)."
-        : "Step 2 of 5 (Progressive Consumption): List scenes and/or shared infrastructure entries for candidate domain(s) or a concise 1-3 keyword query.",
+        ? hasRepoCaps
+          ? "Search scenes/infrastructure by 1-3 short keywords or domainId (pass limit=5-8); returns verified code anchors (repo:file#symbol) and dependsOn targets."
+          : "List scenes/infrastructure by domainId or 1-3 short keywords (view='catalog' for compact 1-line entries)."
+        : "Step 2 of 5 (Progressive Consumption): List scenes and/or shared infrastructure entries for candidate domain(s) or a concise 1-3 keyword query, with inline code anchors and dependsOn targets on focused matches.",
       inputSchema: {
         ...relationInputs,
         domainId: z
@@ -383,14 +390,24 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
           .optional()
           .describe(
             compact
-              ? "'full' (default) | 'catalog'"
+              ? hasRepoCaps
+                ? "'full' (default, summaries & anchors) | 'catalog' (compact 1-line)"
+                : "'full' (default) | 'catalog'"
               : "Output view: 'full' (default) or 'catalog' (compact 1-line-per-scene catalog, up to 500 scenes)",
+          ),
+        includeAnchors: z
+          .boolean()
+          .optional()
+          .describe(
+            compact
+              ? "Include inline code anchors & deps (default: true when <= 8 matches)"
+              : "Include compact inline code anchors (repo:file#symbol) and dependsOn scene IDs on matched scenes (default: true when <= 8 scenes match)",
           ),
         limit: z.number().int().positive().max(500).optional(),
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ domainId, query, kind, queries, view, limit, ...relations }) => {
+    async ({ domainId, query, kind, queries, view, includeAnchors, limit, ...relations }) => {
       if (view !== "catalog" && limit !== undefined && limit > 100)
         return textResult("Full discovery limit must be at most 100.", true);
       const wiki = await resolveWiki();
@@ -404,6 +421,8 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
       });
       const trimmedDomain = domainId?.trim();
       const trimmedQuery = describeQueryLabel(query, queries);
+      const shouldIncludeAnchors =
+        includeAnchors ?? scenes.length <= DEFAULT_INLINE_ANCHOR_SCENE_LIMIT;
 
       const lines: string[] = [
         `Scenes matched: ${scenes.length}/${wiki.scenes.size}${trimmedDomain ? ` (domain: ${escapeUntrustedBoundaryTags(trimmedDomain)})` : ""}`,
@@ -418,7 +437,9 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
           [
             ...lines,
             wrapUntrustedWikiContent(
-              scenes.map((s) => catalogLine(catalogEntry(wiki.scenes.get(s.id)!))).join("\n"),
+              scenes
+                .map((s) => formatSceneCatalogLine(wiki.scenes.get(s.id)!, shouldIncludeAnchors))
+                .join("\n"),
             ),
           ].join("\n"),
         );
@@ -426,12 +447,19 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
         if (trimmedDomain && trimmedQuery && wiki.domains.has(trimmedDomain)) {
           const domainScenes = discoverScenes(wiki, { domainId: trimmedDomain, kind });
           if (domainScenes.length > 0) {
+            const includeFallbackAnchors =
+              includeAnchors ?? domainScenes.length <= DEFAULT_INLINE_ANCHOR_SCENE_LIMIT;
             lines.push(
               `0 matches in domain "${escapeUntrustedBoundaryTags(trimmedDomain)}" for "${escapeUntrustedBoundaryTags(trimmedQuery)}". Scenes in this domain (${domainScenes.length}):`,
             );
             const fallbackSceneLines = [
               `Wiki: ${wiki.config.name}`,
-              ...domainScenes.map((s) => formatSceneDiscoveryLine(s)),
+              ...domainScenes.map((s) =>
+                formatSceneDiscoveryLine(s, {
+                  sceneDoc: wiki.scenes.get(s.id),
+                  includeAnchors: includeFallbackAnchors,
+                }),
+              ),
             ];
             lines.push("");
             lines.push(wrapUntrustedWikiContent(fallbackSceneLines.join("\n")));
@@ -473,7 +501,12 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
       } else {
         const sceneLines: string[] = [
           `Wiki: ${wiki.config.name}`,
-          ...scenes.map((s) => formatSceneDiscoveryLine(s)),
+          ...scenes.map((s) =>
+            formatSceneDiscoveryLine(s, {
+              sceneDoc: wiki.scenes.get(s.id),
+              includeAnchors: shouldIncludeAnchors,
+            }),
+          ),
         ];
         lines.push("");
         lines.push(wrapUntrustedWikiContent(sceneLines.join("\n")));
@@ -583,8 +616,10 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
       {
         title: "Evaluate Route Coverage (Tier-0 Gate)",
         description: compact
-          ? "Check whether the wiki covers target entities/features at sufficient confidence; returns fast_path or escalate_to_agent with missingTargets and matchedScenes."
-          : "Deterministic Tier-0 gate: checks whether the wiki covers every target entity/designator and required target-x-section evidence modality (figure/table/section/code) at sufficient confidence. Always populate requests: [...] using your language understanding when the user references files, reports, pages, or visual modalities. For multi-claim or multi-report audits, pass one focused sub-query per required claim/entity in queries: [...]. Returns Decision fast_path (answer from wiki with cited [handles] and verbatim source figures/units) or escalate_to_agent (treat gaps as unknown and investigate live sources).",
+          ? hasCorpusCaps
+            ? "Check scene-level metadata/anchor coverage (not full pages/table_rows); returns fast_path or escalate_to_agent (search pages/table_rows via query_wiki_sql before concluding absent)."
+            : "Check scene-level metadata/anchor coverage for target entities; returns fast_path or escalate_to_agent (verify live sources before concluding absent)."
+          : "Deterministic Tier-0 gate: checks whether scene metadata and anchors cover every target entity/designator and required target-x-section evidence modality (figure/table/section/code) at sufficient confidence. Always populate requests: [...] using your language understanding when the user references files, reports, pages, or visual modalities. For multi-claim or multi-report audits, pass one focused sub-query per required claim/entity in queries: [...]. Returns Decision fast_path (answer from wiki with cited [handles] and verbatim source figures/units) or escalate_to_agent (search verbatim pages/table_rows via query_wiki_sql when present and investigate live sources before concluding gaps are absent).",
         inputSchema: coverageSchema,
         annotations: READ_ONLY_ANNOTATIONS,
       },
@@ -616,7 +651,17 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
             ...(minConfidence !== undefined ? { minConfidence } : {}),
           });
 
-          const report = formatRouteCoverageReport(result, requests?.length, compact);
+          let hasFullTextCorpus = false;
+          if (result.decision === "escalate_to_agent") {
+            const liveCaps = detectWikiMcpCapabilities(wiki);
+            hasFullTextCorpus = liveCaps.hasPages || liveCaps.hasTables;
+          }
+          const report = formatRouteCoverageReport(
+            result,
+            requests?.length,
+            compact,
+            hasFullTextCorpus,
+          );
           const healthWarning = formatWikiHealthWarning(wiki);
           return textResult(healthWarning ? `${healthWarning}\n${report}` : report);
         } catch (err) {

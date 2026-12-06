@@ -67,11 +67,13 @@ anchors:
 - **v0.3.1 (`2c72ebf`)**: Replaced all `z.tuple(...)` inputs in MCP tool schemas with `{ start, end }` objects and arrays to maintain compatibility with strict JSON Schema MCP clients.
 - **v0.4.0 (`a40af6d`)**: Added `olw sql` CLI command and the 14th MCP tool `query_wiki_sql` backed by a fingerprint-synchronized read-only SQLite handle with automatic in-memory fallback on read-only filesystems (`EACCES`/`EPERM`/`EROFS`).
 - **v0.6.0 (`06b1412`)**: Added capability-adaptive MCP tool profiles (`--profile auto|core|full` / `OLW_MCP_PROFILE`, stdio default `auto`) via `packages/mcp/src/profiles.ts`, exposing only wiki-backed tools with compact schemas/instructions/footers while keeping `--profile full` (all 14 tools) and synchronous SDK compatibility intact.
+- **v0.7.0-dev**: Added inline verified code anchors (`repo:file#symbol`) and `dependsOn` targets to `discover_scenes` (`includeAnchors`, defaulting to `true` for focused matches `<= 8` scenes in both `full` and `catalog` views) and clarified `evaluate_route_coverage` corpus escalation semantics so agents search verbatim `pages`/`table_rows` via `query_wiki_sql` before concluding an entity is absent.
 
 ## 3. Chain Details
 
 ### Chain 1: MCP Read-Only Tool Surface, Adaptive Profiles & Cache Synchronization
 - `packages/mcp/src/server.ts` supports up to 14 strictly read-only tools (`READ_ONLY_ANNOTATIONS`) governed by `resolveMcpToolPlan` (`auto`, `core`, `full`): `startWikiMcpStdioServer` / `olw mcp` defaults to `auto`, inspecting wiki assets (`detectWikiMcpCapabilities`) to omit unused PDF/table/citation/git/reference schemas and repetitive footers (>50-63% per-turn schema+instruction reduction) while `--profile full` exposes all 14 tools verbatim.
+- `discover_scenes` surfaces compact inline verified code anchors (`repo:file#symbol`) and `dependsOn` scene IDs on focused matches (`includeAnchors`, default `true` when `<= 8` scenes match) so Coding Agents can jump directly to live source files without an extra `read_scenes` round-trip; `evaluate_route_coverage` explicitly separates scene-level metadata/anchor coverage from full-text `pages`/`table_rows` SQL search on corpus wikis.
 - Every MCP tool input schema MUST stay tuple-free (never emit JSON Schema `prefixItems` via `z.tuple(...)`) so strict tool-calling clients accept all 14 tool definitions.
 - `createSqlCache()` shares invalidation lifecycle with `createWikiCache`, keeping one persistent read-only SQLite handle warm while rebuilding automatically whenever wiki files change.
 

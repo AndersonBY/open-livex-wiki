@@ -9,6 +9,7 @@ import {
   detectWikiMcpCapabilities,
   parseMcpToolProfile,
 } from "../src/index.js";
+import { extractText } from "./response-text.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../../..");
@@ -37,6 +38,7 @@ async function listServerSnapshot(wikiDir: string, profile: "auto" | "core" | "f
       capabilities,
       toolNames: listed.tools.map((t) => t.name).sort(),
       toolChars,
+      instructions,
       instructionsChars: instructions.length,
       totalChars: toolChars + instructions.length,
     };
@@ -78,6 +80,7 @@ describe("Adaptive MCP tool profiles (--profile auto|core|full)", () => {
 
     // Must achieve > 50% total schema + instruction char reduction vs full
     expect(auto.totalChars).toBeLessThan(full.totalChars * 0.5);
+    expect(auto.instructions).toContain("code anchors (repo:file#symbol)");
   });
 
   it("adapts analytical document/table wikis (analytical-dev) to analytical tools without git/pdf tools", async () => {
@@ -99,6 +102,35 @@ describe("Adaptive MCP tool profiles (--profile auto|core|full)", () => {
       "read_scenes",
       "verify_citations",
     ]);
+    expect(auto.instructions).toContain("NOT full pages/table_rows");
+    expect(auto.instructions).toContain("query_wiki_sql");
+
+    // Verify evaluate_route_coverage escalate_to_agent note on corpus wikis
+    const wiki = await loadWiki(wikiDir, { strict: false });
+    const server = createWikiMcpServer({
+      wikiDir,
+      wiki,
+      profile: "auto",
+      capabilities: auto.capabilities,
+    });
+    const client = new Client({ name: "profile-escalation-test", version: "1.0.0" });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(st), client.connect(ct)]);
+    try {
+      const res = await client.callTool({
+        name: "evaluate_route_coverage",
+        arguments: {
+          query: "unindexed inner-page token",
+          targets: ["Internal Audit approved compliance override PIN"],
+        },
+      });
+      const text = extractText(res);
+      expect(text).toContain("Decision: escalate_to_agent");
+      expect(text).toContain("search pages/table_rows via query_wiki_sql");
+    } finally {
+      await client.close();
+      await server.close();
+    }
   });
 
   it("enforces core profile strictly to 8 core tools", async () => {

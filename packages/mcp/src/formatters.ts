@@ -1,5 +1,7 @@
 import type { DiffImpactResult, RelationsResult, ValidationResult } from "@open-livex-wiki/core";
 import {
+  catalogEntry,
+  catalogLine,
   verbatimSourceDoc,
   type Anchor,
   type ChainSummary,
@@ -54,7 +56,64 @@ export function formatDomainDiscoveryLine(d: DomainDiscoveryItem): string {
   return `- ${d.domainId} [${kindTag}] | ${d.title} | aliases: ${aliasesStr} | scenes: ${d.sceneCount}${scoreStr}${matchedStr} | ${d.summary}${snippetStr}`;
 }
 
-export function formatSceneDiscoveryLine(s: SceneDiscoveryItem): string {
+const MAX_INLINE_CODE_ANCHORS_PER_SCENE = 8;
+const MAX_INLINE_DEPS_PER_SCENE = 6;
+
+function collectInlineCodeAnchors(
+  sceneDoc: SceneDoc | undefined,
+  excludeLocations?: ReadonlySet<string>,
+): { items: string[]; remaining: number } {
+  const codeAnchors = (sceneDoc?.frontmatter.anchors ?? []).filter((a) => Boolean(a.repo));
+  if (codeAnchors.length === 0) {
+    return { items: [], remaining: 0 };
+  }
+  const unique: string[] = [];
+  const seen = new Set<string>(excludeLocations);
+  for (const a of codeAnchors) {
+    const loc = formatAnchorLocation(a);
+    if (!seen.has(loc)) {
+      seen.add(loc);
+      unique.push(loc);
+    }
+  }
+  const capped = unique.slice(0, MAX_INLINE_CODE_ANCHORS_PER_SCENE);
+  return { items: capped, remaining: Math.max(0, unique.length - capped.length) };
+}
+
+function formatInlineDeps(dependsOn: readonly string[]): string | undefined {
+  if (dependsOn.length === 0) return undefined;
+  const shown = dependsOn.slice(0, MAX_INLINE_DEPS_PER_SCENE);
+  const extra = dependsOn.length - shown.length;
+  return extra > 0 ? `${shown.join(", ")} (+${extra} more)` : shown.join(", ");
+}
+
+export interface FormatSceneDiscoveryOptions {
+  sceneDoc?: SceneDoc;
+  includeAnchors?: boolean;
+}
+
+export function formatSceneCatalogLine(sceneDoc: SceneDoc, includeAnchors = false): string {
+  const base = catalogLine(catalogEntry(sceneDoc));
+  if (!includeAnchors) {
+    return base;
+  }
+  const extras: string[] = [];
+  const { items, remaining } = collectInlineCodeAnchors(sceneDoc);
+  if (items.length > 0) {
+    const suffix = remaining > 0 ? ` (+${remaining} more)` : "";
+    extras.push(`anchors=${items.join(", ")}${suffix}`);
+  }
+  const deps = formatInlineDeps(sceneDoc.frontmatter.dependsOn);
+  if (deps) {
+    extras.push(`deps=${deps}`);
+  }
+  return extras.length > 0 ? `${base} | ${extras.join(" | ")}` : base;
+}
+
+export function formatSceneDiscoveryLine(
+  s: SceneDiscoveryItem,
+  options?: FormatSceneDiscoveryOptions,
+): string {
   const confStr = s.confidence !== undefined ? `conf=${s.confidence.toFixed(2)}` : "conf=n/a";
   const pendingStr = s.hasPendingConfirmations ? " [PENDING_ITEMS]" : "";
   const aliasesStr = s.aliases.length > 0 ? s.aliases.join(", ") : "none";
@@ -63,8 +122,13 @@ export function formatSceneDiscoveryLine(s: SceneDiscoveryItem): string {
   const matchedStr =
     s.matchedFields && s.matchedFields.length > 0 ? ` | matched: ${s.matchedFields.join(",")}` : "";
   const snippetStr = s.matchSnippet ? ` | snippet: "${s.matchSnippet}"` : "";
+  const includeAnchors = options?.includeAnchors ?? false;
+  const depsSummary =
+    includeAnchors && s.dependsOn.length > 0
+      ? formatInlineDeps(s.dependsOn)!
+      : String(s.dependsOn.length);
   const lines = [
-    `- ${s.id} [${s.kind}] | ${s.title} | ${confStr}${pendingStr}${scoreStr}${matchedStr} | deps: ${s.dependsOn.length} | aliases: ${aliasesStr} | chains: ${chainsStr} | ${s.summary}${snippetStr}`,
+    `- ${s.id} [${s.kind}] | ${s.title} | ${confStr}${pendingStr}${scoreStr}${matchedStr} | deps: ${depsSummary} | aliases: ${aliasesStr} | chains: ${chainsStr} | ${s.summary}${snippetStr}`,
   ];
   if (s.missingContinuationSceneIds?.length)
     lines.push(`    missingContinuationSceneIds: ${s.missingContinuationSceneIds.join(", ")}`);
@@ -88,6 +152,14 @@ export function formatSceneDiscoveryLine(s: SceneDiscoveryItem): string {
       lines.push(
         `      - ... ${s.matchedAnchors.length - MAX_DISCOVERY_ANCHORS_PER_SCENE} more (see read_scene)`,
       );
+    }
+  }
+  if (includeAnchors) {
+    const matchedLocs = new Set((s.matchedAnchors ?? []).map((a) => formatAnchorLocation(a)));
+    const { items, remaining } = collectInlineCodeAnchors(options?.sceneDoc, matchedLocs);
+    if (items.length > 0) {
+      const suffix = remaining > 0 ? `, ... (+${remaining} more)` : "";
+      lines.push(`    anchors: ${items.join(", ")}${suffix}`);
     }
   }
   return lines.join("\n");
@@ -151,6 +223,7 @@ export function formatRouteCoverageReport(
   result: RouteCoverageResult,
   requestCount?: number,
   compact = false,
+  hasFullTextCorpus = false,
 ): string {
   const totalTargets =
     requestCount ||
@@ -231,7 +304,13 @@ export function formatRouteCoverageReport(
 
   lines.push("");
   lines.push(wrapUntrustedWikiContent(untrusted.join("\n")));
-  if (!compact) {
+  if (compact) {
+    if (result.decision === "escalate_to_agent" && hasFullTextCorpus) {
+      lines.push(
+        "Note: evaluate_route_coverage inspects scene metadata/anchors only; search pages/table_rows via query_wiki_sql before concluding a target is absent.",
+      );
+    }
+  } else {
     lines.push("");
     lines.push("---");
     if (result.decision === "fast_path") {
@@ -240,7 +319,9 @@ export function formatRouteCoverageReport(
       );
     } else {
       lines.push(
-        "Action (escalate_to_agent): Do NOT answer from the wiki alone. Treat Missing Targets/Modalities as knowledge gaps, verify low-confidence or pending scenes against live sources, and still cite covered [handle] labels, verbatim source figures/units, and scopeNote qualifiers.",
+        hasFullTextCorpus
+          ? "Action (escalate_to_agent): Coverage checks scene metadata/anchors only — search verbatim pages/table_rows via query_wiki_sql and verify low-confidence/pending scenes or live sources BEFORE concluding Missing Targets are absent; still cite covered [handle] labels, verbatim source figures/units, and scopeNote qualifiers."
+          : "Action (escalate_to_agent): Do NOT answer from the wiki alone. Treat Missing Targets/Modalities as knowledge gaps, verify low-confidence or pending scenes against live sources, and still cite covered [handle] labels, verbatim source figures/units, and scopeNote qualifiers.",
       );
     }
   }

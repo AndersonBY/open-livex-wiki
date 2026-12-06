@@ -169,15 +169,28 @@ function buildCompactInstructions(
   caps: WikiMcpCapabilities,
   tools: ReadonlySet<McpToolName>,
 ): string {
-  const lines: string[] = [
-    "Open LiveX Wiki MCP (read-only). Progressive protocol:",
-    "1. Discovery first: call discover_domains / discover_scenes with 1-3 short keywords (never full sentences) before scanning code.",
-    "2. Coverage gate (when checking gaps): call evaluate_route_coverage when verifying whether entities/features exist; fast_path => answer from wiki, escalate_to_agent => treat gaps as missing and verify live sources or abstain.",
-    "3. Targeted read: call read_scene or read_scenes only on 1-3 relevant scenes; use detailLevel='chains' or chainId to stay compact.",
-  ];
+  const hasCorpus = caps.hasPages || caps.hasTables || caps.hasEvidenceSources;
+  const lines: string[] = ["Open LiveX Wiki MCP (read-only). Progressive protocol:"];
+  if (caps.hasRepositories && !hasCorpus) {
+    lines.push(
+      "1. Discovery first: call discover_scenes with 1-3 short keywords (limit=5-8) BEFORE scanning code; returned lines already include code anchors (repo:file#symbol) and dependsOn targets.",
+      "2. Coverage gate (optional, only when checking gaps): evaluate_route_coverage checks scene metadata & anchors; fast_path => answer from wiki, escalate_to_agent => verify live repository sources before concluding absent.",
+      "3. Jump to source directly: read verified anchor files via your repo reader as soon as discover_scenes lists them; call read_scene/read_scenes (detailLevel='chains') ONLY if chain rules or deprecation caveats are still unclear.",
+    );
+  } else {
+    lines.push(
+      "1. Discovery first: call discover_domains / discover_scenes with 1-3 short keywords (never full sentences) before scanning code.",
+      hasCorpus
+        ? "2. Coverage gate (optional, only when checking entity/modality gaps): evaluate_route_coverage checks scene metadata & anchors, NOT full pages/table_rows; fast_path => answer from wiki, escalate_to_agent => search pages/table_rows via query_wiki_sql (or verify live sources) BEFORE concluding any entity/fact is absent."
+        : "2. Coverage gate (optional, only when checking gaps): evaluate_route_coverage checks scene metadata & anchors; fast_path => answer from wiki, escalate_to_agent => verify live sources before concluding absent.",
+      caps.hasRepositories
+        ? "3. Targeted read: use returned code anchors directly or call read_scene/read_scenes (detailLevel='chains' or chainId) only on 1-3 relevant scenes."
+        : "3. Targeted read: call read_scene or read_scenes only on 1-3 relevant scenes; use detailLevel='chains' or chainId to stay compact.",
+    );
+  }
   if (tools.has("get_relations")) {
     lines.push(
-      "4. Dependencies: use get_relations (bounded depth, visited list) or recursive query_wiki_sql over relations(edge_type='depends_on').",
+      "4. Dependencies: use get_relations (bounded depth, visited list) or discover_scenes(expandRelations=true) for multi-hop dependencies.",
     );
   }
   if (tools.has("analyze_diff_impact")) {
@@ -187,7 +200,7 @@ function buildCompactInstructions(
   }
   if (caps.hasPages || caps.hasTables || tools.has("verify_citations")) {
     lines.push(
-      "6. Evidence & SQL: use query_wiki_sql for multi-page sums, CSV/TSV joins, long-doc tails, and 2-char CJK LIKE; verify verbatim quotes/pageIds via verify_citations.",
+      "6. Evidence & SQL: use query_wiki_sql for multi-page sums, CSV/TSV joins, long-doc tails, full-text searches (pages_fts / pages), and 2-char CJK LIKE; verify verbatim quotes/pageIds via verify_citations.",
     );
   }
   if (tools.has("render_pdf_page")) {

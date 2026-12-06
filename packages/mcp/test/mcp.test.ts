@@ -285,7 +285,7 @@ describe("@open-livex-wiki/mcp", () => {
       expect(domainsText).toContain("demo-growth");
       expect(domainsText).toContain("Next step (Step 2/5)");
 
-      // Step 2: discover_scenes & read_domain
+      // Step 2: discover_scenes & read_domain (verifies inline code anchors & dependsOn)
       const scenesRes = await client.callTool({
         name: "discover_scenes",
         arguments: { domainId: "demo-growth" },
@@ -294,6 +294,30 @@ describe("@open-livex-wiki/mcp", () => {
       expect(scenesText).toContain("demo-growth/daily-check-in");
       expect(scenesText).toContain("demo-growth/flash-coupon");
       expect(scenesText).toContain("[PENDING_ITEMS]");
+      expect(scenesText).toContain(
+        "anchors: acme/demo-growth-service:src/checkin/service.ts#executeDailyCheckIn",
+      );
+      expect(scenesText).toContain("deps: business-infrastructure/demo-config-sdk");
+
+      // Catalog view on focused matches also surfaces compact code anchors & deps unless disabled
+      const catalogRes = await client.callTool({
+        name: "discover_scenes",
+        arguments: { domainId: "demo-growth", view: "catalog" },
+      });
+      const catalogText = extractText(catalogRes);
+      expect(catalogText).toContain(
+        "anchors=acme/demo-growth-service:src/checkin/service.ts#executeDailyCheckIn",
+      );
+      expect(catalogText).toContain("deps=business-infrastructure/demo-config-sdk");
+
+      // Explicit includeAnchors: false suppresses inline anchors & falls back to dep count
+      const noAnchorsRes = await client.callTool({
+        name: "discover_scenes",
+        arguments: { domainId: "demo-growth", includeAnchors: false },
+      });
+      const noAnchorsText = extractText(noAnchorsRes);
+      expect(noAnchorsText).not.toContain("anchors: acme/demo-growth-service");
+      expect(noAnchorsText).toContain("deps: 1");
 
       for (const relationDirection of ["undirected", "dependents"]) {
         const expanded = await client.callTool({
