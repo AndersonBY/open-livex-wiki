@@ -98,6 +98,7 @@ export {
   SetF1GraderSchema,
   SqlAssertionGraderSchema,
   ValidateAssertionGraderSchema,
+  WorkspaceTestGraderSchema,
 } from "./suite-schemas.js";
 export type {
   EvalCitationInput,

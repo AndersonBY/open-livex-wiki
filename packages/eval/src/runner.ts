@@ -227,14 +227,15 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<EvalRu
   const trialsPerTask = Math.max(1, Math.floor(options.trials ?? 1));
   const suite = options.suite;
 
+  const resolvedSuiteDir = options.suitePath
+    ? path.dirname(path.resolve(options.suitePath))
+    : process.cwd();
+
   let resolvedWikiDir: string | undefined;
   if (options.wikiDir) {
     resolvedWikiDir = path.resolve(options.wikiDir);
   } else if (suite.wikiDir) {
-    const baseDir = options.suitePath
-      ? path.dirname(path.resolve(options.suitePath))
-      : process.cwd();
-    resolvedWikiDir = path.resolve(baseDir, suite.wikiDir);
+    resolvedWikiDir = path.resolve(resolvedSuiteDir, suite.wikiDir);
   }
 
   let wiki: LoadedWiki | undefined;
@@ -264,6 +265,7 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<EvalRu
           ...(wiki ? { wiki } : {}),
           ...(queryHandle ? { queryHandle } : {}),
           ...(resolvedWikiDir ? { wikiDir: resolvedWikiDir } : {}),
+          suiteDir: resolvedSuiteDir,
         });
         trials.push(graded);
       }

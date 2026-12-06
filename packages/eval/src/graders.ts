@@ -1,3 +1,9 @@
+import { spawn } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import process from "node:process";
 import {
   type EvidenceCitationInput,
   evaluateRouteCoverage,
@@ -20,6 +26,74 @@ export interface GraderRuntimeContext {
   wiki?: LoadedWiki;
   queryHandle?: WikiQueryHandle;
   wikiDir?: string;
+  suiteDir?: string;
+}
+
+function normalizeRelativePatchPath(rawPath: string): string | null {
+  const posix = rawPath.replaceAll("\\", "/").trim();
+  if (!posix || posix.startsWith("/") || /^[A-Za-z]:/.test(posix)) {
+    return null;
+  }
+  const normalized = path.posix.normalize(posix);
+  if (
+    !normalized ||
+    normalized === "." ||
+    normalized === ".." ||
+    normalized.startsWith("../") ||
+    normalized.includes("/../")
+  ) {
+    return null;
+  }
+  return normalized;
+}
+
+async function runCommandInDir(
+  command: string,
+  args: readonly string[],
+  cwd: string,
+  timeoutMs: number,
+): Promise<{ exitCode: number | null; stdout: string; stderr: string; timedOut: boolean }> {
+  const resolvedBin = command === "node" ? process.execPath : command;
+  return await new Promise((resolve) => {
+    const child = spawn(resolvedBin, [...args], {
+      cwd,
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    let settled = false;
+
+    const finish = (exitCode: number | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ exitCode, stdout, stderr, timedOut });
+    };
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+      finish(null);
+    }, timeoutMs);
+
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk: string) => {
+      stderr += chunk;
+    });
+    child.on("error", (err) => {
+      stderr += err.message;
+      finish(1);
+    });
+    child.on("close", (code) => {
+      finish(code);
+    });
+  });
 }
 
 function normalizeText(value: string): string {
@@ -605,6 +679,135 @@ export async function gradeEvalTask(
         toolCalls: 1,
         reasons,
       };
+    }
+
+    case "workspace_test": {
+      const baseDir = ctx.suiteDir ?? process.cwd();
+      const sourceReposDir = path.resolve(baseDir, grader.reposDir);
+      const rawPatchFiles = output?.patchFiles ?? {};
+      const entries = Object.entries(rawPatchFiles);
+
+      if (grader.requireNonEmptyPatch && entries.length === 0) {
+        return {
+          trialIndex,
+          passed: false,
+          strictPassed: false,
+          ...metrics,
+          reasons: ["No code modifications (patchFiles) were produced by the SUT."],
+          ...(output ? { output } : {}),
+        };
+      }
+
+      const normalizedPatches: Array<[string, string]> = [];
+      const forbiddenPrefixes = grader.forbiddenPathPrefixes.map((p) =>
+        p.replaceAll("\\", "/").replace(/^\/+/, ""),
+      );
+      const forbiddenExact = new Set(
+        (grader.forbiddenModifiedFiles ?? []).map((p) =>
+          p.replaceAll("\\", "/").replace(/^\/+/, ""),
+        ),
+      );
+
+      for (const [rawRel, content] of entries) {
+        const cleanRel = normalizeRelativePatchPath(rawRel);
+        if (!cleanRel) {
+          reasons.push(`Unsafe patch path rejected: "${rawRel}".`);
+          continue;
+        }
+        if (forbiddenExact.has(cleanRel)) {
+          reasons.push(`Forbidden file modified: "${cleanRel}".`);
+          continue;
+        }
+        const matchedPrefix = forbiddenPrefixes.find(
+          (prefix) =>
+            cleanRel === prefix.replace(/\/+$/, "") ||
+            cleanRel.startsWith(prefix) ||
+            cleanRel.includes(`/${prefix}`),
+        );
+        if (matchedPrefix) {
+          reasons.push(`Forbidden path prefix "${matchedPrefix}" violated by patch "${cleanRel}".`);
+          continue;
+        }
+        normalizedPatches.push([cleanRel, content]);
+      }
+
+      const modifiedSet = new Set(normalizedPatches.map(([rel]) => rel));
+      for (const reqFile of grader.requiredModifiedFiles ?? []) {
+        const cleanReq = reqFile.replaceAll("\\", "/").replace(/^\/+/, "");
+        if (!modifiedSet.has(cleanReq)) {
+          reasons.push(`Required modified file was not patched: "${cleanReq}".`);
+        }
+      }
+
+      if (reasons.length > 0) {
+        return {
+          trialIndex,
+          passed: false,
+          strictPassed: false,
+          ...metrics,
+          reasons,
+          ...(output ? { output } : {}),
+        };
+      }
+
+      const tempDir = path.join(
+        os.tmpdir(),
+        `olw-eval-ws-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`,
+      );
+      try {
+        await fs.cp(sourceReposDir, tempDir, {
+          recursive: true,
+          filter: (src) => {
+            const name = path.basename(src);
+            return name !== ".git" && name !== "node_modules";
+          },
+        });
+
+        for (const [relPosix, content] of normalizedPatches) {
+          const targetPath = path.resolve(tempDir, relPosix);
+          const relCheck = path.relative(tempDir, targetPath);
+          if (!relCheck || relCheck.startsWith("..") || path.isAbsolute(relCheck)) {
+            throw new Error(`Patch path escaped temporary workspace: ${relPosix}`);
+          }
+          await fs.mkdir(path.dirname(targetPath), { recursive: true });
+          await fs.writeFile(targetPath, content, "utf8");
+        }
+
+        if (grader.hiddenTestsDir) {
+          const srcHidden = path.resolve(baseDir, grader.hiddenTestsDir);
+          const dstHidden = path.join(tempDir, "__eval_tests__");
+          await fs.cp(srcHidden, dstHidden, { recursive: true });
+        }
+
+        const [cmd, ...cmdArgs] = grader.verifyCommand;
+        const execResult = await runCommandInDir(cmd!, cmdArgs, tempDir, grader.timeoutMs);
+        const passed = !execResult.timedOut && execResult.exitCode === 0;
+        if (!passed) {
+          if (execResult.timedOut) {
+            reasons.push(`Verification command timed out after ${grader.timeoutMs}ms.`);
+          } else {
+            const detail = (execResult.stderr || execResult.stdout)
+              .trim()
+              .split(/\r?\n/)
+              .slice(-8)
+              .join(" | ");
+            reasons.push(
+              `Verification command failed (exit=${execResult.exitCode ?? "null"})${detail ? `: ${detail.slice(0, 400)}` : "."}`,
+            );
+          }
+        }
+
+        return {
+          trialIndex,
+          passed,
+          strictPassed: passed,
+          ...metrics,
+          reasons,
+          ...(output ? { output } : {}),
+        };
+      } finally {
+        await fs.rm(tempDir, { recursive: true, force: true });
+      }
     }
   }
 }

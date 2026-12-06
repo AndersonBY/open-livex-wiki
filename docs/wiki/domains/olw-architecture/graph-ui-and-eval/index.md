@@ -58,6 +58,10 @@ anchors:
     file: packages/eval/src/index.ts
     symbol: runScaleBenchmark
     kind: function
+  - repo: AndersonBY/open-livex-wiki
+    file: packages/eval/src/index.ts
+    symbol: WorkspaceTestGraderSchema
+    kind: config
 ---
 
 ## 1. Business Background
@@ -76,7 +80,7 @@ anchors:
 
 ### Chain 2: 4D Routing Evaluation, V2 Multi-Track Harness & Statistical Gating
 - `evaluateRouting` scores predictions across `domain`, `scene`, `repo`, and `chain` dimensions, partitioning tasks against the live wiki catalog into `fully_covered` vs `partially_uncovered` slices; `analyzeConsumptionLogs` aggregates telemetry.
-- `runEvalSuite` executes `olw-eval-suite/v1` benchmarks across 5 tracks using deterministic core graders, pre-recorded predictions, or agent-agnostic `external-cmd` stdin/stdout SUT adapters, computing `pass@1`, `pass@k`, `pass^k`, latency P50/P95, and context utilization.
+- `runEvalSuite` executes `olw-eval-suite/v1` benchmarks across 5 tracks using deterministic core graders, `workspace_test` isolated code-patch + hidden acceptance-test verification (`patchFiles` + `hiddenTestsDir`), pre-recorded predictions, or agent-agnostic `external-cmd` stdin/stdout SUT adapters, computing `pass@1`, `pass@k`, `pass^k`, latency P50/P95, and context utilization.
 - `compareEvalRuns` runs exact/continuity-corrected paired McNemar tests and seeded paired bootstrap 95% confidence intervals against versioned baseline snapshots (`benchmarks/baselines/`), blocking CI on regressions (`pnpm eval:l1`); `generateProceduralEvalSuite` produces fresh anti-contamination seeded wikis and L1/L2 tasks.
 - `runScaleBenchmark` (`olw eval scale` / `pnpm eval:scale`) executes Track 5 deterministic multilingual corpus tiers (100/1,000/3,000 Latin+ZH+JA+KO pages: cold/warm SQLite, FTS5 trigram `MATCH`, 2-char CJK `LIKE`, citation & spoof guard) plus a 500-scene 3-hop reverse dependency graph tier (`getRelations` & SQL `WITH RECURSIVE`).
 

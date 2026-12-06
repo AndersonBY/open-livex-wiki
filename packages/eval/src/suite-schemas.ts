@@ -138,6 +138,20 @@ export const ValidateAssertionGraderSchema = z.object({
   requiredIssueCodes: z.array(z.string().min(1)).optional(),
 });
 
+export const WorkspaceTestGraderSchema = z.object({
+  type: z.literal("workspace_test"),
+  reposDir: z.string().min(1),
+  hiddenTestsDir: z.string().min(1).optional(),
+  verifyCommand: z.array(z.string().min(1)).min(1),
+  forbiddenPathPrefixes: z
+    .array(z.string().min(1))
+    .default(["tests/", "__eval_tests__/", ".git/", "node_modules/"]),
+  requiredModifiedFiles: z.array(z.string().min(1)).optional(),
+  forbiddenModifiedFiles: z.array(z.string().min(1)).optional(),
+  requireNonEmptyPatch: z.boolean().default(true),
+  timeoutMs: z.number().int().positive().default(30_000),
+});
+
 export const EvalGraderSchema = z.discriminatedUnion("type", [
   ExactValuesGraderSchema,
   AbstentionGraderSchema,
@@ -146,6 +160,7 @@ export const EvalGraderSchema = z.discriminatedUnion("type", [
   CoverageAssertionGraderSchema,
   CitationAssertionGraderSchema,
   ValidateAssertionGraderSchema,
+  WorkspaceTestGraderSchema,
 ]);
 export type EvalGrader = z.infer<typeof EvalGraderSchema>;
 
@@ -195,6 +210,7 @@ export const EvalTrialOutputSchema = z.object({
   decision: z.enum(["fast_path", "escalate_to_agent"]).optional(),
   missingTargets: z.array(z.string()).optional(),
   adoptedPendingItems: z.boolean().optional(),
+  patchFiles: z.record(z.string().min(1), z.string()).optional(),
   error: z.string().optional(),
   transcript: z.array(z.unknown()).optional(),
   metrics: EvalTrialMetricsSchema.optional(),
