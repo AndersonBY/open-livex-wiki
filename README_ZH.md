@@ -280,7 +280,7 @@ npm install @open-livex-wiki/core
 | `olw domain new <domainId>` | 创建符合规范的领域文档 `domains/<domainId>/index.md`（`domain-index/v1`） | `--title <title>`、`--summary <text>`、`--aliases <csv>`、`--maintainers <csv>`、`--infra`、`--force`、`--wiki <dir>`、`--json` |
 | `olw scene new <sceneRef>` | 创建严格合规的 `scene-index/v1` 或 `infrastructure-index/v1`（自动锁定源码 `HEAD` SHA 并生成 `###` 链路模板，默认 `0.85` 草稿置信度以防未核实草稿自动合入） | `--title <title>`、`--kind <scene\|infrastructure>`、`--repo <dirOrName>`（可重复）、`--paths <csv>`、`--depends-on <csv>`、`--confidence <n>`、`--verified`、`--wiki <dir>`、`--json` |
 | `olw schema [contract]` | 展示规范 Markdown/YAML 示例模板与导出的 JSON Schema | `[domain-index/v1 \| scene-index/v1 \| infrastructure-index/v1 \| wiki-config/v1]`、`--json` |
-| `olw link [targetProjectDir]` | 将业务研发仓或测试仓关联至 `<wikiDir>`（写入 `.agents/skills/wiki-consume`、`.codex/config.toml`、`.mcp.json` 与幂等受控的 `AGENTS.md` 区块） | `--wiki <wikiDir>`、`--repos-dir <dir>`、`--local`、`--cli-path <binJsPath>`、`--json` |
+| `olw link [targetProjectDir]` | 将业务研发仓或测试仓关联至 `<wikiDir>`（写入 `.agents/skills/wiki-consume`、`.codex/config.toml`、`.mcp.json`、`.agents/plugins/open-livex-wiki/` 与幂等受控的 `AGENTS.md` 区块） | `--wiki <wikiDir>`、`--repos-dir <dir>`、`--local`、`--cli-path <binJsPath>`、`--json` |
 | `olw repos list` | 列出 `wiki.config.yaml` 与各场景文档声明的全部去重源码仓库清单 | `--wiki <dir>`、`--json` |
 | `olw repos sync` | 将知识库声明的源码仓库克隆或拉取更新至 `--repos-dir`，供 CI 影响分析与锚点校验使用 | `--repos-dir <dir>`（默认 `".repos"` 或 `OLW_REPOS_DIR`）、`--wiki <dir>`、`--json` |
 | `olw discover` | 一级领域发现与二级场景发现 / 关键词与别名路由 | `--domain <id>`、`--query <q>`、`--kind <scene\|infrastructure\|all>`、`--wiki <dir>`、`--json` |
@@ -295,7 +295,11 @@ npm install @open-livex-wiki/core
 | `olw graph serve` | 启动交互式图谱服务并实时提供 `/graph.json`（启用 `--no-markdown` 时按需懒加载节点正文） | `--port <port>`（`"4173"`）、`--host <host>`（`"127.0.0.1"`）、`--allow-remote`、`--token <token>`、`--repos-dir <dir>`（或 `OLW_REPOS_DIR`）、`--no-markdown`、`--wiki <dir>` |
 | `olw eval route` | 计算四维路由精确率/召回率/F1 与按覆盖情况拆分的归一化 F1 | `--dataset <file>`、`--predictions <file>`、`--wiki <dir>`、`--json` |
 | `olw eval logs` | 汇总知识消费遥测日志（命中率、采纳率与失配分布） | `--file <file>`、`--json` |
-| `olw mcp` | 通过 `stdio` 启动只读 LiveX Wiki MCP 服务端 | `--wiki <dir>`（支持 `OLW_WIKI_DIR` 与 `OLW_REPOS_DIR` 环境变量） |
+| `olw eval run` | 运行 `olw-eval-suite/v1` 基准套件（支持 `deterministic`、`external` 外部 stdin/stdout 适配器与 `predictions`），输出 `pass@1` 与 `pass^k` | `--suite <file>`、`--sut <kind>`、`--cmd <bin>`、`--arg <v>`（可重复）、`--trials <k>`、`--out <file>`、`--fail-below <rate>`、`--json` |
+| `olw eval compare` | 对比两份 `olw-eval-run/v1` 快照，输出配对 McNemar 检验与 10,000 次配对 Bootstrap 95% 置信区间 | `--baseline <file>`、`--candidate <file>`、`--fail-on-regression`、`--out <file>`、`--json` |
+| `olw eval generate` | 按种子程序化生成防过拟合 OKF 知识库及配套 L1/L2 评测套件 | `--preset analytical-ledger`、`--seed <seed>`、`--count <n>`、`--out <dir>`、`--json` |
+| `olw eval scale` | 运行 Track 5 确定性规模与多语言压测（100/1,000/3,000 页中英日韩冷热 SQLite、FTS5 与 2 字中文 LIKE、500 场景反向依赖图） | `--pages <csv>`、`--scenes <n>`、`--iterations <n>`、`--compare <baseline>`、`--out <file>`、`--fail-on-regression`、`--json` |
+| `olw mcp` | 通过 `stdio` 启动只读 LiveX Wiki MCP 服务端（支持按 Wiki 资产自适应裁剪工具集） | `--wiki <dir>`、`--profile <auto\|core\|full>`（默认 `auto`，支持 `OLW_WIKI_DIR`、`OLW_REPOS_DIR`、`OLW_MCP_PROFILE`） |
 
 <details>
 <summary><strong>展开常用命令示例</strong></summary>
@@ -321,6 +325,13 @@ olw eval route \
   --predictions examples/demo-wiki/eval/routing-predictions.json
 
 olw eval logs --file examples/demo-wiki/eval/consumption-logs.json
+
+# 运行 Track 5 多语言与 500 场景依赖图规模压测
+olw eval scale --pages 100,1000,3000 --scenes 500
+
+# 启动 MCP 服务端（默认 --profile auto 按资产自适应，或 --profile full 显式暴露全量 14 工具）
+olw mcp --wiki ./my-team-wiki --profile auto
+olw mcp --wiki ./my-team-wiki --profile full
 ```
 
 </details>
@@ -331,7 +342,7 @@ olw eval logs --file examples/demo-wiki/eval/consumption-logs.json
 
 > **业务研发仓 / 测试仓最快接入方式**：直接运行 `olw link /path/to/your-app-repo --wiki /absolute/path/to/your-wiki [--repos-dir /path/to/repos]`，即可一键配置 `.codex/config.toml`、`.mcp.json`、`.agents/skills/wiki-consume/SKILL.md`，并在目标项目 `AGENTS.md` 中幂等更新 `<!-- open-livex-wiki:start -->` 受控区块（完整保留原有项目规范）。
 
-`olw mcp --wiki <path>`（或直接运行 `packages/mcp/dist/stdio.js`）暴露了 **14 个只读工具**，所有工具均标注 `readOnlyHint: true`，并内嵌五步渐进式消费指令：
+`olw mcp --wiki <path>`（或直接运行 `packages/mcp/dist/stdio.js`）最多支持 **14 个只读工具**（全部标注 `readOnlyHint: true`）。`stdio` 启动默认启用 `--profile auto`，自动探测当前 Wiki 实际资产并仅注册匹配的工具与精简 Schema/指令（如纯代码库 Wiki 自动收口为 8 个核心工具，每轮静态开销降低 53%–63%，端到端 `trials=3` 配对实测 Prompt Tokens 降低 43%–48%）；如需最精简核心集可传 `--profile core`，如需无条件暴露全部 14 个工具可传 `--profile full`（或设置 `OLW_MCP_PROFILE=full`）：
 
 1. `discover_domains` — 返回紧凑的单行领域目录，包含别名、场景数、相关性得分、命中摘要，并在查询零命中时自动内联全量领域目录以实现零轮次恢复。
 2. `discover_scenes` — 按 `domainId`、精炼的 1–3 词 `query` 或 `kind` 筛选业务场景与共享基础设施，内置领域内零命中兜底列表与目录概览问题的提前停止提示。

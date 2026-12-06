@@ -23,7 +23,7 @@ repositories:
   - repo: AndersonBY/open-livex-wiki
     gitUrl: https://github.com/AndersonBY/open-livex-wiki.git
     branch: main
-    commitId: 3cf9fa0
+    commitId: cafe20a
     paths:
       - packages/mcp/src/
       - packages/cli/src/
@@ -66,7 +66,7 @@ anchors:
 
 - **v0.3.1 (`2c72ebf`)**: Replaced all `z.tuple(...)` inputs in MCP tool schemas with `{ start, end }` objects and arrays to maintain compatibility with strict JSON Schema MCP clients.
 - **v0.4.0 (`a40af6d`)**: Added `olw sql` CLI command and the 14th MCP tool `query_wiki_sql` backed by a fingerprint-synchronized read-only SQLite handle with automatic in-memory fallback on read-only filesystems (`EACCES`/`EPERM`/`EROFS`).
-- **v0.5.x (next)**: Added capability-adaptive MCP tool profiles (`--profile auto|core|full` / `OLW_MCP_PROFILE`, stdio default `auto`) via `packages/mcp/src/profiles.ts`, exposing only wiki-backed tools with compact schemas/instructions/footers while keeping `--profile full` (all 14 tools) and synchronous SDK compatibility intact.
+- **v0.6.0 (`06b1412`)**: Added capability-adaptive MCP tool profiles (`--profile auto|core|full` / `OLW_MCP_PROFILE`, stdio default `auto`) via `packages/mcp/src/profiles.ts`, exposing only wiki-backed tools with compact schemas/instructions/footers while keeping `--profile full` (all 14 tools) and synchronous SDK compatibility intact.
 
 ## 3. Chain Details
 

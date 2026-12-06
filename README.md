@@ -297,7 +297,7 @@ Every read and validation command supports `--json` for deterministic agent and 
 | `olw domain new <domainId>` | Create a schema-valid `domains/<domainId>/index.md` (`domain-index/v1`) | `--title <title>`, `--summary <text>`, `--aliases <csv>`, `--maintainers <csv>`, `--infra`, `--force`, `--wiki <dir>`, `--json` |
 | `olw scene new <sceneRef>` | Create a strict-valid `scene-index/v1` or `infrastructure-index/v1` with auto-pinned Git `HEAD` SHA & `###` chain template (defaults to `0.85` draft confidence until verified) | `--title <title>`, `--kind <scene\|infrastructure>`, `--repo <dirOrName>` (repeatable), `--paths <csv>`, `--depends-on <csv>`, `--confidence <n>`, `--verified`, `--wiki <dir>`, `--json` |
 | `olw schema [contract]` | Display canonical copy-pasteable Markdown/YAML examples and exported JSON Schemas | `[domain-index/v1 \| scene-index/v1 \| infrastructure-index/v1 \| wiki-config/v1]`, `--json` |
-| `olw link [targetProjectDir]` | Wire a business code or QA repo to consume `<wikiDir>` (`.agents/skills/wiki-consume`, `.codex/config.toml`, `.mcp.json`, bounded `AGENTS.md`) | `--wiki <wikiDir>`, `--repos-dir <dir>`, `--local`, `--cli-path <binJsPath>`, `--json` |
+| `olw link [targetProjectDir]` | Wire a business code or QA repo to consume `<wikiDir>` (`.agents/skills/wiki-consume`, `.codex/config.toml`, `.mcp.json`, `.agents/plugins/open-livex-wiki/`, bounded `AGENTS.md`) | `--wiki <wikiDir>`, `--repos-dir <dir>`, `--local`, `--cli-path <binJsPath>`, `--json` |
 | `olw repos list` | List all unique source repositories declared across `wiki.config.yaml` and scenes | `--wiki <dir>`, `--json` |
 | `olw repos sync` | Clone or fetch declared source repositories into `--repos-dir` for CI diff-impact & anchor checks | `--repos-dir <dir>` (`".repos"` or `OLW_REPOS_DIR`), `--wiki <dir>`, `--json` |
 | `olw discover` | Level-1 domain discovery and Level-2 scene discovery with designator normalization, Corpus IDF, Multi-Query RRF, and sub-scene pinpointing (`matchedChains`, `matchedDetails`, `matchedAnchors`) | `--domain <id>`, `--query <q>`, `--queries <q...>`, `--limit <n>`, `--kind <scene\|infrastructure\|all>`, `--wiki <dir>`, `--json` |
@@ -313,7 +313,11 @@ Every read and validation command supports `--json` for deterministic agent and 
 | `olw graph serve` | Serve interactive Graph UI with live `/graph.json` (and lazy Markdown fetch with `--no-markdown`) | `--port <port>` (`"4173"`), `--host <host>` (`"127.0.0.1"`), `--allow-remote`, `--token <token>`, `--repos-dir <dir>` (or `OLW_REPOS_DIR`), `--no-markdown`, `--wiki <dir>` |
 | `olw eval route` | Compute 4D routing Precision/Recall/F1, covered/uncovered Normalized F1, `allExpectedScenesHitRate`, and `escalationCalibration` | `--dataset <file>`, `--predictions <file>`, `--wiki <dir>`, `--json` |
 | `olw eval logs` | Summarize consumption telemetry logs (relevance, adoption, mismatch breakdown) | `--file <file>`, `--json` |
-| `olw mcp` | Launch the read-only LiveX Wiki MCP server over `stdio` | `--wiki <dir>` (or `OLW_WIKI_DIR` / `OLW_REPOS_DIR` env vars) |
+| `olw eval run` | Execute an `olw-eval-suite/v1` benchmark (`deterministic`, `external` stdin/stdout SUT, or `predictions`) with `pass@1` / `pass^k` grading | `--suite <file>`, `--sut <kind>`, `--cmd <bin>`, `--arg <v>` (repeatable), `--trials <k>`, `--out <file>`, `--fail-below <rate>`, `--json` |
+| `olw eval compare` | Run paired exact/chi-square McNemar & 10,000-sample paired bootstrap 95% CI comparison between two `olw-eval-run/v1` snapshots | `--baseline <file>`, `--candidate <file>`, `--fail-on-regression`, `--out <file>`, `--json` |
+| `olw eval generate` | Generate a deterministic seeded procedural OKF wiki and paired anti-contamination L1/L2 eval suites | `--preset analytical-ledger`, `--seed <seed>`, `--count <n>`, `--out <dir>`, `--json` |
+| `olw eval scale` | Run Track 5 deterministic multilingual corpus (100/1,000/3,000 pages) & 500-scene dependency graph scale benchmark | `--pages <csv>`, `--scenes <n>`, `--iterations <n>`, `--compare <baseline>`, `--out <file>`, `--fail-on-regression`, `--json` |
+| `olw mcp` | Launch the read-only LiveX Wiki MCP server over `stdio` with capability-adaptive tool exposure | `--wiki <dir>`, `--profile <auto\|core\|full>` (default `auto`; supports `OLW_WIKI_DIR`, `OLW_REPOS_DIR`, `OLW_MCP_PROFILE`) |
 
 <details>
 <summary><strong>Show common CLI examples</strong></summary>
@@ -345,6 +349,13 @@ olw eval route \
   --predictions examples/demo-wiki/eval/routing-predictions.json
 
 olw eval logs --file examples/demo-wiki/eval/consumption-logs.json
+
+# Run Track 5 multilingual & 500-scene graph scale benchmark
+olw eval scale --pages 100,1000,3000 --scenes 500
+
+# Run MCP server with adaptive profile (default) or explicit full 14-tool mode
+olw mcp --wiki ./my-team-wiki --profile auto
+olw mcp --wiki ./my-team-wiki --profile full
 ```
 
 </details>
@@ -355,7 +366,7 @@ olw eval logs --file examples/demo-wiki/eval/consumption-logs.json
 
 > **Fastest Setup for Business Code / QA Repos**: Run `olw link /path/to/your-app-repo --wiki /absolute/path/to/your-wiki [--repos-dir /path/to/repos]` to automatically configure `.codex/config.toml`, `.mcp.json`, `.agents/skills/wiki-consume/SKILL.md`, and an idempotent `<!-- open-livex-wiki:start -->` section inside your project's `AGENTS.md` without overwriting existing instructions.
 
-`olw mcp --wiki <path>` (or `packages/mcp/dist/stdio.js`) exposes **14 read-only tools** backed by a fast stat-fingerprinted wiki cache, annotated with `readOnlyHint: true` and embedded 5-step Progressive Consumption prompts:
+`olw mcp --wiki <path>` (or `packages/mcp/dist/stdio.js`) supports **up to 14 read-only tools** backed by a fast stat-fingerprinted wiki cache, annotated with `readOnlyHint: true`. By default (`--profile auto`), stdio startup inspects the wiki's actual assets and exposes only matching tools with compact schemas/instructions (e.g., 8 tools for pure codebase wikis, cutting per-turn prompt overhead by 53%–63% and end-to-end prompt tokens by 43%–48% across `trials=3` paired benchmarks). Pass `--profile core` for the minimal 8 core tools or `--profile full` (or `OLW_MCP_PROFILE=full`) to expose all 14 tools unconditionally:
 
 1. `discover_domains` — Compact one-line-per-domain catalog with aliases, scene counts, relevance scores, optional multi-query RRF (`queries`) & `limit`, match snippets, and automatic full-catalog fallback on zero-hit queries.
 2. `discover_scenes` — High-recall, sub-25ms inverted-index scene and infrastructure discovery supporting `domainId`, `query`, claim-decomposed multi-query RRF `queries`, `limit`, `kind`, CJK & alphanumeric designator normalization (`FFG-62` ↔ `FFG 62`), domain-local IDF weighting, numbered figure/table phrase preservation, and sub-scene pinpointing (`matchedChains`, `matchedDetails`, `matchedAnchors`).

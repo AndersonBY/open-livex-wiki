@@ -23,7 +23,7 @@ repositories:
   - repo: AndersonBY/open-livex-wiki
     gitUrl: https://github.com/AndersonBY/open-livex-wiki.git
     branch: main
-    commitId: 3cf9fa0
+    commitId: cafe20a
     paths:
       - scripts/bump-version.mjs
       - scripts/publish-packages.mjs
@@ -57,6 +57,7 @@ anchors:
 
 - **v0.4.0 (`a40af6d`, `8c26884`)**: Upgraded CI and release workflows to Node 24 (required by `node:sqlite` `setAuthorizer` tests), verified 6 release gates plus `DRY_RUN=true` preflight, and published all 5 packages via tag `v0.4.0`.
 - **v0.5.0 (`08ea25f`, `3cf9fa0`)**: Added self-hosted `docs/wiki/` anchor gate (`pnpm wiki:validate`), enclosing-repo fork/mirror support, `olw link` Antigravity plugin generation, `@open-livex-wiki/eval` v2 harness + McNemar/Bootstrap `eval:l1` CI gate, 8.2Ã— batched `git cat-file` `diff-impact` acceleration, and `query_wiki_sql` schema column descriptions.
+- **v0.6.0 (`06b1412`, `a379632`)**: Added capability-adaptive MCP tool profiles (`--profile auto|core|full`, stdio default `auto`, cutting per-turn schema+instruction overhead 53%â€?3% and end-to-end prompt tokens 43%â€?8% across `trials=3` paired benchmarks), Track 5 multilingual/500-scene graph scale benchmark (`olw eval scale` / `pnpm eval:scale`), and Track 2/4 + fresh-seed blind `pass^3` baselines.
 
 ## 3. Chain Details
 
