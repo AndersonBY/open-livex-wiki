@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fsSync from "node:fs";
 import path from "node:path";
+import process from "node:process";
 import { isGitRepoRoot } from "../git-utils.js";
 import type {
   LoadedWiki,
@@ -16,6 +17,72 @@ import {
   resolveCandidateInReposDirSync,
   scanReposDirByRemoteUrl,
 } from "./git-remotes.js";
+
+function sameRealPath(left: string, right: string): boolean {
+  return process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
+
+function findNearestEnclosingGitRepoRoot(startDir: string): string | undefined {
+  let current: string;
+  try {
+    current = fsSync.realpathSync(startDir);
+  } catch {
+    return undefined;
+  }
+  while (true) {
+    if (isGitRepoRoot(current)) {
+      return current;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) {
+      return undefined;
+    }
+    current = parent;
+  }
+}
+
+/**
+ * Allows an in-repo self-hosted wiki (e.g. `docs/wiki` with `localPath: ../..`) to validate
+ * against forks or mirrors whose `origin` differs from upstream `gitUrl`, while preserving
+ * strict origin checks for sibling repos, nested independent wiki repos, and ambiguous configs.
+ */
+function isUniqueSelfHostedEnclosingRepo(
+  rootDir: string,
+  candidate: string,
+  config: WikiConfig,
+): boolean {
+  if (!isGitRepoRoot(candidate)) {
+    return false;
+  }
+  const enclosing = findNearestEnclosingGitRepoRoot(rootDir);
+  if (!enclosing) {
+    return false;
+  }
+  let realCandidate: string;
+  try {
+    realCandidate = fsSync.realpathSync(candidate);
+  } catch {
+    return false;
+  }
+  if (!sameRealPath(realCandidate, enclosing)) {
+    return false;
+  }
+  let enclosingEntryCount = 0;
+  for (const entry of config.repositories ?? []) {
+    if (!entry.localPath) {
+      continue;
+    }
+    try {
+      const entryReal = fsSync.realpathSync(path.resolve(rootDir, entry.localPath));
+      if (sameRealPath(entryReal, enclosing)) {
+        enclosingEntryCount += 1;
+      }
+    } catch {
+      // Missing localPath cannot collide with enclosing repo
+    }
+  }
+  return enclosingEntryCount === 1;
+}
 
 /**
  * Resolves a logical `repo` identifier (e.g. `demo-team/demo-app-server`) to a local filesystem
@@ -128,7 +195,8 @@ export function resolveLocalRepoDir(
       fsSync.existsSync(candidate) &&
       isDirectorySync(candidate) &&
       (isGitRepoRoot(candidate) || !effectiveReposDir) &&
-      !hasConflictingOriginRemote(candidate, normalizedRepo, expectedNetworkUrlKeys)
+      (!hasConflictingOriginRemote(candidate, normalizedRepo, expectedNetworkUrlKeys) ||
+        isUniqueSelfHostedEnclosingRepo(rootDir, candidate, config))
     ) {
       return candidate;
     }
@@ -150,7 +218,8 @@ export function resolveLocalRepoDir(
       fsSync.existsSync(candidate) &&
       isDirectorySync(candidate) &&
       (isGitRepoRoot(candidate) || !effectiveReposDir) &&
-      !hasConflictingOriginRemote(candidate, normalizedRepo, expectedNetworkUrlKeys)
+      (!hasConflictingOriginRemote(candidate, normalizedRepo, expectedNetworkUrlKeys) ||
+        isUniqueSelfHostedEnclosingRepo(rootDir, candidate, config))
     ) {
       return candidate;
     }

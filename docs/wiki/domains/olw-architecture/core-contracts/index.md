@@ -53,6 +53,6 @@ anchors:
    - All canonical IDs (`<domainId>/<sceneId>`), relative Markdown paths, and `graph.json` paths MUST use `/` on Windows and POSIX hosts alike.
 3. **Path Containment & Repo Identity Guards**:
    - `domainsDir` and `reposDir` lookups reject absolute paths, drive prefixes, and `..` escapes (`isSafeContainedRelativePath`).
-   - `resolveLocalRepoDir` validates `.git/config` origin remotes against declared network `gitUrl` keys (`hasConflictingOriginRemote`) to prevent cross-repo spoofing.
+   - `resolveLocalRepoDir` validates `.git/config` origin remotes against declared network `gitUrl` keys (`hasConflictingOriginRemote`) to prevent cross-repo spoofing, with a single-entry self-hosted exception when `localPath` points to the wiki's own nearest enclosing Git root (enabling fork/mirror validation without relaxing sibling or `reposDir` checks).
 4. **Governance Gate Strictness**:
    - Edits to `domain-index/v1` and `infrastructure-index/v1` are never `auto_merge`; they always escalate to `maintainer_review`.
