@@ -691,12 +691,9 @@ describe("v0.3 Dogfood Optimizations — Progressive Discovery, Validator, & Git
       expect(resolved3Arg).toBe(path.resolve(renamedBackendDir));
 
       // Also verify 4-arg overload `(rootDir, config, repoName, options)`
-      const resolved4Arg = resolveLocalRepoDir(
-        wiki.rootDir,
-        wiki.config,
-        "acme-org/acme-main",
-        { gitUrl: "https://git.example.com/acme-org/acme-main.git" },
-      );
+      const resolved4Arg = resolveLocalRepoDir(wiki.rootDir, wiki.config, "acme-org/acme-main", {
+        gitUrl: "https://git.example.com/acme-org/acme-main.git",
+      });
       expect(resolved4Arg).toBe(path.resolve(renamedBackendDir));
 
       // Verify `resolveSceneRepoLocalPaths` returns POSIX forward-slash paths for all existing repos
@@ -718,9 +715,7 @@ describe("v0.3 Dogfood Optimizations — Progressive Discovery, Validator, & Git
       expect(impact.hasUnreachableSources).toBe(false);
       expect(impact.summary.unreachableRepoCount).toBe(0);
 
-      const backendStatus = impact.repoStatuses.find(
-        (r) => r.repo === "acme-org/acme-main",
-      );
+      const backendStatus = impact.repoStatuses.find((r) => r.repo === "acme-org/acme-main");
       expect(backendStatus?.reachable).toBe(true);
       expect(backendStatus?.upToDate).toBe(true);
       expect(backendStatus?.behindRemote).toBeUndefined();
