@@ -23,7 +23,7 @@ repositories:
   - repo: AndersonBY/open-livex-wiki
     gitUrl: https://github.com/AndersonBY/open-livex-wiki.git
     branch: main
-    commitId: cafe20a
+    commitId: 97b2a75
     paths:
       - scripts/bump-version.mjs
       - scripts/publish-packages.mjs
@@ -57,7 +57,8 @@ anchors:
 
 - **v0.4.0 (`a40af6d`, `8c26884`)**: Upgraded CI and release workflows to Node 24 (required by `node:sqlite` `setAuthorizer` tests), verified 6 release gates plus `DRY_RUN=true` preflight, and published all 5 packages via tag `v0.4.0`.
 - **v0.5.0 (`08ea25f`, `3cf9fa0`)**: Added self-hosted `docs/wiki/` anchor gate (`pnpm wiki:validate`), enclosing-repo fork/mirror support, `olw link` Antigravity plugin generation, `@open-livex-wiki/eval` v2 harness + McNemar/Bootstrap `eval:l1` CI gate, 8.2x batched `git cat-file` `diff-impact` acceleration, and `query_wiki_sql` schema column descriptions.
-- **v0.6.0 (`06b1412`, `a379632`, `e9a2cf9`)**: Added capability-adaptive MCP tool profiles (`--profile auto|core|full`, stdio default `auto`, cutting per-turn schema+instruction overhead 53%-63% and end-to-end prompt tokens 43%-48% across `trials=3` paired benchmarks), Track 5 multilingual/500-scene graph scale benchmark (`olw eval scale` / `pnpm eval:scale`, wired into CI), `workspace_test` code-repair grader, and dual-model (`deepseek-flash` + `gpt-6-astra`) baselines.
+- **v0.6.0 (`06b1412`, `a379632`, `e9a2cf9`)**: Added capability-adaptive MCP tool profiles (`--profile auto|core|full`, stdio default `auto`, cutting per-turn schema+instruction overhead 53%-63% and end-to-end prompt tokens 43%-48% across `trials=3` paired benchmarks) and Track 5 multilingual/500-scene graph scale benchmark (`olw eval scale` / `pnpm eval:scale`).
+- **v0.7.0 (`9e2e468`, `4407cb5`, `c842747`, `97b2a75`)**: Added isolated `workspace_test` code-repair grader with hidden acceptance-test overlay, enforced `pnpm eval:scale` in CI, surfaced inline verified code anchors & `dependsOn` targets in `discover_scenes`, clarified `evaluate_route_coverage` corpus escalation semantics, and achieved 100.00% strict `pass^k` (140/140 trials) across dual-model (`deepseek-flash` + `gpt-6-astra`) enterprise analytical and 470-file multi-repo code-repair suites.
 
 ## 3. Chain Details
 

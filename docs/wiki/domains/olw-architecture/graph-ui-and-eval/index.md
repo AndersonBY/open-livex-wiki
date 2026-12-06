@@ -21,7 +21,7 @@ repositories:
   - repo: AndersonBY/open-livex-wiki
     gitUrl: https://github.com/AndersonBY/open-livex-wiki.git
     branch: main
-    commitId: cafe20a
+    commitId: 97b2a75
     paths:
       - packages/graph-ui/src/
       - packages/eval/src/
