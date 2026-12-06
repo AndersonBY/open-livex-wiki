@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import {
   inspectGitFileAtRef,
+  inspectGitFilesAtRefBatch,
   isGitRepoRoot,
   isSafeGitRef,
   resolveGitCommit,
@@ -37,37 +38,55 @@ async function detectRemoteTrackingDrift(
   targetRef: string,
   preferredBranch?: string,
 ): Promise<{ remoteHeadCommitId: string; behindRemote: true } | undefined> {
-  const candidateRefs: string[] = [];
+  const [upstreamSha, symBranch, remoteRefsRaw] = await Promise.all([
+    targetRef === "HEAD" ? resolveGitCommit(localPath, "@{u}") : Promise.resolve(undefined),
+    runGit(["symbolic-ref", "--quiet", "--short", "HEAD"], { cwd: localPath })
+      .then((res) => res.stdout.trim() || undefined)
+      .catch(() => undefined),
+    runGit(["for-each-ref", "--format=%(refname) %(objectname)", "refs/remotes/origin"], {
+      cwd: localPath,
+    })
+      .then((res) => res.stdout)
+      .catch(() => ""),
+  ]);
 
-  if (targetRef === "HEAD") {
-    candidateRefs.push("@{u}");
-  }
-  if (preferredBranch && isSafeGitRef(preferredBranch)) {
-    candidateRefs.push(`refs/remotes/origin/${preferredBranch}`);
-  }
-
-  try {
-    const symRes = await runGit(["symbolic-ref", "--quiet", "--short", "HEAD"], { cwd: localPath });
-    const currentBranch = symRes.stdout.trim();
-    if (currentBranch && isSafeGitRef(currentBranch)) {
-      candidateRefs.push(`refs/remotes/origin/${currentBranch}`);
+  const remoteRefMap = new Map<string, string>();
+  for (const line of remoteRefsRaw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const spaceIdx = trimmed.indexOf(" ");
+    if (spaceIdx <= 0) continue;
+    const refName = trimmed.slice(0, spaceIdx);
+    const sha = trimmed.slice(spaceIdx + 1).trim();
+    if (refName && sha) {
+      remoteRefMap.set(refName, sha);
     }
-  } catch {
-    // Detached HEAD or bare repo
   }
 
-  candidateRefs.push(
+  const candidateShas: string[] = [];
+  if (upstreamSha) {
+    candidateShas.push(upstreamSha);
+  }
+  const refLookupOrder: string[] = [];
+  if (preferredBranch && isSafeGitRef(preferredBranch)) {
+    refLookupOrder.push(`refs/remotes/origin/${preferredBranch}`);
+  }
+  if (symBranch && isSafeGitRef(symBranch)) {
+    refLookupOrder.push(`refs/remotes/origin/${symBranch}`);
+  }
+  refLookupOrder.push(
     "refs/remotes/origin/HEAD",
     "refs/remotes/origin/main",
     "refs/remotes/origin/master",
   );
-
-  const uniqueRefs = Array.from(new Set(candidateRefs));
-  for (const ref of uniqueRefs) {
-    const remoteSha = await resolveGitCommit(localPath, ref);
-    if (!remoteSha) {
-      continue;
+  for (const ref of new Set(refLookupOrder)) {
+    const sha = remoteRefMap.get(ref);
+    if (sha) {
+      candidateShas.push(sha);
     }
+  }
+
+  for (const remoteSha of candidateShas) {
     if (remoteSha.toLowerCase() === headCommitId.toLowerCase()) {
       return undefined;
     }
@@ -148,7 +167,10 @@ async function inspectRepoDiff(
     };
   }
 
-  const headCommitId = await resolveGitCommit(localPath, targetRef);
+  const [headCommitId, pinnedFull] = await Promise.all([
+    resolveGitCommit(localPath, targetRef),
+    resolveGitCommit(localPath, pinnedCommitId),
+  ]);
   if (!headCommitId) {
     return {
       repo,
@@ -162,7 +184,6 @@ async function inspectRepoDiff(
     };
   }
 
-  const pinnedFull = await resolveGitCommit(localPath, pinnedCommitId);
   if (!pinnedFull) {
     return {
       repo,
@@ -177,14 +198,13 @@ async function inspectRepoDiff(
     };
   }
 
-  const remoteDrift = await detectRemoteTrackingDrift(
-    localPath,
-    headCommitId,
-    targetRef,
-    preferredBranch,
-  );
-
   if (headCommitId.toLowerCase() === pinnedFull.toLowerCase()) {
+    const remoteDrift = await detectRemoteTrackingDrift(
+      localPath,
+      headCommitId,
+      targetRef,
+      preferredBranch,
+    );
     return {
       repo,
       gitUrl,
@@ -200,17 +220,23 @@ async function inspectRepoDiff(
   }
 
   try {
-    const diffRes = await runGit(
-      [
-        "diff",
-        "--no-renames",
-        "--name-only",
-        "-z",
-        "--end-of-options",
-        `${pinnedFull}..${headCommitId}`,
-      ],
-      { cwd: localPath },
-    );
+    const [remoteDrift, diffRes, forwardCountRes] = await Promise.all([
+      detectRemoteTrackingDrift(localPath, headCommitId, targetRef, preferredBranch),
+      runGit(
+        [
+          "diff",
+          "--no-renames",
+          "--name-only",
+          "-z",
+          "--end-of-options",
+          `${pinnedFull}..${headCommitId}`,
+        ],
+        { cwd: localPath },
+      ),
+      runGit(["rev-list", "--count", "--end-of-options", `${pinnedFull}..${headCommitId}`], {
+        cwd: localPath,
+      }),
+    ]);
     const changedFiles = Array.from(
       new Set(
         diffRes.stdout
@@ -220,10 +246,6 @@ async function inspectRepoDiff(
       ),
     ).sort((a, b) => a.localeCompare(b));
 
-    const forwardCountRes = await runGit(
-      ["rev-list", "--count", "--end-of-options", `${pinnedFull}..${headCommitId}`],
-      { cwd: localPath },
-    );
     let commitCount = Number.parseInt(forwardCountRes.stdout.trim(), 10) || 0;
     if (commitCount === 0) {
       const symmetricCountRes = await runGit(
@@ -279,40 +301,75 @@ export async function analyzeDiffImpact(
   const sortedScenes = Array.from(wiki.scenes.values()).sort((a, b) => a.id.localeCompare(b.id));
 
   const statusCache = new Map<string, RepoDiffStatus>();
+  const uniqueRepoJobs: Array<{
+    cacheKey: string;
+    repo: string;
+    gitUrl: string;
+    localDir: string | undefined;
+    commitId: string;
+    branch?: string;
+  }> = [];
+  const seenRepoJobs = new Set<string>();
   for (const scene of sortedScenes) {
     for (const repoRef of scene.frontmatter.repositories) {
       const cacheKey = `${repoRef.repo}@${repoRef.commitId.toLowerCase()}`;
-      if (!statusCache.has(cacheKey)) {
-        const localDir = resolveLocalRepoDir(wiki, repoRef.repo, {
-          ...options,
-          gitUrl: repoRef.gitUrl,
-        });
-        const configuredBranch = wiki.config.repositories?.find(
-          (r) =>
-            toPosixPath(r.repo.trim())
-              .replace(/\.git$/i, "")
-              .toLowerCase() ===
-            toPosixPath(repoRef.repo.trim())
-              .replace(/\.git$/i, "")
-              .toLowerCase(),
-        )?.branch;
-        const status = await inspectRepoDiff(
-          repoRef.repo,
-          repoRef.gitUrl,
-          localDir,
-          repoRef.commitId,
-          targetRef,
-          repoRef.branch ?? configuredBranch,
-        );
-        statusCache.set(cacheKey, status);
-      }
+      if (seenRepoJobs.has(cacheKey)) continue;
+      seenRepoJobs.add(cacheKey);
+      const localDir = resolveLocalRepoDir(wiki, repoRef.repo, {
+        ...options,
+        gitUrl: repoRef.gitUrl,
+      });
+      const configuredBranch = wiki.config.repositories?.find(
+        (r) =>
+          toPosixPath(r.repo.trim())
+            .replace(/\.git$/i, "")
+            .toLowerCase() ===
+          toPosixPath(repoRef.repo.trim())
+            .replace(/\.git$/i, "")
+            .toLowerCase(),
+      )?.branch;
+      uniqueRepoJobs.push({
+        cacheKey,
+        repo: repoRef.repo,
+        gitUrl: repoRef.gitUrl,
+        localDir,
+        commitId: repoRef.commitId,
+        branch: repoRef.branch ?? configuredBranch,
+      });
     }
+  }
+
+  const repoResults = await Promise.all(
+    uniqueRepoJobs.map(async (job) => ({
+      cacheKey: job.cacheKey,
+      status: await inspectRepoDiff(
+        job.repo,
+        job.gitUrl,
+        job.localDir,
+        job.commitId,
+        targetRef,
+        job.branch,
+      ),
+    })),
+  );
+  for (const { cacheKey, status } of repoResults) {
+    statusCache.set(cacheKey, status);
   }
 
   const anchorRepoReachabilityCache = new Map<
     string,
     { reachable: true; localDir: string; targetSha: string } | { reachable: false; message: string }
   >();
+  // Pre-seed anchor repo cache from already-resolved repo statuses to avoid redundant `git rev-parse`
+  for (const status of statusCache.values()) {
+    if (status.reachable && status.localPath && status.headCommitId) {
+      anchorRepoReachabilityCache.set(status.repo, {
+        reachable: true,
+        localDir: status.localPath,
+        targetSha: status.headCommitId,
+      });
+    }
+  }
 
   async function resolveAnchorRepo(
     repoName: string,
@@ -368,6 +425,78 @@ export async function analyzeDiffImpact(
     anchorRepoReachabilityCache.set(repoName, res);
     return res;
   }
+
+  // Deduplicate and pre-fetch all unique git anchor blobs in parallel so multi-symbol files spawn git once
+  const uniqueAnchorRepos = new Set<string>();
+  for (const scene of sortedScenes) {
+    for (const anchor of scene.frontmatter.anchors ?? []) {
+      if (anchor.repo) uniqueAnchorRepos.add(anchor.repo);
+    }
+  }
+  await Promise.all([...uniqueAnchorRepos].map((repoName) => resolveAnchorRepo(repoName)));
+
+  const blobRequests = new Map<
+    string,
+    { localDir: string; targetSha: string; file: string; needContent: boolean }
+  >();
+  for (const scene of sortedScenes) {
+    for (const anchor of scene.frontmatter.anchors ?? []) {
+      if (!anchor.repo) continue;
+      const repoCheck = anchorRepoReachabilityCache.get(anchor.repo);
+      if (!repoCheck?.reachable) continue;
+      const normFile = toPosixPath(anchor.file).replace(/^(?:\.\/|\/)+/, "");
+      const blobKey = `${repoCheck.localDir}\0${repoCheck.targetSha}\0${normFile}`;
+      const existing = blobRequests.get(blobKey);
+      if (existing) {
+        existing.needContent = existing.needContent || Boolean(anchor.symbol);
+      } else {
+        blobRequests.set(blobKey, {
+          localDir: repoCheck.localDir,
+          targetSha: repoCheck.targetSha,
+          file: normFile,
+          needContent: Boolean(anchor.symbol),
+        });
+      }
+    }
+  }
+
+  const gitBlobCache = new Map<string, Awaited<ReturnType<typeof inspectGitFileAtRef>>>();
+  const requestsByRepoSha = new Map<
+    string,
+    {
+      localDir: string;
+      targetSha: string;
+      items: Array<{ blobKey: string; file: string; readContent: boolean }>;
+    }
+  >();
+  for (const [blobKey, req] of blobRequests.entries()) {
+    const groupKey = `${req.localDir}\0${req.targetSha}`;
+    let group = requestsByRepoSha.get(groupKey);
+    if (!group) {
+      group = { localDir: req.localDir, targetSha: req.targetSha, items: [] };
+      requestsByRepoSha.set(groupKey, group);
+    }
+    group.items.push({ blobKey, file: req.file, readContent: req.needContent });
+  }
+
+  await Promise.all(
+    [...requestsByRepoSha.values()].map(async (group) => {
+      try {
+        const batch = await inspectGitFilesAtRefBatch(
+          group.localDir,
+          group.targetSha,
+          group.items.map((item) => ({ file: item.file, readContent: item.readContent })),
+        );
+        for (const item of group.items) {
+          gitBlobCache.set(item.blobKey, batch.get(item.file) ?? { exists: false });
+        }
+      } catch {
+        for (const item of group.items) {
+          gitBlobCache.set(item.blobKey, { exists: false });
+        }
+      }
+    }),
+  );
 
   const impactedMap = new Map<string, ImpactedScene>();
   const allBrokenAnchors: BrokenAnchor[] = [];
@@ -463,12 +592,15 @@ export async function analyzeDiffImpact(
           continue;
         }
 
-        const blob = await inspectGitFileAtRef(
-          repoCheck.localDir,
-          repoCheck.targetSha,
-          normAnchorFile,
-          Boolean(anchor.symbol),
-        );
+        const blobKey = `${repoCheck.localDir}\0${repoCheck.targetSha}\0${normAnchorFile}`;
+        const blob =
+          gitBlobCache.get(blobKey) ??
+          (await inspectGitFileAtRef(
+            repoCheck.localDir,
+            repoCheck.targetSha,
+            normAnchorFile,
+            Boolean(anchor.symbol),
+          ));
         if (!blob.exists) {
           const broken: BrokenAnchor = {
             sceneId: scene.id,

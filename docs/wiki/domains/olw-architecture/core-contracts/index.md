@@ -38,6 +38,10 @@ anchors:
     file: packages/core/src/validator/source-resolver.ts
     symbol: resolveLocalRepoDir
     kind: function
+  - repo: AndersonBY/open-livex-wiki
+    file: packages/core/src/git-utils.ts
+    symbol: inspectGitFilesAtRefBatch
+    kind: function
 ---
 
 ## Shared Foundation Contract

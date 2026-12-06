@@ -307,3 +307,104 @@ export async function readGitBlobsBatch(
 
   return blobs;
 }
+
+/**
+ * Checks and reads multiple `<ref>:<file>` blobs in a single `git cat-file --batch` subprocess.
+ * Directories (`tree` objects) and missing paths return `{ exists: false }`, matching `inspectGitFileAtRef`.
+ */
+export async function inspectGitFilesAtRefBatch(
+  repoDir: string,
+  ref: string,
+  requests: ReadonlyArray<{ file: string; readContent: boolean }>,
+): Promise<Map<string, { exists: boolean; content?: string }>> {
+  const results = new Map<string, { exists: boolean; content?: string }>();
+  if (!isSafeGitRef(ref) || requests.length === 0) {
+    return results;
+  }
+
+  const validReqs: Array<{ file: string; posixFile: string; readContent: boolean }> = [];
+  for (const req of requests) {
+    const posixFile = toPosixPath(req.file).replace(/^(?:\.\/|\/)+/, "");
+    if (!isSafeGitTreePath(posixFile)) {
+      results.set(req.file, { exists: false });
+      continue;
+    }
+    validReqs.push({ file: req.file, posixFile, readContent: req.readContent });
+  }
+  if (validReqs.length === 0) {
+    return results;
+  }
+
+  const rawBuffer = await new Promise<Buffer>((resolve, reject) => {
+    const child = spawn("git", ["-c", "core.quotepath=false", "cat-file", "--batch"], {
+      cwd: repoDir,
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+    });
+
+    const stdoutChunks: Buffer[] = [];
+    const stderrChunks: Buffer[] = [];
+    child.stdout.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) {
+        resolve(Buffer.concat(stdoutChunks));
+      } else {
+        reject(
+          new Error(
+            `git cat-file --batch exited with code ${code}: ${Buffer.concat(stderrChunks).toString("utf8").trim()}`,
+          ),
+        );
+      }
+    });
+
+    child.stdin.end(`${validReqs.map((r) => `${ref}:${r.posixFile}`).join("\n")}\n`);
+  });
+
+  let offset = 0;
+  for (const req of validReqs) {
+    if (offset >= rawBuffer.length) {
+      results.set(req.file, { exists: false });
+      continue;
+    }
+    const nlIdx = rawBuffer.indexOf(0x0a, offset);
+    if (nlIdx === -1) {
+      results.set(req.file, { exists: false });
+      break;
+    }
+    const header = rawBuffer.subarray(offset, nlIdx).toString("utf8").replace(/\r$/, "");
+    const objMatch = /^([0-9a-f]{40,64}) (blob|tree|commit|tag) (\d+)$/i.exec(header);
+    if (!objMatch) {
+      results.set(req.file, { exists: false });
+      offset = nlIdx + 1;
+      continue;
+    }
+    const objType = objMatch[2]!.toLowerCase();
+    const size = Number.parseInt(objMatch[3]!, 10);
+    const bodyStart = nlIdx + 1;
+    const bodyEnd = bodyStart + size;
+    if (Number.isNaN(size) || size < 0 || bodyEnd > rawBuffer.length) {
+      results.set(req.file, { exists: false });
+      break;
+    }
+    if (objType === "blob") {
+      results.set(
+        req.file,
+        req.readContent
+          ? { exists: true, content: rawBuffer.subarray(bodyStart, bodyEnd).toString("utf8") }
+          : { exists: true },
+      );
+    } else {
+      results.set(req.file, { exists: false });
+    }
+    offset = bodyEnd;
+    if (rawBuffer[offset] === 0x0d && rawBuffer[offset + 1] === 0x0a) {
+      offset += 2;
+    } else if (rawBuffer[offset] === 0x0a) {
+      offset += 1;
+    }
+  }
+
+  return results;
+}

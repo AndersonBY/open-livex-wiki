@@ -52,7 +52,7 @@ export function registerSqlTool(server: McpServer, resolveHandle: () => Promise<
           .string()
           .min(1)
           .describe(
-            "Tables: scenes, pages, pages_fts, table_rows, assets, relations. pages_fts.raw_text LIKE '%term%' supports short CJK terms and trigram acceleration for 3+ characters. Use json_extract(row_json, '$.col') for CSV/TSV and WITH RECURSIVE for multi-hop tracing.",
+            "Schema: scenes(scene_id,domain_id,schema_type,title,summary,source_path,page_count,has_table,pending_count,body_markdown); pages(page_id,scene_id,domain_id,source_file,page_no,raw_text,char_len); pages_fts(scene_id,source_file,page_no,raw_text); table_rows(scene_id,source_file,row_no,raw_line,row_json); assets(scene_id,anchor_id,kind,source_file,page_start,page_end,caption,scope_note,cache_integrity); relations(from_scene,to_scene,edge_type,ref_code). Use pages_fts.raw_text LIKE '%term%' for short CJK terms, json_extract(row_json,'$.col') for CSV/TSV, and WITH RECURSIVE over relations(from_scene,to_scene) for multi-hop tracing.",
           ),
         params: z
           .array(z.union([z.string(), z.number(), z.null()]))
