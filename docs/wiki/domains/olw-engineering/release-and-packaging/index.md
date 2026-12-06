@@ -6,7 +6,7 @@ aliases:
   - publish-pipeline
   - version-bump
   - pack-verify
-summary: Eight-gate verification pipeline (including self-hosted docs/wiki anchor check and L1 benchmark regression gate), 6-manifest + 3-constant version sync, standalone tarball smoke check, and topological 5-package npm release.
+summary: Nine-gate verification pipeline (including self-hosted docs/wiki anchor check, L1 benchmark regression gate, and Track 5 multilingual/graph scale gate), 6-manifest + 3-constant version sync, standalone tarball smoke check, and topological 5-package npm release.
 maintainers:
   - AndersonBY
 confidence: 0.95
@@ -56,13 +56,13 @@ anchors:
 ## 2. Change History
 
 - **v0.4.0 (`a40af6d`, `8c26884`)**: Upgraded CI and release workflows to Node 24 (required by `node:sqlite` `setAuthorizer` tests), verified 6 release gates plus `DRY_RUN=true` preflight, and published all 5 packages via tag `v0.4.0`.
-- **v0.5.0 (`08ea25f`, `3cf9fa0`)**: Added self-hosted `docs/wiki/` anchor gate (`pnpm wiki:validate`), enclosing-repo fork/mirror support, `olw link` Antigravity plugin generation, `@open-livex-wiki/eval` v2 harness + McNemar/Bootstrap `eval:l1` CI gate, 8.2Ã— batched `git cat-file` `diff-impact` acceleration, and `query_wiki_sql` schema column descriptions.
-- **v0.6.0 (`06b1412`, `a379632`)**: Added capability-adaptive MCP tool profiles (`--profile auto|core|full`, stdio default `auto`, cutting per-turn schema+instruction overhead 53%â€?3% and end-to-end prompt tokens 43%â€?8% across `trials=3` paired benchmarks), Track 5 multilingual/500-scene graph scale benchmark (`olw eval scale` / `pnpm eval:scale`), and Track 2/4 + fresh-seed blind `pass^3` baselines.
+- **v0.5.0 (`08ea25f`, `3cf9fa0`)**: Added self-hosted `docs/wiki/` anchor gate (`pnpm wiki:validate`), enclosing-repo fork/mirror support, `olw link` Antigravity plugin generation, `@open-livex-wiki/eval` v2 harness + McNemar/Bootstrap `eval:l1` CI gate, 8.2x batched `git cat-file` `diff-impact` acceleration, and `query_wiki_sql` schema column descriptions.
+- **v0.6.0 (`06b1412`, `a379632`, `e9a2cf9`)**: Added capability-adaptive MCP tool profiles (`--profile auto|core|full`, stdio default `auto`, cutting per-turn schema+instruction overhead 53%-63% and end-to-end prompt tokens 43%-48% across `trials=3` paired benchmarks), Track 5 multilingual/500-scene graph scale benchmark (`olw eval scale` / `pnpm eval:scale`, wired into CI), `workspace_test` code-repair grader, and dual-model (`deepseek-flash` + `gpt-6-astra`) baselines.
 
 ## 3. Chain Details
 
 ### Chain 1: Mandatory Pre-Release Verification & Version Synchronization
-- Every release candidate must pass: `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm test`, `pnpm demo:verify`, `pnpm wiki:validate`, `pnpm eval:l1`, and `pnpm pack:verify`.
+- Every release candidate must pass all 9 gates: `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm test`, `pnpm demo:verify`, `pnpm wiki:validate`, `pnpm eval:l1`, `pnpm eval:scale`, and `pnpm pack:verify`.
 - `pnpm version:bump <semver>` (`scripts/bump-version.mjs`) updates all 6 `package.json` manifests (`PACKAGE_JSON_PATHS`) plus the 3 hardcoded runtime version constants (`CLI_VERSION`, `MCP_PACKAGE_VERSION`, `EVAL_PACKAGE_VERSION`).
 
 ### Chain 2: Topological Tag-Triggered npm Release

@@ -65,5 +65,8 @@ jobs:
       - name: Run L1 deterministic benchmark regression gate
         run: pnpm eval:l1
 
+      - name: Run Track 5 multilingual & graph scale benchmark gate
+        run: pnpm eval:scale
+
       - name: Verify standalone npm tarballs
         run: pnpm pack:verify
