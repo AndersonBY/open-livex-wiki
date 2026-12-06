@@ -150,6 +150,7 @@ function formatEvidenceHandle(e: EvidenceHandleItem): string {
 export function formatRouteCoverageReport(
   result: RouteCoverageResult,
   requestCount?: number,
+  compact = false,
 ): string {
   const totalTargets =
     requestCount ||
@@ -159,7 +160,7 @@ export function formatRouteCoverageReport(
   const lines: string[] = [
     `Decision: ${result.decision}`,
     `Coverage: ${result.coveredTargets.length}/${totalTargets} target(s) (ratio=${result.coverageRatio}) | matchedScenes=${result.matchedScenes.length} | evidenceHandles=${result.evidenceHandles.length}`,
-    "Resolution Mode: " + result.resolutionMode,
+    ...(compact ? [] : [`Resolution Mode: ${result.resolutionMode}`]),
     "Reasons:",
     ...result.reasons.map((r) => `  - ${escapeUntrustedBoundaryTags(r)}`),
     `Covered Targets (${result.coveredTargets.length}): ${
@@ -168,20 +169,21 @@ export function formatRouteCoverageReport(
     `Missing Targets (${result.missingTargets.length}): ${
       result.missingTargets.map((t) => escapeUntrustedBoundaryTags(t)).join(", ") || "none"
     }`,
-    `Modalities: required=[${result.requiredModalities.join(", ")}] satisfied=[${result.satisfiedModalities.join(", ")}] missing=[${result.missingModalities.join(", ")}]`,
   ];
+  if (!compact || result.requiredModalities.length > 0 || result.missingModalities.length > 0) {
+    lines.push(
+      `Modalities: required=[${result.requiredModalities.join(", ")}] satisfied=[${result.satisfiedModalities.join(", ")}] missing=[${result.missingModalities.join(", ")}]`,
+    );
+  }
   if (result.ambiguousSources) {
     lines.push("Ambiguous Sources:");
     for (const [source, paths] of Object.entries(result.ambiguousSources))
       lines.push(
-        "  - " +
-          escapeUntrustedBoundaryTags(source) +
-          ": " +
-          paths.map((p) => escapeUntrustedBoundaryTags(p)).join(", "),
+        `  - ${escapeUntrustedBoundaryTags(source)}: ${paths.map((p) => escapeUntrustedBoundaryTags(p)).join(", ")}`,
       );
   }
   if (result.ambiguousVisualSceneIds?.length)
-    lines.push("Ambiguous Visual Candidates: " + result.ambiguousVisualSceneIds.join(", "));
+    lines.push(`Ambiguous Visual Candidates: ${result.ambiguousVisualSceneIds.join(", ")}`);
   if (result.lowConfidenceScenes.length > 0) {
     lines.push(`Low-Confidence Scenes: ${result.lowConfidenceScenes.join(", ")}`);
   }
@@ -211,32 +213,36 @@ export function formatRouteCoverageReport(
       `  - ${s.id} | ${s.title} | ${conf}${pending}${pin.length > 0 ? ` | ${pin.join(" | ")}` : ""}`,
     );
   }
-  untrusted.push("");
-  untrusted.push(`Evidence Handles (${result.evidenceHandles.length}):`);
-  if (result.evidenceHandles.length === 0) {
-    untrusted.push("  - (none)");
-  }
-  for (const e of result.evidenceHandles.slice(0, MAX_COVERAGE_EVIDENCE_HANDLES)) {
-    untrusted.push(`  - ${formatEvidenceHandle(e)}`);
-  }
-  if (result.evidenceHandles.length > MAX_COVERAGE_EVIDENCE_HANDLES) {
-    untrusted.push(
-      `  - ... ${result.evidenceHandles.length - MAX_COVERAGE_EVIDENCE_HANDLES} more (narrow with domainId/topK)`,
-    );
+  if (!compact || result.evidenceHandles.length > 0) {
+    untrusted.push("");
+    untrusted.push(`Evidence Handles (${result.evidenceHandles.length}):`);
+    if (result.evidenceHandles.length === 0) {
+      untrusted.push("  - (none)");
+    }
+    for (const e of result.evidenceHandles.slice(0, MAX_COVERAGE_EVIDENCE_HANDLES)) {
+      untrusted.push(`  - ${formatEvidenceHandle(e)}`);
+    }
+    if (result.evidenceHandles.length > MAX_COVERAGE_EVIDENCE_HANDLES) {
+      untrusted.push(
+        `  - ... ${result.evidenceHandles.length - MAX_COVERAGE_EVIDENCE_HANDLES} more (narrow with domainId/topK)`,
+      );
+    }
   }
 
   lines.push("");
   lines.push(wrapUntrustedWikiContent(untrusted.join("\n")));
-  lines.push("");
-  lines.push("---");
-  if (result.decision === "fast_path") {
-    lines.push(
-      "Action (fast_path): Answer from the matched scenes; call read_scene(sceneId, { chainId | detailName }) only for exact wording. Cite [handle] labels, assetId, pageRange, and scopeNote verbatim; retain verbatim source figures and units alongside any unit conversion (e.g. $250 million (2.5 亿美元)) and never broaden a claim beyond its scopeNote.",
-    );
-  } else {
-    lines.push(
-      "Action (escalate_to_agent): Do NOT answer from the wiki alone. Treat Missing Targets/Modalities as knowledge gaps, verify low-confidence or pending scenes against live sources, and still cite covered [handle] labels, verbatim source figures/units, and scopeNote qualifiers.",
-    );
+  if (!compact) {
+    lines.push("");
+    lines.push("---");
+    if (result.decision === "fast_path") {
+      lines.push(
+        "Action (fast_path): Answer from the matched scenes; call read_scene(sceneId, { chainId | detailName }) only for exact wording. Cite [handle] labels, assetId, pageRange, and scopeNote verbatim; retain verbatim source figures and units alongside any unit conversion (e.g. $250 million (2.5 亿美元)) and never broaden a claim beyond its scopeNote.",
+      );
+    } else {
+      lines.push(
+        "Action (escalate_to_agent): Do NOT answer from the wiki alone. Treat Missing Targets/Modalities as knowledge gaps, verify low-confidence or pending scenes against live sources, and still cite covered [handle] labels, verbatim source figures/units, and scopeNote qualifiers.",
+      );
+    }
   }
   return lines.join("\n");
 }

@@ -19,6 +19,7 @@ import {
   wrapUntrustedWikiContent,
 } from "./content-safety.js";
 import { buildSceneUntrustedLines, formatWikiHealthWarning } from "./formatters.js";
+import type { McpToolRegistrationPlan } from "./profiles.js";
 import { READ_ONLY_ANNOTATIONS, textResult } from "./tool-result.js";
 import { renderSourceWithinBudget } from "./source-budget.js";
 import { columnSchema, filteredRows, normalizeRowRange, rowRangeSchema } from "./table-tools.js";
@@ -39,125 +40,160 @@ export function registerReadTools(
   server: McpServer,
   resolveWiki: () => Promise<LoadedWiki>,
   resolveEffectiveReposDir: (reposDir?: string) => string | undefined,
+  plan?: McpToolRegistrationPlan,
 ): void {
+  const compact = plan?.compact ?? false;
+  const includeRows = plan?.includeRowParamsOnReadScene ?? true;
+  const wantReadDomain = !plan || plan.tools.has("read_domain");
+
   // 3. read_domain
-  server.registerTool(
-    "read_domain",
-    {
-      title: "Read Domain Index",
-      description:
-        "Step 2 of 5 (Progressive Consumption): Read full domain index.md identity, boundaries, metadata, and member scene list.",
-      inputSchema: {
-        domainId: z.string().min(1).describe("Kebab-case domain ID, e.g. demo-growth"),
+  if (wantReadDomain) {
+    server.registerTool(
+      "read_domain",
+      {
+        title: "Read Domain Index",
+        description:
+          "Step 2 of 5 (Progressive Consumption): Read full domain index.md identity, boundaries, metadata, and member scene list.",
+        inputSchema: {
+          domainId: z.string().min(1).describe("Kebab-case domain ID, e.g. demo-growth"),
+        },
+        annotations: READ_ONLY_ANNOTATIONS,
       },
-      annotations: READ_ONLY_ANNOTATIONS,
-    },
-    async ({ domainId }) => {
-      const wiki = await resolveWiki();
-      const normalizedId = domainId.trim();
-      const domain = wiki.domains.get(normalizedId);
+      async ({ domainId }) => {
+        const wiki = await resolveWiki();
+        const normalizedId = domainId.trim();
+        const domain = wiki.domains.get(normalizedId);
 
-      if (!domain) {
-        const available = Array.from(wiki.domains.keys()).sort();
-        return textResult(
-          [
-            `Domain "${escapeUntrustedBoundaryTags(normalizedId)}" not found.`,
-            `Available domains: ${available.length > 0 ? available.join(", ") : "(none)"}`,
-            "Stop rule: Call discover_domains to check available domains, or report a knowledge gap if absent.",
-          ].join("\n"),
-          true,
-        );
-      }
-
-      const memberLines = domain.sceneIds.map((sceneId) => {
-        const scene = wiki.scenes.get(sceneId);
-        if (!scene) {
-          return `- ${sceneId}`;
+        if (!domain) {
+          const available = Array.from(wiki.domains.keys()).sort();
+          return textResult(
+            [
+              `Domain "${escapeUntrustedBoundaryTags(normalizedId)}" not found.`,
+              `Available domains: ${available.length > 0 ? available.join(", ") : "(none)"}`,
+              "Stop rule: Call discover_domains to check available domains, or report a knowledge gap if absent.",
+            ].join("\n"),
+            true,
+          );
         }
-        const conf =
-          scene.frontmatter.confidence !== undefined
-            ? ` (conf=${scene.frontmatter.confidence.toFixed(2)})`
-            : "";
-        const pending = scene.hasPendingConfirmations ? " [PENDING_ITEMS]" : "";
-        return `- ${scene.id} [${scene.kind}]${conf}${pending} — ${scene.frontmatter.title}: ${scene.frontmatter.summary}`;
-      });
 
-      const untrustedDomainPayload = [
-        `Title: ${domain.frontmatter.title}`,
-        `Aliases: ${domain.frontmatter.aliases.join(", ") || "none"}`,
-        `Maintainers: ${domain.frontmatter.maintainers.join(", ")}`,
-        `Summary: ${domain.frontmatter.summary}`,
-        "",
-        `## Member Scenes (${domain.sceneIds.length})`,
-        memberLines.length > 0 ? memberLines.join("\n") : "(none)",
-        "",
-        "## Domain Index Markdown",
-        domain.content.trim(),
-      ].join("\n");
+        const memberLines = domain.sceneIds.map((sceneId) => {
+          const scene = wiki.scenes.get(sceneId);
+          if (!scene) {
+            return `- ${sceneId}`;
+          }
+          const conf =
+            scene.frontmatter.confidence !== undefined
+              ? ` (conf=${scene.frontmatter.confidence.toFixed(2)})`
+              : "";
+          const pending = scene.hasPendingConfirmations ? " [PENDING_ITEMS]" : "";
+          return `- ${scene.id} [${scene.kind}]${conf}${pending} — ${scene.frontmatter.title}: ${scene.frontmatter.summary}`;
+        });
 
-      const sections = [
-        `# Domain: ${domain.domainId}`,
-        `Path: ${domain.relativePath}`,
-        `Kind: ${domain.isInfrastructureDomain ? "infrastructure-domain" : "business-domain"}`,
-        "",
-        wrapUntrustedWikiContent(untrustedDomainPayload),
-        "",
-        "---",
-        "Next step (Step 2-3/5): Call read_scene('<domainId>/<sceneId>') or read_scenes ONLY on the 1-3 target scene(s).",
-        "Stop rules: Respect domain boundaries; wiki access is strictly read-only.",
-      ];
+        const untrustedDomainPayload = [
+          `Title: ${domain.frontmatter.title}`,
+          `Aliases: ${domain.frontmatter.aliases.join(", ") || "none"}`,
+          `Maintainers: ${domain.frontmatter.maintainers.join(", ")}`,
+          `Summary: ${domain.frontmatter.summary}`,
+          "",
+          `## Member Scenes (${domain.sceneIds.length})`,
+          memberLines.length > 0 ? memberLines.join("\n") : "(none)",
+          "",
+          "## Domain Index Markdown",
+          domain.content.trim(),
+        ].join("\n");
 
-      return textResult(sections.join("\n"));
-    },
-  );
+        const sections = [
+          `# Domain: ${domain.domainId}`,
+          `Path: ${domain.relativePath}`,
+          `Kind: ${domain.isInfrastructureDomain ? "infrastructure-domain" : "business-domain"}`,
+          "",
+          wrapUntrustedWikiContent(untrustedDomainPayload),
+          ...(compact
+            ? []
+            : [
+                "",
+                "---",
+                "Next step (Step 2-3/5): Call read_scene('<domainId>/<sceneId>') or read_scenes ONLY on the 1-3 target scene(s).",
+                "Stop rules: Respect domain boundaries; wiki access is strictly read-only.",
+              ]),
+        ];
+
+        return textResult(sections.join("\n"));
+      },
+    );
+  }
 
   // 4. read_scene
+  const readSceneInputSchema = {
+    sceneId: z
+      .string()
+      .min(1)
+      .describe(
+        compact ? "<domainId>/<sceneId>" : "Canonical scene ID in <domainId>/<sceneId> format",
+      ),
+    detailLevel: z
+      .enum(["frontmatter", "chains", "full"])
+      .optional()
+      .describe(
+        compact
+          ? "'frontmatter' | 'chains' | 'full' (default: 'full')"
+          : "Level of detail: 'frontmatter' (metadata + chain titles + pending status only), 'chains' (metadata + Section 1 background + Section 3 chains + Section 4 pending confirmations), or 'full' (complete scene Markdown; default: 'full')",
+      ),
+    chainId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        compact
+          ? "Filter Section 3 chain(s)"
+          : "Optional chain ID or substring filter to return only matching chain(s) from Section 3",
+      ),
+    maxChars: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe(
+        compact
+          ? `Max chars (default: ${DEFAULT_READ_SCENE_MAX_CHARS})`
+          : `Optional maximum character budget for the returned text (default: ${DEFAULT_READ_SCENE_MAX_CHARS}). Cleanly truncates at a line boundary with an explicit notice if exceeded.`,
+      ),
+    includeDetails: z
+      .boolean()
+      .optional()
+      .describe(
+        compact
+          ? "Include sibling details (default: verbatim source on)"
+          : "Include additional sibling Markdown files. Verbatim source is included by default and can be disabled with false.",
+      ),
+    ...(includeRows
+      ? {
+          rowColumn: compact
+            ? z.union([z.string().min(1), z.number().int().positive()]).optional()
+            : columnSchema,
+          rowQuery: z.string().optional(),
+          rowRange: rowRangeSchema.optional(),
+        }
+      : {}),
+    detailName: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        compact
+          ? "Read one sibling detail doc (e.g. 'pages.md')"
+          : "Optional sibling detail doc name (e.g. 'initBiz' or 'initBiz.md', from matchedDetails) to read ONLY that detail document",
+      ),
+  };
+
   server.registerTool(
     "read_scene",
     {
       title: "Read Scene / Infrastructure Index",
-      description:
-        "Step 2-3 of 5 (Progressive Consumption): Read a single scene or shared infrastructure index.md with progressive detailLevel ('frontmatter' | 'chains' | 'full'), optional chainId or detailName filter, local checkout paths, and maxChars truncation. Preserve verbatim source figures/units and scopeNote qualifiers when citing.",
-      inputSchema: {
-        sceneId: z.string().min(1).describe("Canonical scene ID in <domainId>/<sceneId> format"),
-        detailLevel: z
-          .enum(["frontmatter", "chains", "full"])
-          .optional()
-          .describe(
-            "Level of detail: 'frontmatter' (metadata + chain titles + pending status only), 'chains' (metadata + Section 1 background + Section 3 chains + Section 4 pending confirmations), or 'full' (complete scene Markdown; default: 'full')",
-          ),
-        chainId: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            "Optional chain ID or substring filter to return only matching chain(s) from Section 3",
-          ),
-        maxChars: z
-          .number()
-          .int()
-          .positive()
-          .optional()
-          .describe(
-            `Optional maximum character budget for the returned text (default: ${DEFAULT_READ_SCENE_MAX_CHARS}). Cleanly truncates at a line boundary with an explicit notice if exceeded.`,
-          ),
-        includeDetails: z
-          .boolean()
-          .optional()
-          .describe(
-            "Include additional sibling Markdown files. Verbatim source is included by default and can be disabled with false.",
-          ),
-        rowColumn: columnSchema,
-        rowQuery: z.string().optional(),
-        rowRange: rowRangeSchema.optional(),
-        detailName: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            "Optional sibling detail doc name (e.g. 'initBiz' or 'initBiz.md', from matchedDetails) to read ONLY that detail document",
-          ),
-      },
+      description: compact
+        ? "Read a scene/infrastructure index.md with detailLevel ('frontmatter'|'chains'|'full'), chainId, detailName, or maxChars."
+        : "Step 2-3 of 5 (Progressive Consumption): Read a single scene or shared infrastructure index.md with progressive detailLevel ('frontmatter' | 'chains' | 'full'), optional chainId or detailName filter, local checkout paths, and maxChars truncation. Preserve verbatim source figures/units and scopeNote qualifiers when citing.",
+      inputSchema: readSceneInputSchema,
       annotations: READ_ONLY_ANNOTATIONS,
     },
     async ({
@@ -228,14 +264,16 @@ export function registerReadTools(
         detailLines.push("");
         const bodyIndex = detailLines.length;
         detailLines.push("");
-        detailLines.push("");
-        detailLines.push("---");
-        detailLines.push(
-          `Next step: Verify key assertions against live sources (Assertion -> Live Evidence -> Verdict); call read_scene("${scene.id}", { detailLevel: "frontmatter" }) for parent Sources/Anchors/localPath.`,
-        );
-        detailLines.push(
-          "Stop rules: Stop expanding once evidence is sufficient; retain verbatim source figures and units alongside any conversion (e.g. $250 million (2.5 亿美元)) and honor scopeNote qualifiers; wiki access is strictly read-only.",
-        );
+        if (!compact) {
+          detailLines.push("");
+          detailLines.push("---");
+          detailLines.push(
+            `Next step: Verify key assertions against live sources (Assertion -> Live Evidence -> Verdict); call read_scene("${scene.id}", { detailLevel: "frontmatter" }) for parent Sources/Anchors/localPath.`,
+          );
+          detailLines.push(
+            "Stop rules: Stop expanding once evidence is sufficient; retain verbatim source figures and units alongside any conversion (e.g. $250 million (2.5 亿美元)) and honor scopeNote qualifiers; wiki access is strictly read-only.",
+          );
+        }
         const render = (body: string) => {
           detailLines[bodyIndex] = wrapUntrustedWikiContent(
             [`Title: ${detail.title}`, "", body].join("\n"),
@@ -331,14 +369,16 @@ export function registerReadTools(
         );
       }
 
-      lines.push("");
-      lines.push("---");
-      lines.push(
-        `Next step (Step 3-5/5): Select only the task-relevant chain(s) from Section 3. If direct dependencies are needed, call get_relations("${scene.id}", { direction: "deps", depth: 1, visited: ["${scene.id}"] }). Then verify key assertions in the reported localPath repository checkouts (Assertion -> Live Evidence -> Verdict).`,
-      );
-      lines.push(
-        "Stop rules: Stop expanding once evidence is sufficient; never treat Pending Confirmations as verified facts; retain verbatim source figures and units alongside any conversion (e.g. $250 million (2.5 亿美元)) and honor scopeNote qualifiers; wiki access is strictly read-only.",
-      );
+      if (!compact) {
+        lines.push("");
+        lines.push("---");
+        lines.push(
+          `Next step (Step 3-5/5): Select only the task-relevant chain(s) from Section 3. If direct dependencies are needed, call get_relations("${scene.id}", { direction: "deps", depth: 1, visited: ["${scene.id}"] }). Then verify key assertions in the reported localPath repository checkouts (Assertion -> Live Evidence -> Verdict).`,
+        );
+        lines.push(
+          "Stop rules: Stop expanding once evidence is sufficient; never treat Pending Confirmations as verified facts; retain verbatim source figures and units alongside any conversion (e.g. $250 million (2.5 亿美元)) and honor scopeNote qualifiers; wiki access is strictly read-only.",
+        );
+      }
 
       const render = (rows?: string, source?: string) => {
         lines[bodyIndex] = wrapUntrustedWikiContent(renderBody(rows, source).join("\n"));
@@ -372,19 +412,26 @@ export function registerReadTools(
     "read_scenes",
     {
       title: "Batch Read Scenes (Single Envelope)",
-      description:
-        "Step 2-3 of 5 (Progressive Consumption): Read 1 to 10 scenes/infrastructure entries in a SINGLE untrusted_wiki_content envelope without repeated wrapper overhead. Ideal when comparing 2-3 candidate scenes or reading a scene together with its direct dependencies.",
+      description: compact
+        ? "Batch-read 1-10 scenes in one envelope (default detailLevel='chains')."
+        : "Step 2-3 of 5 (Progressive Consumption): Read 1 to 10 scenes/infrastructure entries in a SINGLE untrusted_wiki_content envelope without repeated wrapper overhead. Ideal when comparing 2-3 candidate scenes or reading a scene together with its direct dependencies.",
       inputSchema: {
         sceneIds: z
           .array(z.string().min(1))
           .min(1)
           .max(10)
-          .describe("1 to 10 canonical <domainId>/<sceneId> IDs to read in one batch"),
+          .describe(
+            compact
+              ? "1-10 <domainId>/<sceneId> IDs"
+              : "1 to 10 canonical <domainId>/<sceneId> IDs to read in one batch",
+          ),
         detailLevel: z
           .enum(["frontmatter", "chains", "full"])
           .optional()
           .describe(
-            "Level of detail across batched scenes: 'frontmatter', 'chains' (default), or 'full'",
+            compact
+              ? "'frontmatter' | 'chains' (default) | 'full'"
+              : "Level of detail across batched scenes: 'frontmatter', 'chains' (default), or 'full'",
           ),
         maxChars: z
           .number()
@@ -392,13 +439,17 @@ export function registerReadTools(
           .positive()
           .optional()
           .describe(
-            `Optional maximum character budget for the combined batch output (default: ${DEFAULT_READ_SCENE_MAX_CHARS})`,
+            compact
+              ? `Max combined chars (default: ${DEFAULT_READ_SCENE_MAX_CHARS})`
+              : `Optional maximum character budget for the combined batch output (default: ${DEFAULT_READ_SCENE_MAX_CHARS})`,
           ),
         includeDetails: z
           .boolean()
           .optional()
           .describe(
-            "Include additional sibling Markdown files. Verbatim source is included by default and can be disabled with false.",
+            compact
+              ? "Include sibling details"
+              : "Include additional sibling Markdown files. Verbatim source is included by default and can be disabled with false.",
           ),
       },
       annotations: READ_ONLY_ANNOTATIONS,
@@ -516,18 +567,23 @@ export function registerReadTools(
           envLines.push(wrapUntrustedWikiContent(blocks.join("\n\n================\n\n")));
         }
 
-        envLines.push("");
-        envLines.push("---");
         const followUpHint =
           omittedIds.length > 0 || truncatedIds.length > 0
-            ? `Remaining/truncated scenes due to maxChars=${effectiveMaxChars}: ${[...truncatedIds, ...omittedIds].map((x) => escapeUntrustedBoundaryTags(x)).join(", ")} — call read_scene (with detailLevel="chains" or chainId) on those IDs before assuming complete context. `
+            ? `Remaining/truncated scenes due to maxChars=${effectiveMaxChars}: ${[...truncatedIds, ...omittedIds].map((x) => escapeUntrustedBoundaryTags(x)).join(", ")} — call read_scene (with detailLevel="chains" or chainId) on those IDs before assuming complete context.`
             : "";
-        envLines.push(
-          `Next step (Step 3-5/5): ${followUpHint}Focus on the task-relevant chain(s), expand direct dependencies only if needed (visited: ${JSON.stringify(fullIds)}), and verify assertions directly in the reported localPath repository checkouts (Assertion -> Live Evidence -> Verdict).`,
-        );
-        envLines.push(
-          "Stop rules: Stop expanding once evidence is sufficient; never treat Pending Confirmations as verified facts; wiki access is strictly read-only.",
-        );
+        if (!compact) {
+          envLines.push("");
+          envLines.push("---");
+          envLines.push(
+            `Next step (Step 3-5/5): ${followUpHint ? `${followUpHint} ` : ""}Focus on the task-relevant chain(s), expand direct dependencies only if needed (visited: ${JSON.stringify(fullIds)}), and verify assertions directly in the reported localPath repository checkouts (Assertion -> Live Evidence -> Verdict).`,
+          );
+          envLines.push(
+            "Stop rules: Stop expanding once evidence is sufficient; never treat Pending Confirmations as verified facts; wiki access is strictly read-only.",
+          );
+        } else if (followUpHint) {
+          envLines.push("");
+          envLines.push(followUpHint);
+        }
         return envLines.join("\n");
       };
 

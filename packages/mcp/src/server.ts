@@ -8,6 +8,7 @@ import {
   discoverDomains,
   discoverScenes,
   evaluateRouteCoverage,
+  loadWiki,
   MAX_ROUTE_EVIDENCE_REQUESTS,
   type LoadedWiki,
   type RelationsDirection,
@@ -23,6 +24,14 @@ import {
   formatWikiHealthWarning,
 } from "./formatters.js";
 import { registerInspectionTools } from "./inspection-tools.js";
+import {
+  detectWikiMcpCapabilities,
+  type McpToolName,
+  type McpToolProfile,
+  parseMcpToolProfile,
+  resolveMcpToolPlan,
+  type WikiMcpCapabilities,
+} from "./profiles.js";
 import { registerReadTools } from "./read-tools.js";
 import { registerPdfTools } from "./pdf-tools.js";
 import { registerTableTools } from "./table-tools.js";
@@ -39,11 +48,15 @@ export interface WikiMcpServerOptions {
   wikiDir: string;
   wiki?: LoadedWiki;
   reposDir?: string;
+  profile?: McpToolProfile;
+  capabilities?: WikiMcpCapabilities;
 }
 
 export type WikiMcpServer = McpServer & {
   getCacheStats: () => WikiMcpCacheStats;
   invalidateCache: () => void;
+  resolvedProfile: McpToolProfile;
+  enabledTools: ReadonlySet<McpToolName>;
 };
 
 export const PROGRESSIVE_CONSUMPTION_INSTRUCTIONS = [
@@ -147,8 +160,39 @@ function describeQueryLabel(query?: string, queries?: string[]): string | undefi
   return parts.length > 0 ? parts.join(" | ") : undefined;
 }
 
+const COMPACT_QUERIES_INPUT_SCHEMA = z
+  .array(z.string().min(1))
+  .max(12)
+  .optional()
+  .describe("Sub-queries fused via RRF");
+
+const COMPACT_ROUTE_REQUEST_SCHEMA = z
+  .strictObject({
+    source: z.string().min(1).optional(),
+    sceneId: z.string().min(1).optional(),
+    target: z.string().min(1).optional(),
+    pages: z.array(z.union([mcpPage, mcpPageRange])).optional(),
+    everyPage: z.boolean().optional(),
+    modalities: z.array(z.enum(["figure", "table", "section", "code"])).optional(),
+    visualHint: z.string().min(1).optional(),
+  })
+  .refine(
+    (req) => Boolean(req.sceneId?.trim() || req.source?.trim() || req.target?.trim()),
+    "Each request must specify a non-empty source, sceneId, or target",
+  );
+
 export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServer {
   const resolvedWikiDir = path.resolve(options.wikiDir);
+  const effectiveProfile: McpToolProfile = options.profile ?? "full";
+  const capabilities =
+    options.capabilities ?? (options.wiki ? detectWikiMcpCapabilities(options.wiki) : undefined);
+  const plan = resolveMcpToolPlan(
+    effectiveProfile,
+    capabilities,
+    PROGRESSIVE_CONSUMPTION_INSTRUCTIONS,
+  );
+  const compact = plan.compact;
+
   const sqlCache = createSqlCache();
   const { resolveWiki, getCacheStats, invalidateCache } = createWikiCache(
     resolvedWikiDir,
@@ -174,7 +218,7 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
       capabilities: {
         resources: {},
       },
-      instructions: `${PROGRESSIVE_CONSUMPTION_INSTRUCTIONS}\nWiki Root: ${toPosixPath(resolvedWikiDir)}`,
+      instructions: `${plan.instructions}\nWiki Root: ${toPosixPath(resolvedWikiDir)}`,
     },
   );
 
@@ -217,21 +261,28 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
     "discover_domains",
     {
       title: "Discover Domains (Level-1)",
-      description:
-        "Step 1 of 5 (Progressive Consumption): Return a compact 1-line-per-domain overview with aliases, scene counts, and summaries. Always query here BEFORE grepping codebases; pass 1-3 short keywords when filtering.",
+      description: compact
+        ? "List wiki domains (1 line each) with aliases, scene counts, and summaries. Pass 1-3 short keywords."
+        : "Step 1 of 5 (Progressive Consumption): Return a compact 1-line-per-domain overview with aliases, scene counts, and summaries. Always query here BEFORE grepping codebases; pass 1-3 short keywords when filtering.",
       inputSchema: {
         query: z
           .string()
           .optional()
           .describe(
-            "Optional 1-3 short domain, feature, or code-symbol keywords (never full sentences)",
+            compact
+              ? "1-3 short keywords"
+              : "Optional 1-3 short domain, feature, or code-symbol keywords (never full sentences)",
           ),
         includeInfrastructure: z
           .boolean()
           .optional()
-          .describe("Whether to include shared infrastructure domains (default: true)"),
-        queries: QUERIES_INPUT_SCHEMA,
-        limit: LIMIT_INPUT_SCHEMA,
+          .describe(
+            compact
+              ? "Include infra domains (default: true)"
+              : "Whether to include shared infrastructure domains (default: true)",
+          ),
+        queries: compact ? COMPACT_QUERIES_INPUT_SCHEMA : QUERIES_INPUT_SCHEMA,
+        limit: compact ? z.number().int().positive().max(100).optional() : LIMIT_INPUT_SCHEMA,
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
@@ -259,16 +310,20 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
           ];
           lines.push("");
           lines.push(wrapUntrustedWikiContent(fallbackLines.join("\n")));
-          lines.push("");
-          lines.push(
-            "Next step (Step 2/5): Select a relevant domain from the list above and call discover_scenes(domainId) with a shorter 1-3 keyword query, or stop and report a knowledge gap if none covers the topic.",
-          );
+          if (!compact) {
+            lines.push("");
+            lines.push(
+              "Next step (Step 2/5): Select a relevant domain from the list above and call discover_scenes(domainId) with a shorter 1-3 keyword query, or stop and report a knowledge gap if none covers the topic.",
+            );
+          }
         } else {
           lines.push(wrapUntrustedWikiContent(`Wiki: ${wiki.config.name}\n(no matching domains)`));
           lines.push("No matching domains found.");
-          lines.push(
-            "Stop rule: Report a knowledge gap if no domain covers the target query rather than guessing.",
-          );
+          if (!compact) {
+            lines.push(
+              "Stop rule: Report a knowledge gap if no domain covers the target query rather than guessing.",
+            );
+          }
         }
       } else {
         const domainLines: string[] = [
@@ -277,13 +332,15 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
         ];
         lines.push("");
         lines.push(wrapUntrustedWikiContent(domainLines.join("\n")));
-        lines.push("");
-        lines.push(
-          "Next step (Step 2/5): Call discover_scenes(domainId) for the candidate domain(s). If answering a catalog/overview question, summarize from discover_domains + discover_scenes and stop without calling read_scene on every scene.",
-        );
-        lines.push(
-          "Stop rules: Do not expand unrelated domains; wiki access is strictly read-only.",
-        );
+        if (!compact) {
+          lines.push("");
+          lines.push(
+            "Next step (Step 2/5): Call discover_scenes(domainId) for the candidate domain(s). If answering a catalog/overview question, summarize from discover_domains + discover_scenes and stop without calling read_scene on every scene.",
+          );
+          lines.push(
+            "Stop rules: Do not expand unrelated domains; wiki access is strictly read-only.",
+          );
+        }
       }
 
       return textResult(lines.join("\n"));
@@ -295,27 +352,39 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
     "discover_scenes",
     {
       title: "Discover Scenes (Level-2)",
-      description:
-        "Step 2 of 5 (Progressive Consumption): List scenes and/or shared infrastructure entries for candidate domain(s) or a concise 1-3 keyword query.",
+      description: compact
+        ? "List scenes/infrastructure by domainId or 1-3 short keywords (view='catalog' for compact 1-line entries)."
+        : "Step 2 of 5 (Progressive Consumption): List scenes and/or shared infrastructure entries for candidate domain(s) or a concise 1-3 keyword query.",
       inputSchema: {
         ...relationInputs,
-        domainId: z.string().optional().describe("Filter by kebab-case domainId"),
+        domainId: z
+          .string()
+          .optional()
+          .describe(compact ? "Filter by domainId" : "Filter by kebab-case domainId"),
         query: z
           .string()
           .optional()
           .describe(
-            "Optional 1-3 short keyword, alias, repository, or symbol filter (never full sentences)",
+            compact
+              ? "1-3 short keywords/symbols"
+              : "Optional 1-3 short keyword, alias, repository, or symbol filter (never full sentences)",
           ),
         kind: z
           .enum(["scene", "infrastructure", "all"])
           .optional()
-          .describe("Filter by entry kind: scene, infrastructure, or all (default: all)"),
-        queries: QUERIES_INPUT_SCHEMA,
+          .describe(
+            compact
+              ? "scene | infrastructure | all"
+              : "Filter by entry kind: scene, infrastructure, or all (default: all)",
+          ),
+        queries: compact ? COMPACT_QUERIES_INPUT_SCHEMA : QUERIES_INPUT_SCHEMA,
         view: z
           .enum(["full", "catalog"])
           .optional()
           .describe(
-            "Output view: 'full' (default) or 'catalog' (compact 1-line-per-scene catalog, up to 500 scenes)",
+            compact
+              ? "'full' (default) | 'catalog'"
+              : "Output view: 'full' (default) or 'catalog' (compact 1-line-per-scene catalog, up to 500 scenes)",
           ),
         limit: z.number().int().positive().max(500).optional(),
       },
@@ -366,10 +435,12 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
             ];
             lines.push("");
             lines.push(wrapUntrustedWikiContent(fallbackSceneLines.join("\n")));
-            lines.push("");
-            lines.push(
-              "Next step: Pick 1-3 relevant scenes from the list above (or try another domain), or stop and report a knowledge gap if the feature is uncovered.",
-            );
+            if (!compact) {
+              lines.push("");
+              lines.push(
+                "Next step: Pick 1-3 relevant scenes from the list above (or try another domain), or stop and report a knowledge gap if the feature is uncovered.",
+              );
+            }
             return textResult(lines.join("\n"));
           }
         } else if (!trimmedDomain && trimmedQuery && wiki.domains.size > 0) {
@@ -383,18 +454,22 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
           ];
           lines.push("");
           lines.push(wrapUntrustedWikiContent(fallbackDomainLines.join("\n")));
-          lines.push("");
-          lines.push(
-            "Next step: Retry with 1-3 shorter keywords or call discover_scenes(domainId) on a candidate domain; if still absent, stop and report a knowledge gap.",
-          );
+          if (!compact) {
+            lines.push("");
+            lines.push(
+              "Next step: Retry with 1-3 shorter keywords or call discover_scenes(domainId) on a candidate domain; if still absent, stop and report a knowledge gap.",
+            );
+          }
           return textResult(lines.join("\n"));
         }
 
         lines.push(wrapUntrustedWikiContent(`Wiki: ${wiki.config.name}\n(no matching scenes)`));
         lines.push("No matching scenes found.");
-        lines.push(
-          "Stop rule: On a miss, stop expanding and report the knowledge gap instead of fabricating facts.",
-        );
+        if (!compact) {
+          lines.push(
+            "Stop rule: On a miss, stop expanding and report the knowledge gap instead of fabricating facts.",
+          );
+        }
       } else {
         const sceneLines: string[] = [
           `Wiki: ${wiki.config.name}`,
@@ -402,121 +477,182 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
         ];
         lines.push("");
         lines.push(wrapUntrustedWikiContent(sceneLines.join("\n")));
-        lines.push("");
-        lines.push(
-          "Next step (Step 2-3/5): If answering a catalog/overview question, stop here. For implementation/QA, call read_scene or read_scenes ONLY on the 1-3 relevant scenes (and read_domain if boundary verification is needed).",
-        );
-        lines.push(
-          "Stop rules: Only open scenes directly relevant to the task; stop expanding once evidence is sufficient.",
-        );
+        if (!compact) {
+          lines.push("");
+          lines.push(
+            "Next step (Step 2-3/5): If answering a catalog/overview question, stop here. For implementation/QA, call read_scene or read_scenes ONLY on the 1-3 relevant scenes (and read_domain if boundary verification is needed).",
+          );
+          lines.push(
+            "Stop rules: Only open scenes directly relevant to the task; stop expanding once evidence is sufficient.",
+          );
+        }
       }
 
       return textResult(lines.join("\n"));
     },
   );
 
-  registerReadTools(server, resolveWiki, resolveEffectiveReposDir);
-  registerTableTools(server, resolveWiki);
-  registerSqlTool(server, async () => sqlCache.get(await resolveWiki()));
+  registerReadTools(server, resolveWiki, resolveEffectiveReposDir, plan);
+  if (plan.tools.has("query_table_rows")) {
+    registerTableTools(server, resolveWiki, plan);
+  }
+  if (plan.tools.has("query_wiki_sql")) {
+    registerSqlTool(server, async () => sqlCache.get(await resolveWiki()), plan);
+  }
   server.server.onclose = () => sqlCache.clear();
-  registerPdfTools(server, resolveWiki);
-  registerInspectionTools(server, resolveWiki, resolveEffectiveReposDir);
+  if (plan.tools.has("render_pdf_page")) {
+    registerPdfTools(server, resolveWiki);
+  }
+  registerInspectionTools(server, resolveWiki, resolveEffectiveReposDir, plan);
 
   // 9. evaluate_route_coverage (Tier-0 fast_path vs escalate_to_agent gate)
-  server.registerTool(
-    "evaluate_route_coverage",
-    {
-      title: "Evaluate Route Coverage (Tier-0 Gate)",
-      description:
-        "Deterministic Tier-0 gate: checks whether the wiki covers every target entity/designator and required target-x-section evidence modality (figure/table/section/code) at sufficient confidence. Always populate requests: [...] using your language understanding when the user references files, reports, pages, or visual modalities. For multi-claim or multi-report audits, pass one focused sub-query per required claim/entity in queries: [...]. Returns Decision fast_path (answer from wiki with cited [handles] and verbatim source figures/units) or escalate_to_agent (treat gaps as unknown and investigate live sources).",
-      inputSchema: {
-        ...relationInputs,
-        query: z.string().min(1).optional().describe("The user question or short keyword query"),
-        requests: z
-          .array(McpRouteEvidenceRequestSchema)
-          .max(MAX_ROUTE_EVIDENCE_REQUESTS)
-          .optional()
-          .describe(
-            "Preferred LLM-parsed evidence requests. Supply the exact file, scene or entity, physical pages, everyPage and modalities for each item.",
-          ),
-        queries: z
-          .array(z.string().min(1))
-          .optional()
-          .describe(
-            'Optional claim-decomposed sub-queries for RRF discovery — pass one focused sub-query per required claim/entity (e.g. ["AX-12 throughput", "AX-12 power draw", "BX-24 throughput"]) rather than bundling unrelated claims into one string',
-          ),
-        targets: z
-          .array(z.string().min(1))
-          .optional()
-          .describe(
-            "Optional explicit target entities that MUST be covered (designators auto-extracted from query)",
-          ),
-        requireModality: z
-          .array(z.enum(["figure", "table", "section", "code"]))
-          .optional()
-          .describe("Optional evidence modalities the answer requires"),
-        domainId: z.string().optional().describe("Optional kebab-case domainId filter"),
-        topK: z
-          .number()
-          .int()
-          .positive()
-          .max(50)
-          .optional()
-          .describe("Optional number of candidate scenes to inspect (default: max(8, 2x targets))"),
-        minConfidence: z
-          .number()
-          .min(0)
-          .max(1)
-          .optional()
-          .describe("Minimum trusted scene confidence (default: 0.7)"),
+  if (plan.tools.has("evaluate_route_coverage")) {
+    const coverageSchema = {
+      ...relationInputs,
+      query: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+          compact ? "Question or short keywords" : "The user question or short keyword query",
+        ),
+      ...(plan.includeCoverageRequestsSchema
+        ? {
+            requests: z
+              .array(compact ? COMPACT_ROUTE_REQUEST_SCHEMA : McpRouteEvidenceRequestSchema)
+              .max(MAX_ROUTE_EVIDENCE_REQUESTS)
+              .optional()
+              .describe(
+                compact
+                  ? "Structured evidence requests ({ source|sceneId|target, pages, everyPage, modalities })"
+                  : "Preferred LLM-parsed evidence requests. Supply the exact file, scene or entity, physical pages, everyPage and modalities for each item.",
+              ),
+          }
+        : {}),
+      queries: compact
+        ? COMPACT_QUERIES_INPUT_SCHEMA
+        : z
+            .array(z.string().min(1))
+            .optional()
+            .describe(
+              'Optional claim-decomposed sub-queries for RRF discovery — pass one focused sub-query per required claim/entity (e.g. ["AX-12 throughput", "AX-12 power draw", "BX-24 throughput"]) rather than bundling unrelated claims into one string',
+            ),
+      targets: z
+        .array(z.string().min(1))
+        .optional()
+        .describe(
+          compact
+            ? "Required target entities"
+            : "Optional explicit target entities that MUST be covered (designators auto-extracted from query)",
+        ),
+      requireModality: z
+        .array(z.enum(["figure", "table", "section", "code"]))
+        .optional()
+        .describe(
+          compact ? "Required modalities" : "Optional evidence modalities the answer requires",
+        ),
+      domainId: z
+        .string()
+        .optional()
+        .describe(compact ? "Optional domainId" : "Optional kebab-case domainId filter"),
+      topK: z
+        .number()
+        .int()
+        .positive()
+        .max(50)
+        .optional()
+        .describe(
+          compact
+            ? "Candidate limit (1-50)"
+            : "Optional number of candidate scenes to inspect (default: max(8, 2x targets))",
+        ),
+      minConfidence: z
+        .number()
+        .min(0)
+        .max(1)
+        .optional()
+        .describe(
+          compact
+            ? "Min confidence (default: 0.7)"
+            : "Minimum trusted scene confidence (default: 0.7)",
+        ),
+    };
+
+    server.registerTool(
+      "evaluate_route_coverage",
+      {
+        title: "Evaluate Route Coverage (Tier-0 Gate)",
+        description: compact
+          ? "Check whether the wiki covers target entities/features at sufficient confidence; returns fast_path or escalate_to_agent with missingTargets and matchedScenes."
+          : "Deterministic Tier-0 gate: checks whether the wiki covers every target entity/designator and required target-x-section evidence modality (figure/table/section/code) at sufficient confidence. Always populate requests: [...] using your language understanding when the user references files, reports, pages, or visual modalities. For multi-claim or multi-report audits, pass one focused sub-query per required claim/entity in queries: [...]. Returns Decision fast_path (answer from wiki with cited [handles] and verbatim source figures/units) or escalate_to_agent (treat gaps as unknown and investigate live sources).",
+        inputSchema: coverageSchema,
+        annotations: READ_ONLY_ANNOTATIONS,
       },
-      annotations: READ_ONLY_ANNOTATIONS,
-    },
-    async ({
-      query,
-      queries,
-      targets,
-      requests,
-      requireModality,
-      domainId,
-      topK,
-      minConfidence,
-      ...relations
-    }) => {
-      if (!query?.trim() && !requests?.length)
-        return textResult("Provide either query or a non-empty requests array.", true);
-      const wiki = await resolveWiki();
-      const trimmedDomain = domainId?.trim();
-      try {
-        const result = evaluateRouteCoverage(wiki, {
-          expandRelations: expansion(relations),
-          query,
-          requests,
-          ...(queries && queries.length > 0 ? { queries } : {}),
-          ...(targets && targets.length > 0 ? { targets } : {}),
-          ...(requireModality && requireModality.length > 0 ? { requireModality } : {}),
-          ...(trimmedDomain ? { domainId: trimmedDomain } : {}),
-          ...(topK !== undefined ? { topK } : {}),
-          ...(minConfidence !== undefined ? { minConfidence } : {}),
-        });
+      async ({
+        query,
+        queries,
+        targets,
+        requests,
+        requireModality,
+        domainId,
+        topK,
+        minConfidence,
+        ...relations
+      }) => {
+        if (!query?.trim() && !requests?.length)
+          return textResult("Provide either query or a non-empty requests array.", true);
+        const wiki = await resolveWiki();
+        const trimmedDomain = domainId?.trim();
+        try {
+          const result = evaluateRouteCoverage(wiki, {
+            expandRelations: expansion(relations),
+            query,
+            requests,
+            ...(queries && queries.length > 0 ? { queries } : {}),
+            ...(targets && targets.length > 0 ? { targets } : {}),
+            ...(requireModality && requireModality.length > 0 ? { requireModality } : {}),
+            ...(trimmedDomain ? { domainId: trimmedDomain } : {}),
+            ...(topK !== undefined ? { topK } : {}),
+            ...(minConfidence !== undefined ? { minConfidence } : {}),
+          });
 
-        const report = formatRouteCoverageReport(result, requests?.length);
-        const healthWarning = formatWikiHealthWarning(wiki);
-        return textResult(healthWarning ? `${healthWarning}\n${report}` : report);
-      } catch (err) {
-        if (!(err instanceof Error)) throw err;
-        return textResult(err.message, true);
-      }
-    },
-  );
+          const report = formatRouteCoverageReport(result, requests?.length, compact);
+          const healthWarning = formatWikiHealthWarning(wiki);
+          return textResult(healthWarning ? `${healthWarning}\n${report}` : report);
+        } catch (err) {
+          if (!(err instanceof Error)) throw err;
+          return textResult(err.message, true);
+        }
+      },
+    );
+  }
 
-  return Object.assign(server, { getCacheStats, invalidateCache });
+  return Object.assign(server, {
+    getCacheStats,
+    invalidateCache,
+    resolvedProfile: plan.profile,
+    enabledTools: plan.tools,
+  });
 }
 
 export async function startWikiMcpStdioServer(
   options: WikiMcpServerOptions,
 ): Promise<WikiMcpServer> {
-  const server = createWikiMcpServer(options);
+  const effectiveProfile =
+    options.profile ?? parseMcpToolProfile(process.env.OLW_MCP_PROFILE) ?? "auto";
+  let preloadedWiki = options.wiki;
+  let capabilities = options.capabilities;
+  if (effectiveProfile === "auto" && !capabilities) {
+    preloadedWiki =
+      preloadedWiki ?? (await loadWiki(path.resolve(options.wikiDir), { strict: false }));
+    capabilities = detectWikiMcpCapabilities(preloadedWiki);
+  }
+  const server = createWikiMcpServer({
+    ...options,
+    ...(preloadedWiki ? { wiki: preloadedWiki } : {}),
+    profile: effectiveProfile,
+    ...(capabilities ? { capabilities } : {}),
+  });
   const transport = new StdioServerTransport();
   await server.connect(transport);
   return server;

@@ -33,6 +33,10 @@ anchors:
     symbol: PROGRESSIVE_CONSUMPTION_INSTRUCTIONS
     kind: config
   - repo: AndersonBY/open-livex-wiki
+    file: packages/mcp/src/profiles.ts
+    symbol: resolveMcpToolPlan
+    kind: function
+  - repo: AndersonBY/open-livex-wiki
     file: packages/mcp/src/sql-tools.ts
     symbol: createSqlCache
     kind: function
@@ -62,11 +66,12 @@ anchors:
 
 - **v0.3.1 (`d46fed3`)**: Replaced all `z.tuple(...)` inputs in MCP tool schemas with `{ start, end }` objects and arrays to maintain compatibility with strict JSON Schema MCP clients.
 - **v0.4.0 (`aca111b`)**: Added `olw sql` CLI command and the 14th MCP tool `query_wiki_sql` backed by a fingerprint-synchronized read-only SQLite handle with automatic in-memory fallback on read-only filesystems (`EACCES`/`EPERM`/`EROFS`).
+- **v0.5.x (next)**: Added capability-adaptive MCP tool profiles (`--profile auto|core|full` / `OLW_MCP_PROFILE`, stdio default `auto`) via `packages/mcp/src/profiles.ts`, exposing only wiki-backed tools with compact schemas/instructions/footers while keeping `--profile full` (all 14 tools) and synchronous SDK compatibility intact.
 
 ## 3. Chain Details
 
-### Chain 1: MCP Read-Only Tool Surface & Cache Synchronization
-- `packages/mcp/src/server.ts` mounts 14 strictly read-only tools (`READ_ONLY_ANNOTATIONS`) and broadcasts `PROGRESSIVE_CONSUMPTION_INSTRUCTIONS` enforcing progressive discovery, bounded relation expansion, SQL aggregation, and citation verification.
+### Chain 1: MCP Read-Only Tool Surface, Adaptive Profiles & Cache Synchronization
+- `packages/mcp/src/server.ts` supports up to 14 strictly read-only tools (`READ_ONLY_ANNOTATIONS`) governed by `resolveMcpToolPlan` (`auto`, `core`, `full`): `startWikiMcpStdioServer` / `olw mcp` defaults to `auto`, inspecting wiki assets (`detectWikiMcpCapabilities`) to omit unused PDF/table/citation/git/reference schemas and repetitive footers (>50-63% per-turn schema+instruction reduction) while `--profile full` exposes all 14 tools verbatim.
 - Every MCP tool input schema MUST stay tuple-free (never emit JSON Schema `prefixItems` via `z.tuple(...)`) so strict tool-calling clients accept all 14 tool definitions.
 - `createSqlCache()` shares invalidation lifecycle with `createWikiCache`, keeping one persistent read-only SQLite handle warm while rebuilding automatically whenever wiki files change.
 

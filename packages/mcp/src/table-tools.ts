@@ -9,6 +9,7 @@ import {
 } from "@open-livex-wiki/core";
 import { z } from "zod";
 import { wrapUntrustedWikiContent } from "./content-safety.js";
+import type { McpToolRegistrationPlan } from "./profiles.js";
 import { READ_ONLY_ANNOTATIONS, textResult } from "./tool-result.js";
 
 export const columnSchema = z
@@ -60,16 +61,24 @@ export function filteredRows(scene: SceneDoc, options: QuerySceneTableRowsOption
   ].join("\n");
 }
 
-export function registerTableTools(server: McpServer, resolveWiki: () => Promise<LoadedWiki>) {
+export function registerTableTools(
+  server: McpServer,
+  resolveWiki: () => Promise<LoadedWiki>,
+  plan?: McpToolRegistrationPlan,
+) {
+  const compact = plan?.compact ?? false;
   server.registerTool(
     "query_table_rows",
     {
       title: "Query table rows",
-      description:
-        "Read verbatim CSV or TSV records by text or inclusive one-based data row range.",
+      description: compact
+        ? "Read verbatim CSV/TSV rows by query or 1-based rowRange."
+        : "Read verbatim CSV or TSV records by text or inclusive one-based data row range.",
       inputSchema: {
         sceneId: z.string().min(1),
-        column: columnSchema,
+        column: compact
+          ? z.union([z.string().min(1), z.number().int().positive()]).optional()
+          : columnSchema,
         query: z.string().optional(),
         rowRange: rowRangeSchema.optional(),
         limit: z.number().int().positive().optional(),

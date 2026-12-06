@@ -13,6 +13,18 @@ export {
   wrapUntrustedWikiContent,
 } from "./server.js";
 export {
+  ALL_MCP_TOOL_NAMES,
+  detectWikiMcpCapabilities,
+  FULL_SQL_SCHEMA_HINT,
+  MCP_TOOL_PROFILES,
+  parseMcpToolProfile,
+  resolveMcpToolPlan,
+  type McpToolName,
+  type McpToolProfile,
+  type McpToolRegistrationPlan,
+  type WikiMcpCapabilities,
+} from "./profiles.js";
+export {
   renderWikiPdfPage,
   type RenderWikiPdfPageOptions,
   type RenderWikiPdfPageResult,

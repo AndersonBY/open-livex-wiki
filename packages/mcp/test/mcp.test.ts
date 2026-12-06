@@ -408,13 +408,14 @@ describe("@open-livex-wiki/mcp", () => {
     }
   });
 
-  it("communicates end-to-end over a real child-process StdioClientTransport", async () => {
+  it("communicates end-to-end over a real child-process StdioClientTransport (auto & full profiles)", async () => {
     const currentDir = path.dirname(fileURLToPath(import.meta.url));
     const stdioEntry = path.resolve(currentDir, "../dist/stdio.js");
 
     // Verify dist/stdio.js exists (built by tsc)
     await fs.access(stdioEntry);
 
+    // Default stdio profile is `auto`, adapting to this codebase wiki (8 tools)
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: [stdioEntry, "--wiki", wikiDir],
@@ -425,7 +426,16 @@ describe("@open-livex-wiki/mcp", () => {
     await client.connect(transport);
     try {
       const listed = await client.listTools();
-      expect(listed.tools).toHaveLength(14);
+      expect(listed.tools.map((t) => t.name).sort()).toEqual([
+        "analyze_diff_impact",
+        "discover_domains",
+        "discover_scenes",
+        "evaluate_route_coverage",
+        "get_relations",
+        "query_wiki_sql",
+        "read_scene",
+        "read_scenes",
+      ]);
 
       const discoverRes = await client.callTool({
         name: "discover_domains",
@@ -442,6 +452,21 @@ describe("@open-livex-wiki/mcp", () => {
       expect(extractText(sceneRes)).toContain("每日签到");
     } finally {
       await client.close();
+    }
+
+    // Explicit --profile full still exposes all 14 tools
+    const fullTransport = new StdioClientTransport({
+      command: process.execPath,
+      args: [stdioEntry, "--wiki", wikiDir, "--profile", "full"],
+      stderr: "pipe",
+    });
+    const fullClient = new Client({ name: "mcp-stdio-full-client", version: "1.0.0" });
+    await fullClient.connect(fullTransport);
+    try {
+      const listedFull = await fullClient.listTools();
+      expect(listedFull.tools).toHaveLength(14);
+    } finally {
+      await fullClient.close();
     }
   });
 
