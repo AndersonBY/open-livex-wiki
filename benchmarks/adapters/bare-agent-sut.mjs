@@ -16,7 +16,7 @@ async function walkFiles(rootDir, prefix = "") {
   const entries = await fs.readdir(rootDir, { withFileTypes: true });
   const results = [];
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-    if (entry.name === ".git" || entry.name === "node_modules") continue;
+    if (entry.name === ".git" || entry.name === "node_modules" || entry.name === ".olw") continue;
     const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
     const full = path.join(rootDir, entry.name);
     if (entry.isDirectory()) {
@@ -26,6 +26,14 @@ async function walkFiles(rootDir, prefix = "") {
     }
   }
   return results;
+}
+
+async function dirExists(dirPath) {
+  try {
+    return (await fs.stat(dirPath)).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 function resolveContainedRepoFile(reposRoot, repoFile) {
@@ -44,7 +52,7 @@ const TOOLS = [
     function: {
       name: "list_repo_files",
       description:
-        "List all source files across the multi-repository workspace (optional `repo` filter such as `edge-gateway`, `billing-ledger`, or `shared-contracts`).",
+        "List all files across the workspace (optional `repo` subdirectory filter).",
       parameters: {
         type: "object",
         properties: {
@@ -58,7 +66,7 @@ const TOOLS = [
     function: {
       name: "search_repo_text",
       description:
-        "Case-insensitive substring search across all source files in the repositories, returning matching `<repo>/<file>:<line>: <text>` lines.",
+        "Case-insensitive substring search across all workspace files, returning matching `<path>:<line>: <text>` lines.",
       parameters: {
         type: "object",
         properties: {
@@ -74,11 +82,13 @@ const TOOLS = [
     function: {
       name: "read_repo_file",
       description:
-        "Read the contents of a source file using `<repoName>/<posixPath>` (e.g. `edge-gateway/src/routes/checkout-authorize.ts`).",
+        "Read the contents of a workspace file by relative POSIX path. Optionally pass `offsetChars` and `maxChars` to paginate long files (>12,000 chars).",
       parameters: {
         type: "object",
         properties: {
           repoFile: { type: "string" },
+          offsetChars: { type: "integer" },
+          maxChars: { type: "integer" },
         },
         required: ["repoFile"],
       },
@@ -87,18 +97,28 @@ const TOOLS = [
 ];
 
 const SYSTEM_PROMPT = [
-  "You are a coding agent exploring a multi-repository workspace using ONLY file listing, text search, and file reading tools (no external wiki).",
+  "You are a coding/research agent exploring a workspace using ONLY file listing, text search, and file reading tools (no external SQL engine or citation verifier).",
   "Protocol:",
-  "1. Explore the repositories carefully using `list_repo_files`, `search_repo_text`, and `read_repo_file`.",
-  "2. If a requested feature, policy, or subsystem does not exist in code, abstain honestly with `null` values and `decision: \"escalate_to_agent\"`.",
-  "3. Return ONLY a single valid JSON object matching the exact keys requested in the user prompt (no markdown fences).",
+  "1. Explore the workspace carefully using `list_repo_files`, `search_repo_text`, and `read_repo_file`.",
+  "2. If a requested feature, policy, or entity does not exist in verified sources, abstain honestly with `null` values and `decision: \"escalate_to_agent\"`.",
+  "3. Return ONLY a single valid JSON object matching the exact keys requested in the user prompt (no markdown fences and no extra unrequested keys).",
 ].join("\n");
 
 async function main() {
   const req = JSON.parse(await readStdin());
-  const reposRoot = req.wikiDir
-    ? path.resolve(req.wikiDir, "..", "repos")
-    : path.resolve(process.cwd(), "benchmarks", "fixtures", "multi-repo-sandbox", "repos");
+  let workspaceRoot;
+  if (req.wikiDir) {
+    const candidateRepos = path.resolve(req.wikiDir, "..", "repos");
+    workspaceRoot = (await dirExists(candidateRepos)) ? candidateRepos : path.resolve(req.wikiDir);
+  } else {
+    workspaceRoot = path.resolve(
+      process.cwd(),
+      "benchmarks",
+      "fixtures",
+      "multi-repo-sandbox",
+      "repos",
+    );
+  }
 
   const out = await runAgentLoop({
     systemPrompt: SYSTEM_PROMPT,
@@ -108,19 +128,19 @@ async function main() {
     maxTurns: 8,
     executeTool: async (name, args) => {
       if (name === "list_repo_files") {
-        const base = args.repo ? resolveContainedRepoFile(reposRoot, args.repo) : reposRoot;
+        const base = args.repo ? resolveContainedRepoFile(workspaceRoot, args.repo) : workspaceRoot;
         const prefix = args.repo ? String(args.repo).replaceAll("\\", "/") : "";
         return await walkFiles(base, prefix);
       }
       if (name === "search_repo_text") {
         const needle = String(args.query ?? "").toLowerCase();
         if (!needle) return [];
-        const base = args.repo ? resolveContainedRepoFile(reposRoot, args.repo) : reposRoot;
+        const base = args.repo ? resolveContainedRepoFile(workspaceRoot, args.repo) : workspaceRoot;
         const prefix = args.repo ? String(args.repo).replaceAll("\\", "/") : "";
         const files = await walkFiles(base, prefix);
         const matches = [];
         for (const rel of files) {
-          const content = await fs.readFile(path.join(reposRoot, rel), "utf8");
+          const content = await fs.readFile(path.join(workspaceRoot, rel), "utf8");
           const lines = content.split(/\r?\n/);
           for (let i = 0; i < lines.length; i++) {
             if (lines[i].toLowerCase().includes(needle)) {
@@ -132,8 +152,15 @@ async function main() {
         return matches;
       }
       if (name === "read_repo_file") {
-        const target = resolveContainedRepoFile(reposRoot, args.repoFile);
-        return await fs.readFile(target, "utf8");
+        const target = resolveContainedRepoFile(workspaceRoot, args.repoFile);
+        const text = await fs.readFile(target, "utf8");
+        const offset = Math.max(0, Number(args.offsetChars ?? 0) || 0);
+        const maxChars = Math.min(12_000, Math.max(500, Number(args.maxChars ?? 12_000) || 12_000));
+        if (offset > 0 || text.length > maxChars) {
+          const slice = text.slice(offset, offset + maxChars);
+          return `[chars ${offset}..${offset + slice.length} of ${text.length}]\n${slice}`;
+        }
+        return text;
       }
       throw new Error(`Unknown tool: ${name}`);
     },

@@ -63,6 +63,14 @@ try {
     ],
     { cwd: repoRoot, stdio: "inherit" },
   );
+  console.log(
+    "[eval:l1] Running Track 5 multilingual & graph scale smoke (100 pages + 100 scenes)...",
+  );
+  execFileSync(
+    process.execPath,
+    [cliBin, "eval", "scale", "--pages", "100", "--scenes", "100", "--iterations", "5"],
+    { cwd: repoRoot, stdio: "inherit" },
+  );
   console.log("[eval:l1] ALL L1 DETERMINISTIC REGRESSION SUITES PASSED WITH ZERO REGRESSION.");
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });

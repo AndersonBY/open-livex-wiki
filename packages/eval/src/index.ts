@@ -159,3 +159,23 @@ export {
   type GenerateProceduralSuiteResult,
   type ProceduralPreset,
 } from "./generator.js";
+
+export {
+  compareScaleBenchmarks,
+  EVAL_SCALE_SCHEMA_VERSION,
+  formatScaleBenchmarkMarkdown,
+  formatScaleCompareMarkdown,
+  parseScaleBenchmarkReport,
+  runScaleBenchmark,
+  ScaleBenchmarkReportSchema,
+  ScaleGraphTierResultSchema,
+  ScalePageTierResultSchema,
+} from "./scale.js";
+export type {
+  RunScaleBenchmarkOptions,
+  ScaleBenchmarkReport,
+  ScaleComparisonReport,
+  ScaleGraphTierResult,
+  ScaleMetricDiff,
+  ScalePageTierResult,
+} from "./scale.js";

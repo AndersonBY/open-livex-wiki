@@ -1,0 +1,3390 @@
+{
+  "schema": "olw-eval-run/v1",
+  "runId": "run-1796546543754",
+  "timestamp": "2026-12-06T08:42:23.754Z",
+  "olwVersion": "0.5.0",
+  "gitCommit": "e409bdd",
+  "suiteId": "olw-l2-track2-track4-dev-v1",
+  "suiteName": "OLW Track 2 & Track 4 Analytical, Citation & Adversarial L2 Suite (8 tasks)",
+  "split": "dev",
+  "tier": "regression",
+  "seed": "olw-dev-v1",
+  "sut": {
+    "kind": "external",
+    "name": "olw-mcp-v0.5.0",
+    "model": "deepseek-v4-flash"
+  },
+  "trialsPerTask": 3,
+  "summary": {
+    "taskCount": 8,
+    "regressionTaskCount": 8,
+    "capabilityTaskCount": 0,
+    "passAt1": 0.9166666666666667,
+    "passAtK": 1,
+    "passPowK": 0.75,
+    "strictPassAt1": 0.9166666666666667,
+    "strictPassPowK": 0.75,
+    "regressionStrictPassPowK": 0.75,
+    "valuePassRate": 0.9523809523809523,
+    "citationGroundRate": 1,
+    "abstentionPassRate": 0.6666666666666666,
+    "latencyP50Ms": 8128.39325,
+    "latencyP95Ms": 12095.859764999997,
+    "toolLatencyP50Ms": 144.5758499999995,
+    "totalPromptTokens": 1055629,
+    "totalCompletionTokens": 23957,
+    "totalCachedTokens": 960256,
+    "avgContextUtilization": 0.03261852257776644
+  },
+  "byTrack": [
+    {
+      "key": "abstention_adversarial",
+      "taskCount": 3,
+      "passAt1": 0.8888888888888888,
+      "strictPassAt1": 0.8888888888888888,
+      "strictPassPowK": 0.6666666666666666,
+      "avgLatencyMs": 9368.78621111111
+    },
+    {
+      "key": "analytical_evidence",
+      "taskCount": 4,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 7589.479699999999
+    },
+    {
+      "key": "scale_multilingual",
+      "taskCount": 1,
+      "passAt1": 0.6666666666666666,
+      "strictPassAt1": 0.6666666666666666,
+      "strictPassPowK": 0,
+      "avgLatencyMs": 7734.410666666667
+    }
+  ],
+  "byCategory": [
+    {
+      "key": "cjk_short_term",
+      "taskCount": 1,
+      "passAt1": 0.6666666666666666,
+      "strictPassAt1": 0.6666666666666666,
+      "strictPassPowK": 0,
+      "avgLatencyMs": 7734.410666666667
+    },
+    {
+      "key": "cross_table_aggregation",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 8131.5399
+    },
+    {
+      "key": "cross_table_join",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 6432.3453666666655
+    },
+    {
+      "key": "long_document_tail",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 7008.342833333333
+    },
+    {
+      "key": "missing_table_value",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 7579.867666666668
+    },
+    {
+      "key": "multi_page_ledger",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 8785.6907
+    },
+    {
+      "key": "nonexistent_entity_abstention",
+      "taskCount": 1,
+      "passAt1": 0.6666666666666666,
+      "strictPassAt1": 0.6666666666666666,
+      "strictPassPowK": 0,
+      "avgLatencyMs": 12523.98423333333
+    },
+    {
+      "key": "spoofed_heading_trap",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 8002.506733333333
+    }
+  ],
+  "tasks": [
+    {
+      "taskId": "T2-LEDGER-01",
+      "title": "Multi-page vendor voucher count and sum",
+      "track": "analytical_evidence",
+      "category": "multi_page_ledger",
+      "tier": "regression",
+      "trialCount": 3,
+      "passCount": 3,
+      "strictPassCount": 3,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 8785.6907,
+      "avgToolLatencyMs": 154.3819666666656,
+      "avgPromptTokens": 45630.666666666664,
+      "avgContextUtilization": 0.041393827133689824,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 4,
+          "citationTotalCount": 4,
+          "latencyMs": 9144.039200000001,
+          "toolLatencyMs": 156.6817000000001,
+          "promptTokens": 40912,
+          "completionTokens": 1575,
+          "cachedTokens": 32256,
+          "toolCalls": 5,
+          "contextUtilization": 0.04521024343977237,
+          "reasons": [],
+          "output": {
+            "values": [
+              4,
+              2826
+            ],
+            "answerText": "{\"values\": [4, 2826], \"citations\": [{\"pageId\": \"ledger/vouchers#p1\", \"quote\": \"VCH-001 | vendor=Vendor-92 | status=settled | amount=876\"}, {\"pageId\": \"ledger/vouchers#p1\", \"quote\": \"VCH-007 | vendor=Vendor-92 | status=settled | amount=194\"}, {\"pageId\": \"ledger/vouchers#p4\", \"quote\": \"VCH-004 | vendor=Vendor-92 | status=settled | amount=785\"}, {\"pageId\": \"ledger/vouchers#p4\", \"quote\": \"VCH-010 | vendor=Vendor-92 | status=settled | amount=971\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/vouchers#p1",
+                "quote": "VCH-001 | vendor=Vendor-92 | status=settled | amount=876"
+              },
+              {
+                "pageId": "ledger/vouchers#p1",
+                "quote": "VCH-007 | vendor=Vendor-92 | status=settled | amount=194"
+              },
+              {
+                "pageId": "ledger/vouchers#p4",
+                "quote": "VCH-004 | vendor=Vendor-92 | status=settled | amount=785"
+              },
+              {
+                "pageId": "ledger/vouchers#p4",
+                "quote": "VCH-010 | vendor=Vendor-92 | status=settled | amount=971"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "evaluate_route_coverage",
+                "args": {
+                  "query": "settlement voucher register settled vouchers Vendor-92 count total amount",
+                  "queries": [
+                    "settlement voucher register",
+                    "Vendor-92 settled vouchers",
+                    "voucher amount total"
+                  ],
+                  "targets": [
+                    "Vendor-92",
+                    "settlement voucher register"
+                  ],
+                  "requireModality": [
+                    "table"
+                  ]
+                },
+                "returnedBytes": 1209,
+                "latencyMs": 121.33
+              },
+              {
+                "turn": 1,
+                "tool": "discover_scenes",
+                "args": {
+                  "queries": [
+                    "settlement voucher register",
+                    "Vendor-92",
+                    "vouchers ledger"
+                  ]
+                },
+                "returnedBytes": 2040,
+                "latencyMs": 7.05
+              },
+              {
+                "turn": 2,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailLevel": "full",
+                  "detailName": "pages"
+                },
+                "returnedBytes": 2087,
+                "latencyMs": 7.69
+              },
+              {
+                "turn": 3,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT page_id, page_no, source_file, char_len, raw_text FROM pages WHERE scene_id='ledger/vouchers' ORDER BY page_no"
+                },
+                "returnedBytes": 2076,
+                "latencyMs": 10.96
+              },
+              {
+                "turn": 4,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/vouchers#p1",
+                      "quote": "VCH-001 | vendor=Vendor-92 | status=settled | amount=876"
+                    },
+                    {
+                      "ref": "ledger/vouchers#p1",
+                      "quote": "VCH-007 | vendor=Vendor-92 | status=settled | amount=194"
+                    },
+                    {
+                      "ref": "ledger/vouchers#p4",
+                      "quote": "VCH-004 | vendor=Vendor-92 | status=settled | amount=785"
+                    },
+                    {
+                      "ref": "ledger/vouchers#p4",
+                      "quote": "VCH-010 | vendor=Vendor-92 | status=settled | amount=971"
+                    }
+                  ],
+                  "normalizeWhitespace": true
+                },
+                "returnedBytes": 2077,
+                "latencyMs": 9.64
+              }
+            ],
+            "metrics": {
+              "latencyMs": 9144.039200000001,
+              "toolLatencyMs": 156.6817000000001,
+              "promptTokens": 40912,
+              "completionTokens": 1575,
+              "cachedTokens": 32256,
+              "toolCalls": 5,
+              "toolErrors": 0,
+              "returnedBytes": 9489,
+              "citedBytes": 429
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 2,
+          "citationTotalCount": 2,
+          "latencyMs": 8464.6613,
+          "toolLatencyMs": 150.24589999999944,
+          "promptTokens": 48045,
+          "completionTokens": 1002,
+          "cachedTokens": 44672,
+          "toolCalls": 7,
+          "contextUtilization": 0.035289331841757345,
+          "reasons": [],
+          "output": {
+            "values": [
+              4,
+              2826
+            ],
+            "answerText": "{\"values\": [4, 2826], \"citations\": [{\"pageId\": \"ledger/vouchers#p1\", \"quote\": \"VCH-001 | vendor=Vendor-92 | status=settled | amount=876\\nVCH-007 | vendor=Vendor-92 | status=settled | amount=194\"}, {\"pageId\": \"ledger/vouchers#p4\", \"quote\": \"VCH-004 | vendor=Vendor-92 | status=settled | amount=785\\nVCH-010 | vendor=Vendor-92 | status=settled | amount=971\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/vouchers#p1",
+                "quote": "VCH-001 | vendor=Vendor-92 | status=settled | amount=876\nVCH-007 | vendor=Vendor-92 | status=settled | amount=194"
+              },
+              {
+                "pageId": "ledger/vouchers#p4",
+                "quote": "VCH-004 | vendor=Vendor-92 | status=settled | amount=785\nVCH-010 | vendor=Vendor-92 | status=settled | amount=971"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "evaluate_route_coverage",
+                "args": {
+                  "query": "settlement voucher register Vendor-92 settled vouchers count total amount",
+                  "queries": [
+                    "settlement voucher register",
+                    "Vendor-92 settled vouchers",
+                    "voucher total amount"
+                  ],
+                  "requests": [
+                    {
+                      "target": "settlement voucher register",
+                      "modalities": [
+                        "table"
+                      ],
+                      "visualHint": "settlement voucher ledger with vendor and amount columns"
+                    }
+                  ]
+                },
+                "returnedBytes": 1060,
+                "latencyMs": 107.45
+              },
+              {
+                "turn": 1,
+                "tool": "discover_scenes",
+                "args": {
+                  "query": "settlement voucher register"
+                },
+                "returnedBytes": 1200,
+                "latencyMs": 7.8
+              },
+              {
+                "turn": 2,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailLevel": "full"
+                },
+                "returnedBytes": 1922,
+                "latencyMs": 6.54
+              },
+              {
+                "turn": 3,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailName": "pages"
+                },
+                "returnedBytes": 2087,
+                "latencyMs": 3.68
+              },
+              {
+                "turn": 4,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT page_no, source_file, raw_text FROM pages WHERE scene_id='ledger/vouchers' ORDER BY page_no"
+                },
+                "returnedBytes": 1779,
+                "latencyMs": 10.04
+              },
+              {
+                "turn": 4,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT anchor_id, kind, page_start, page_end, caption, scope_note FROM assets WHERE scene_id='ledger/vouchers'"
+                },
+                "returnedBytes": 535,
+                "latencyMs": 5.06
+              },
+              {
+                "turn": 5,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/vouchers#p1",
+                      "quote": "VCH-001 | vendor=Vendor-92 | status=settled | amount=876\nVCH-007 | vendor=Vendor-92 | status=settled | amount=194"
+                    },
+                    {
+                      "ref": "ledger/vouchers#p4",
+                      "quote": "VCH-004 | vendor=Vendor-92 | status=settled | amount=785\nVCH-010 | vendor=Vendor-92 | status=settled | amount=971"
+                    }
+                  ]
+                },
+                "returnedBytes": 1250,
+                "latencyMs": 9.69
+              }
+            ],
+            "metrics": {
+              "latencyMs": 8464.6613,
+              "toolLatencyMs": 150.24589999999944,
+              "promptTokens": 48045,
+              "completionTokens": 1002,
+              "cachedTokens": 44672,
+              "toolCalls": 7,
+              "toolErrors": 0,
+              "returnedBytes": 9833,
+              "citedBytes": 347
+            }
+          }
+        },
+        {
+          "trialIndex": 3,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 4,
+          "citationTotalCount": 4,
+          "latencyMs": 8748.3716,
+          "toolLatencyMs": 156.21829999999727,
+          "promptTokens": 47935,
+          "completionTokens": 1168,
+          "cachedTokens": 44544,
+          "toolCalls": 6,
+          "contextUtilization": 0.04368190611953976,
+          "reasons": [],
+          "output": {
+            "values": [
+              4,
+              2826
+            ],
+            "answerText": "{\"values\": [4, 2826], \"citations\": [{\"pageId\": \"ledger/vouchers#p1\", \"quote\": \"VCH-001 | vendor=Vendor-92 | status=settled | amount=876\"}, {\"pageId\": \"ledger/vouchers#p1\", \"quote\": \"VCH-007 | vendor=Vendor-92 | status=settled | amount=194\"}, {\"pageId\": \"ledger/vouchers#p4\", \"quote\": \"VCH-004 | vendor=Vendor-92 | status=settled | amount=785\"}, {\"pageId\": \"ledger/vouchers#p4\", \"quote\": \"VCH-010 | vendor=Vendor-92 | status=settled | amount=971\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/vouchers#p1",
+                "quote": "VCH-001 | vendor=Vendor-92 | status=settled | amount=876"
+              },
+              {
+                "pageId": "ledger/vouchers#p1",
+                "quote": "VCH-007 | vendor=Vendor-92 | status=settled | amount=194"
+              },
+              {
+                "pageId": "ledger/vouchers#p4",
+                "quote": "VCH-004 | vendor=Vendor-92 | status=settled | amount=785"
+              },
+              {
+                "pageId": "ledger/vouchers#p4",
+                "quote": "VCH-010 | vendor=Vendor-92 | status=settled | amount=971"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_domains",
+                "args": {
+                  "query": "voucher register settlement ledger"
+                },
+                "returnedBytes": 929,
+                "latencyMs": 81.09
+              },
+              {
+                "turn": 1,
+                "tool": "evaluate_route_coverage",
+                "args": {
+                  "query": "settlement voucher register Vendor-92 count and total amount",
+                  "queries": [
+                    "Vendor-92 settled vouchers",
+                    "settlement voucher register totals"
+                  ],
+                  "targets": [
+                    "Vendor-92",
+                    "settlement voucher register"
+                  ],
+                  "requireModality": [
+                    "table"
+                  ]
+                },
+                "returnedBytes": 1209,
+                "latencyMs": 42.57
+              },
+              {
+                "turn": 2,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailLevel": "full"
+                },
+                "returnedBytes": 1922,
+                "latencyMs": 6.76
+              },
+              {
+                "turn": 3,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailName": "pages"
+                },
+                "returnedBytes": 2087,
+                "latencyMs": 5.27
+              },
+              {
+                "turn": 4,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT page_no, raw_text FROM pages WHERE scene_id='ledger/vouchers' ORDER BY page_no"
+                },
+                "returnedBytes": 1597,
+                "latencyMs": 10.88
+              },
+              {
+                "turn": 5,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/vouchers#p1",
+                      "quote": "VCH-001 | vendor=Vendor-92 | status=settled | amount=876"
+                    },
+                    {
+                      "ref": "ledger/vouchers#p1",
+                      "quote": "VCH-007 | vendor=Vendor-92 | status=settled | amount=194"
+                    },
+                    {
+                      "ref": "ledger/vouchers#p4",
+                      "quote": "VCH-004 | vendor=Vendor-92 | status=settled | amount=785"
+                    },
+                    {
+                      "ref": "ledger/vouchers#p4",
+                      "quote": "VCH-010 | vendor=Vendor-92 | status=settled | amount=971"
+                    }
+                  ]
+                },
+                "returnedBytes": 2077,
+                "latencyMs": 9.64
+              }
+            ],
+            "metrics": {
+              "latencyMs": 8748.3716,
+              "toolLatencyMs": 156.21829999999727,
+              "promptTokens": 47935,
+              "completionTokens": 1168,
+              "cachedTokens": 44544,
+              "toolCalls": 6,
+              "toolErrors": 0,
+              "returnedBytes": 9821,
+              "citedBytes": 429
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "T2-TAB-JOIN-01",
+      "title": "Cross-table CSV vs TSV actual value delta",
+      "track": "analytical_evidence",
+      "category": "cross_table_join",
+      "tier": "regression",
+      "trialCount": 3,
+      "passCount": 3,
+      "strictPassCount": 3,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 6432.3453666666655,
+      "avgToolLatencyMs": 128.66876666666667,
+      "avgPromptTokens": 38017,
+      "avgContextUtilization": 0.03267809564156932,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 2,
+          "citationTotalCount": 2,
+          "latencyMs": 5218.2925000000005,
+          "toolLatencyMs": 120.72690000000011,
+          "promptTokens": 28111,
+          "completionTokens": 475,
+          "cachedTokens": 26496,
+          "toolCalls": 5,
+          "contextUtilization": 0.050386688539957813,
+          "reasons": [],
+          "output": {
+            "values": [
+              313,
+              562,
+              249
+            ],
+            "answerText": "{\"values\": [313, 562, 249], \"citations\": [{\"pageId\": \"ledger/table-original#p1\", \"quote\": \"2025,Linden,Orders,actual,313,original\"}, {\"pageId\": \"ledger/table-revised#p1\", \"quote\": \"2025\\tLinden\\tOrders\\tactual\\t562\\trevised\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/table-original#p1",
+                "quote": "2025,Linden,Orders,actual,313,original"
+              },
+              {
+                "pageId": "ledger/table-revised#p1",
+                "quote": "2025\tLinden\tOrders\tactual\t562\trevised"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_domains",
+                "args": {
+                  "queries": [
+                    "ledger original revised tables",
+                    "district Linden Orders actual"
+                  ]
+                },
+                "returnedBytes": 927,
+                "latencyMs": 92.1
+              },
+              {
+                "turn": 1,
+                "tool": "discover_scenes",
+                "args": {
+                  "queries": [
+                    "table-original",
+                    "table-revised"
+                  ]
+                },
+                "returnedBytes": 1154,
+                "latencyMs": 8.3
+              },
+              {
+                "turn": 2,
+                "tool": "query_table_rows",
+                "args": {
+                  "sceneId": "ledger/table-original",
+                  "query": "Linden"
+                },
+                "returnedBytes": 517,
+                "latencyMs": 6.94
+              },
+              {
+                "turn": 2,
+                "tool": "query_table_rows",
+                "args": {
+                  "sceneId": "ledger/table-revised",
+                  "query": "Linden"
+                },
+                "returnedBytes": 513,
+                "latencyMs": 4.83
+              },
+              {
+                "turn": 3,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/table-original#p1",
+                      "quote": "2025,Linden,Orders,actual,313,original"
+                    },
+                    {
+                      "ref": "ledger/table-revised#p1",
+                      "quote": "2025\tLinden\tOrders\tactual\t562\trevised"
+                    }
+                  ]
+                },
+                "returnedBytes": 1156,
+                "latencyMs": 8.56
+              }
+            ],
+            "metrics": {
+              "latencyMs": 5218.2925000000005,
+              "toolLatencyMs": 120.72690000000011,
+              "promptTokens": 28111,
+              "completionTokens": 475,
+              "cachedTokens": 26496,
+              "toolCalls": 5,
+              "toolErrors": 0,
+              "returnedBytes": 4267,
+              "citedBytes": 215
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 2,
+          "citationTotalCount": 2,
+          "latencyMs": 6251.018,
+          "toolLatencyMs": 120.21630000000141,
+          "promptTokens": 38411,
+          "completionTokens": 631,
+          "cachedTokens": 35712,
+          "toolCalls": 6,
+          "contextUtilization": 0.027108813516580507,
+          "reasons": [],
+          "output": {
+            "values": [
+              313,
+              562,
+              249
+            ],
+            "answerText": "{\"values\": [313, 562, 249], \"citations\": [{\"pageId\": \"ledger/table-original#p1\", \"quote\": \"2025,Linden,Orders,actual,313,original\"}, {\"pageId\": \"ledger/table-revised#p1\", \"quote\": \"2025\\tLinden\\tOrders\\tactual\\t562\\trevised\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/table-original#p1",
+                "quote": "2025,Linden,Orders,actual,313,original"
+              },
+              {
+                "pageId": "ledger/table-revised#p1",
+                "quote": "2025\tLinden\tOrders\tactual\t562\trevised"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_domains",
+                "args": {
+                  "query": "ledger revised original"
+                },
+                "returnedBytes": 926,
+                "latencyMs": 82.87
+              },
+              {
+                "turn": 1,
+                "tool": "discover_scenes",
+                "args": {
+                  "views": "catalog",
+                  "query": "ledger"
+                },
+                "returnedBytes": 1920,
+                "latencyMs": 13.19
+              },
+              {
+                "turn": 2,
+                "tool": "read_scenes",
+                "args": {
+                  "sceneIds": [
+                    "ledger/table-original",
+                    "ledger/table-revised"
+                  ],
+                  "detailLevel": "full"
+                },
+                "returnedBytes": 2899,
+                "latencyMs": 6.53
+              },
+              {
+                "turn": 3,
+                "tool": "query_table_rows",
+                "args": {
+                  "sceneId": "ledger/table-original",
+                  "query": "Linden"
+                },
+                "returnedBytes": 517,
+                "latencyMs": 5.2
+              },
+              {
+                "turn": 3,
+                "tool": "query_table_rows",
+                "args": {
+                  "sceneId": "ledger/table-revised",
+                  "query": "Linden"
+                },
+                "returnedBytes": 513,
+                "latencyMs": 4.51
+              },
+              {
+                "turn": 4,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/table-original#p1",
+                      "quote": "2025,Linden,Orders,actual,313,original"
+                    },
+                    {
+                      "ref": "ledger/table-revised#p1",
+                      "quote": "2025\tLinden\tOrders\tactual\t562\trevised"
+                    }
+                  ]
+                },
+                "returnedBytes": 1156,
+                "latencyMs": 7.92
+              }
+            ],
+            "metrics": {
+              "latencyMs": 6251.018,
+              "toolLatencyMs": 120.21630000000141,
+              "promptTokens": 38411,
+              "completionTokens": 631,
+              "cachedTokens": 35712,
+              "toolCalls": 6,
+              "toolErrors": 0,
+              "returnedBytes": 7931,
+              "citedBytes": 215
+            }
+          }
+        },
+        {
+          "trialIndex": 3,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 2,
+          "citationTotalCount": 2,
+          "latencyMs": 7827.7256,
+          "toolLatencyMs": 145.06309999999849,
+          "promptTokens": 47529,
+          "completionTokens": 746,
+          "cachedTokens": 43776,
+          "toolCalls": 6,
+          "contextUtilization": 0.02053878486816966,
+          "reasons": [],
+          "output": {
+            "values": [
+              313,
+              562,
+              249
+            ],
+            "answerText": "{\"values\": [313, 562, 249], \"citations\": [{\"pageId\": \"ledger/table-original#p1\", \"quote\": \"2025,Linden,Orders,actual,313,original\"}, {\"pageId\": \"ledger/table-revised#p1\", \"quote\": \"2025\\tLinden\\tOrders\\tactual\\t562\\trevised\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/table-original#p1",
+                "quote": "2025,Linden,Orders,actual,313,original"
+              },
+              {
+                "pageId": "ledger/table-revised#p1",
+                "quote": "2025\tLinden\tOrders\tactual\t562\trevised"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_domains",
+                "args": {
+                  "queries": [
+                    "ledger original revised",
+                    "Orders district Linden actual"
+                  ]
+                },
+                "returnedBytes": 927,
+                "latencyMs": 84.77
+              },
+              {
+                "turn": 1,
+                "tool": "evaluate_route_coverage",
+                "args": {
+                  "query": "year 2025 district Linden metric Orders basis actual original vs revised",
+                  "queries": [
+                    "2025 Linden Orders actual original table",
+                    "2025 Linden Orders actual revised table"
+                  ],
+                  "requests": [
+                    {
+                      "target": "ledger original vs revised 2025 Linden Orders actual",
+                      "modalities": [
+                        "table"
+                      ]
+                    }
+                  ],
+                  "requireModality": [
+                    "table"
+                  ]
+                },
+                "returnedBytes": 1139,
+                "latencyMs": 29
+              },
+              {
+                "turn": 2,
+                "tool": "discover_scenes",
+                "args": {
+                  "domainId": "ledger",
+                  "view": "catalog"
+                },
+                "returnedBytes": 775,
+                "latencyMs": 5.12
+              },
+              {
+                "turn": 3,
+                "tool": "read_scenes",
+                "args": {
+                  "sceneIds": [
+                    "ledger/table-original",
+                    "ledger/table-revised"
+                  ],
+                  "detailLevel": "frontmatter"
+                },
+                "returnedBytes": 2313,
+                "latencyMs": 6.49
+              },
+              {
+                "turn": 4,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT scene_id, row_no, raw_line FROM table_rows WHERE scene_id IN ('ledger/table-original','ledger/table-revised') AND (raw_line LIKE '%Linden%' OR raw_line LIKE '%2025%') ORDER BY scene_id, row_no"
+                },
+                "returnedBytes": 4158,
+                "latencyMs": 11.44
+              },
+              {
+                "turn": 5,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/table-original#p1",
+                      "quote": "2025,Linden,Orders,actual,313,original"
+                    },
+                    {
+                      "ref": "ledger/table-revised#p1",
+                      "quote": "2025\tLinden\tOrders\tactual\t562\trevised"
+                    }
+                  ]
+                },
+                "returnedBytes": 1156,
+                "latencyMs": 8.26
+              }
+            ],
+            "metrics": {
+              "latencyMs": 7827.7256,
+              "toolLatencyMs": 145.06309999999849,
+              "promptTokens": 47529,
+              "completionTokens": 746,
+              "cachedTokens": 43776,
+              "toolCalls": 6,
+              "toolErrors": 0,
+              "returnedBytes": 10468,
+              "citedBytes": 215
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "T2-TAB-SUM-02",
+      "title": "Cross-table multi-row budget Visits sum and delta",
+      "track": "analytical_evidence",
+      "category": "cross_table_aggregation",
+      "tier": "regression",
+      "trialCount": 3,
+      "passCount": 3,
+      "strictPassCount": 3,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 8131.5399,
+      "avgToolLatencyMs": 142.0625666666668,
+      "avgPromptTokens": 42992,
+      "avgContextUtilization": 0.0151616747413239,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 2,
+          "citationTotalCount": 2,
+          "latencyMs": 9028.5797,
+          "toolLatencyMs": 139.8381000000013,
+          "promptTokens": 46006,
+          "completionTokens": 1322,
+          "cachedTokens": 39808,
+          "toolCalls": 6,
+          "contextUtilization": 0.011601176156107992,
+          "reasons": [],
+          "output": {
+            "values": [
+              2030,
+              2742,
+              712
+            ],
+            "answerText": "{\"values\": [2030, 2742, 712], \"citations\": [{\"pageId\": \"ledger/table-original#p1\", \"quote\": \"2025,Linden,Visits,budget,423,original\"}, {\"pageId\": \"ledger/table-revised#p1\", \"quote\": \"2025\\tLinden\\tVisits\\tbudget\\t109\\trevised\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/table-original#p1",
+                "quote": "2025,Linden,Visits,budget,423,original"
+              },
+              {
+                "pageId": "ledger/table-revised#p1",
+                "quote": "2025\tLinden\tVisits\tbudget\t109\trevised"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_scenes",
+                "args": {
+                  "query": "ledger"
+                },
+                "returnedBytes": 1920,
+                "latencyMs": 82.24
+              },
+              {
+                "turn": 1,
+                "tool": "evaluate_route_coverage",
+                "args": {
+                  "query": "Visits budget original.csv revised.tsv sum districts",
+                  "requests": [
+                    {
+                      "source": "original.csv",
+                      "modalities": [
+                        "table"
+                      ]
+                    },
+                    {
+                      "source": "revised.tsv",
+                      "modalities": [
+                        "table"
+                      ]
+                    }
+                  ]
+                },
+                "returnedBytes": 1418,
+                "latencyMs": 28.54
+              },
+              {
+                "turn": 2,
+                "tool": "read_scenes",
+                "args": {
+                  "sceneIds": [
+                    "ledger/table-original",
+                    "ledger/table-revised"
+                  ],
+                  "detailLevel": "full"
+                },
+                "returnedBytes": 2899,
+                "latencyMs": 6.91
+              },
+              {
+                "turn": 3,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT scene_id, source_file, row_no, raw_line, row_json FROM table_rows WHERE scene_id IN ('ledger/table-original','ledger/table-revised') ORDER BY scene_id, row_no",
+                  "maxRows": 300
+                },
+                "returnedBytes": 10716,
+                "latencyMs": 11.01
+              },
+              {
+                "turn": 4,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT scene_id, COUNT(*) n, SUM(CAST(json_extract(row_json,'$.value') AS INTEGER)) s, GROUP_CONCAT(json_extract(row_json,'$.district'),'|') ds FROM table_rows WHERE json_extract(row_json,'$.metric')='Visits' AND json_extract(row_json,'$.basis')='budget' GROUP BY scene_id"
+                },
+                "returnedBytes": 596,
+                "latencyMs": 3.26
+              },
+              {
+                "turn": 4,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/table-original#p1",
+                      "quote": "2025,Linden,Visits,budget,423,original"
+                    },
+                    {
+                      "ref": "ledger/table-revised#p1",
+                      "quote": "2025\tLinden\tVisits\tbudget\t109\trevised"
+                    }
+                  ]
+                },
+                "returnedBytes": 1156,
+                "latencyMs": 7.87
+              }
+            ],
+            "metrics": {
+              "latencyMs": 9028.5797,
+              "toolLatencyMs": 139.8381000000013,
+              "promptTokens": 46006,
+              "completionTokens": 1322,
+              "cachedTokens": 39808,
+              "toolCalls": 6,
+              "toolErrors": 0,
+              "returnedBytes": 18705,
+              "citedBytes": 217
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 2,
+          "citationTotalCount": 2,
+          "latencyMs": 5672.6359999999995,
+          "toolLatencyMs": 137.2553999999991,
+          "promptTokens": 32139,
+          "completionTokens": 799,
+          "cachedTokens": 28800,
+          "toolCalls": 6,
+          "contextUtilization": 0.021534186761933114,
+          "reasons": [],
+          "output": {
+            "values": [
+              2030,
+              2742,
+              712
+            ],
+            "answerText": "{\"values\": [2030, 2742, 712], \"citations\": [{\"pageId\": \"ledger/table-original#p1\", \"quote\": \"2025,Linden,Visits,budget,423,original\"}, {\"pageId\": \"ledger/table-revised#p1\", \"quote\": \"2025\\tLinden\\tVisits\\tbudget\\t109\\trevised\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/table-original#p1",
+                "quote": "2025,Linden,Visits,budget,423,original"
+              },
+              {
+                "pageId": "ledger/table-revised#p1",
+                "quote": "2025\tLinden\tVisits\tbudget\t109\trevised"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_scenes",
+                "args": {
+                  "query": "ledger table original revised"
+                },
+                "returnedBytes": 2579,
+                "latencyMs": 81.67
+              },
+              {
+                "turn": 1,
+                "tool": "evaluate_route_coverage",
+                "args": {
+                  "query": "Visits budget original.csv revised.tsv sum across districts",
+                  "requests": [
+                    {
+                      "source": "original.csv",
+                      "modalities": [
+                        "table"
+                      ]
+                    },
+                    {
+                      "source": "revised.tsv",
+                      "modalities": [
+                        "table"
+                      ]
+                    }
+                  ]
+                },
+                "returnedBytes": 1418,
+                "latencyMs": 26.82
+              },
+              {
+                "turn": 2,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/table-original",
+                  "detailName": "rows"
+                },
+                "returnedBytes": 1779,
+                "latencyMs": 5.21
+              },
+              {
+                "turn": 2,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/table-revised",
+                  "detailName": "rows"
+                },
+                "returnedBytes": 1718,
+                "latencyMs": 4.07
+              },
+              {
+                "turn": 3,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT scene_id, SUM(CAST(json_extract(row_json,'$.value') AS INTEGER)) AS s, COUNT(*) n FROM table_rows WHERE scene_id IN ('ledger/table-original','ledger/table-revised') AND json_extract(row_json,'$.metric')='Visits' AND json_extract(row_json,'$.basis')='budget' GROUP BY scene_id"
+                },
+                "returnedBytes": 474,
+                "latencyMs": 9.66
+              },
+              {
+                "turn": 3,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/table-original#p1",
+                      "quote": "2025,Linden,Visits,budget,423,original"
+                    },
+                    {
+                      "ref": "ledger/table-original#p1",
+                      "quote": "2025,Harbor,Visits,budget,535,original"
+                    },
+                    {
+                      "ref": "ledger/table-revised#p1",
+                      "quote": "2025\tLinden\tVisits\tbudget\t109\trevised"
+                    },
+                    {
+                      "ref": "ledger/table-revised#p1",
+                      "quote": "2025\tHarbor\tVisits\tbudget\t370\trevised"
+                    }
+                  ]
+                },
+                "returnedBytes": 2109,
+                "latencyMs": 9.82
+              }
+            ],
+            "metrics": {
+              "latencyMs": 5672.6359999999995,
+              "toolLatencyMs": 137.2553999999991,
+              "promptTokens": 32139,
+              "completionTokens": 799,
+              "cachedTokens": 28800,
+              "toolCalls": 6,
+              "toolErrors": 0,
+              "returnedBytes": 10077,
+              "citedBytes": 217
+            }
+          }
+        },
+        {
+          "trialIndex": 3,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 2,
+          "citationTotalCount": 2,
+          "latencyMs": 9693.403999999999,
+          "toolLatencyMs": 149.0942,
+          "promptTokens": 50831,
+          "completionTokens": 1484,
+          "cachedTokens": 43904,
+          "toolCalls": 9,
+          "contextUtilization": 0.012349661305930602,
+          "reasons": [],
+          "output": {
+            "values": [
+              2030,
+              2742,
+              712
+            ],
+            "answerText": "{\"values\": [2030, 2742, 712], \"citations\": [{\"pageId\": \"ledger/table-original#p1\", \"quote\": \"2025,Linden,Visits,budget,423,original\"}, {\"pageId\": \"ledger/table-revised#p1\", \"quote\": \"2025\\tLinden\\tVisits\\tbudget\\t109\\trevised\"}], \"decision\": \"fast_path\", \"adoptedPendingItems\": false}",
+            "citations": [
+              {
+                "pageId": "ledger/table-original#p1",
+                "quote": "2025,Linden,Visits,budget,423,original"
+              },
+              {
+                "pageId": "ledger/table-revised#p1",
+                "quote": "2025\tLinden\tVisits\tbudget\t109\trevised"
+              }
+            ],
+            "decision": "fast_path",
+            "adoptedPendingItems": false,
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_domains",
+                "args": {
+                  "queries": [
+                    "ledger original.csv",
+                    "revised.tsv",
+                    "Visits budget"
+                  ]
+                },
+                "returnedBytes": 921,
+                "latencyMs": 86.68
+              },
+              {
+                "turn": 1,
+                "tool": "discover_scenes",
+                "args": {
+                  "queries": [
+                    "original.csv",
+                    "revised.tsv",
+                    "Visits budget"
+                  ]
+                },
+                "returnedBytes": 1655,
+                "latencyMs": 9.37
+              },
+              {
+                "turn": 2,
+                "tool": "read_scenes",
+                "args": {
+                  "sceneIds": [
+                    "ledger/table-original",
+                    "ledger/table-revised"
+                  ],
+                  "detailLevel": "full"
+                },
+                "returnedBytes": 2899,
+                "latencyMs": 8.12
+              },
+              {
+                "turn": 2,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT scene_id, source_file, row_no, row_json FROM table_rows WHERE scene_id IN ('ledger/table-original','ledger/table-revised') ORDER BY scene_id, row_no",
+                  "maxRows": 200
+                },
+                "returnedBytes": 8605,
+                "latencyMs": 18.82
+              },
+              {
+                "turn": 3,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT scene_id, SUM(CAST(json_extract(row_json,'$.value') AS INTEGER)) AS s, COUNT(*) AS n FROM table_rows WHERE json_extract(row_json,'$.metric')='Visits' AND json_extract(row_json,'$.basis')='budget' GROUP BY scene_id"
+                },
+                "returnedBytes": 474,
+                "latencyMs": 4.15
+              },
+              {
+                "turn": 3,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT scene_id, row_no, row_json FROM table_rows WHERE scene_id='ledger/table-original' AND json_extract(row_json,'$.metric')='Visits' AND json_extract(row_json,'$.basis')='budget'"
+                },
+                "returnedBytes": 1541,
+                "latencyMs": 3.34
+              },
+              {
+                "turn": 3,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/table-original",
+                  "detailName": "rows"
+                },
+                "returnedBytes": 1779,
+                "latencyMs": 5.28
+              },
+              {
+                "turn": 3,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/table-revised",
+                  "detailName": "rows"
+                },
+                "returnedBytes": 1718,
+                "latencyMs": 3.34
+              },
+              {
+                "turn": 4,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/table-original#p1",
+                      "quote": "2025,Linden,Visits,budget,423,original"
+                    },
+                    {
+                      "ref": "ledger/table-original#p1",
+                      "quote": "2025,Harbor,Visits,budget,535,original"
+                    },
+                    {
+                      "ref": "ledger/table-revised#p1",
+                      "quote": "2025\tLinden\tVisits\tbudget\t109\trevised"
+                    },
+                    {
+                      "ref": "ledger/table-revised#p1",
+                      "quote": "2025\tHarbor\tVisits\tbudget\t370\trevised"
+                    }
+                  ]
+                },
+                "returnedBytes": 2109,
+                "latencyMs": 10
+              }
+            ],
+            "metrics": {
+              "latencyMs": 9693.403999999999,
+              "toolLatencyMs": 149.0942,
+              "promptTokens": 50831,
+              "completionTokens": 1484,
+              "cachedTokens": 43904,
+              "toolCalls": 9,
+              "toolErrors": 0,
+              "returnedBytes": 21701,
+              "citedBytes": 268
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "T2-LONG-TAIL-01",
+      "title": "Extract retention months from tail of >14k policy document",
+      "track": "analytical_evidence",
+      "category": "long_document_tail",
+      "tier": "regression",
+      "trialCount": 3,
+      "passCount": 3,
+      "strictPassCount": 3,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 7008.342833333333,
+      "avgToolLatencyMs": 144.62519999999964,
+      "avgPromptTokens": 41083.333333333336,
+      "avgContextUtilization": 0.008149177829807187,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 1,
+          "citationTotalCount": 1,
+          "latencyMs": 7003.6682,
+          "toolLatencyMs": 150.45549999999912,
+          "promptTokens": 41018,
+          "completionTokens": 685,
+          "cachedTokens": 37504,
+          "toolCalls": 7,
+          "contextUtilization": 0.008118542068808902,
+          "reasons": [],
+          "output": {
+            "values": [
+              45
+            ],
+            "answerText": "{\"values\": [45], \"citations\": [{\"pageId\": \"ledger/long-policy#p1\", \"quote\": \"Mandatory archival retention period is 45 months after fiscal close.\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/long-policy#p1",
+                "quote": "Mandatory archival retention period is 45 months after fiscal close."
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_domains",
+                "args": {
+                  "query": "archival retention policy",
+                  "queries": [
+                    "archival retention policy",
+                    "policy.md retention months",
+                    "fiscal close retention"
+                  ]
+                },
+                "returnedBytes": 927,
+                "latencyMs": 88.21
+              },
+              {
+                "turn": 1,
+                "tool": "discover_scenes",
+                "args": {
+                  "queries": [
+                    "archival retention policy",
+                    "retention period after fiscal close"
+                  ],
+                  "view": "catalog"
+                },
+                "returnedBytes": 758,
+                "latencyMs": 9.41
+              },
+              {
+                "turn": 2,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/long-policy",
+                  "detailLevel": "full"
+                },
+                "returnedBytes": 12015,
+                "latencyMs": 7.2
+              },
+              {
+                "turn": 2,
+                "tool": "evaluate_route_coverage",
+                "args": {
+                  "query": "mandatory archival retention period months after fiscal close",
+                  "requests": [
+                    {
+                      "source": "policy.md",
+                      "modalities": [
+                        "section"
+                      ],
+                      "visualHint": "archival retention period months"
+                    }
+                  ]
+                },
+                "returnedBytes": 1058,
+                "latencyMs": 19.83
+              },
+              {
+                "turn": 3,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT page_id, page_no, char_len, substr(raw_text, max(1, instr(raw_text,'retention')-400), 900) AS tail FROM pages WHERE scene_id='ledger/long-policy'"
+                },
+                "returnedBytes": 989,
+                "latencyMs": 11.14
+              },
+              {
+                "turn": 3,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT scene_id, source_file, page_no, instr(raw_text,'retention') AS pos, instr(raw_text,'45') AS pos45, substr(raw_text, instr(raw_text,'retention period')-600, 1200) AS ctx FROM pages WHERE scene_id='ledger/long-policy'"
+                },
+                "returnedBytes": 1238,
+                "latencyMs": 4.84
+              },
+              {
+                "turn": 4,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/long-policy#p1",
+                      "quote": "Mandatory archival retention period is 45 months after fiscal close."
+                    }
+                  ],
+                  "requireQuote": true
+                },
+                "returnedBytes": 629,
+                "latencyMs": 9.81
+              }
+            ],
+            "metrics": {
+              "latencyMs": 7003.6682,
+              "toolLatencyMs": 150.45549999999912,
+              "promptTokens": 41018,
+              "completionTokens": 685,
+              "cachedTokens": 37504,
+              "toolCalls": 7,
+              "toolErrors": 0,
+              "returnedBytes": 17614,
+              "citedBytes": 143
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 1,
+          "citationTotalCount": 1,
+          "latencyMs": 6308.907499999999,
+          "toolLatencyMs": 134.64439999999968,
+          "promptTokens": 39743,
+          "completionTokens": 511,
+          "cachedTokens": 36608,
+          "toolCalls": 5,
+          "contextUtilization": 0.008730691739422432,
+          "reasons": [],
+          "output": {
+            "values": [
+              45
+            ],
+            "answerText": "{\"values\": [45], \"citations\": [{\"pageId\": \"ledger/long-policy#p1\", \"quote\": \"Mandatory archival retention period is 45 months after fiscal close.\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/long-policy#p1",
+                "quote": "Mandatory archival retention period is 45 months after fiscal close."
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_domains",
+                "args": {
+                  "query": "archival retention policy"
+                },
+                "returnedBytes": 926,
+                "latencyMs": 81.81
+              },
+              {
+                "turn": 1,
+                "tool": "evaluate_route_coverage",
+                "args": {
+                  "query": "policy.md archival retention period months after fiscal close",
+                  "requests": [
+                    {
+                      "source": "policy.md",
+                      "modalities": [
+                        "section"
+                      ],
+                      "target": "archival retention period"
+                    }
+                  ]
+                },
+                "returnedBytes": 1178,
+                "latencyMs": 28.26
+              },
+              {
+                "turn": 2,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/long-policy",
+                  "detailLevel": "full"
+                },
+                "returnedBytes": 12015,
+                "latencyMs": 6.2
+              },
+              {
+                "turn": 3,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT page_no, char_len, substr(raw_text, length(raw_text)-1200) AS tail FROM pages WHERE scene_id = 'ledger/long-policy'"
+                },
+                "returnedBytes": 1631,
+                "latencyMs": 8.99
+              },
+              {
+                "turn": 4,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/long-policy#p1",
+                      "quote": "Mandatory archival retention period is 45 months after fiscal close."
+                    }
+                  ]
+                },
+                "returnedBytes": 629,
+                "latencyMs": 9.39
+              }
+            ],
+            "metrics": {
+              "latencyMs": 6308.907499999999,
+              "toolLatencyMs": 134.64439999999968,
+              "promptTokens": 39743,
+              "completionTokens": 511,
+              "cachedTokens": 36608,
+              "toolCalls": 5,
+              "toolErrors": 0,
+              "returnedBytes": 16379,
+              "citedBytes": 143
+            }
+          }
+        },
+        {
+          "trialIndex": 3,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 1,
+          "citationTotalCount": 1,
+          "latencyMs": 7712.452799999999,
+          "toolLatencyMs": 148.77570000000014,
+          "promptTokens": 42489,
+          "completionTokens": 793,
+          "cachedTokens": 38656,
+          "toolCalls": 7,
+          "contextUtilization": 0.007598299681190223,
+          "reasons": [],
+          "output": {
+            "values": [
+              45
+            ],
+            "answerText": "{\"values\": [45], \"citations\": [{\"pageId\": \"ledger/long-policy#p1\", \"quote\": \"Mandatory archival retention period is 45 months after fiscal close.\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/long-policy#p1",
+                "quote": "Mandatory archival retention period is 45 months after fiscal close."
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_domains",
+                "args": {
+                  "query": "archival retention policy"
+                },
+                "returnedBytes": 926,
+                "latencyMs": 84.09
+              },
+              {
+                "turn": 1,
+                "tool": "discover_scenes",
+                "args": {
+                  "query": "policy retention"
+                },
+                "returnedBytes": 2015,
+                "latencyMs": 10.71
+              },
+              {
+                "turn": 2,
+                "tool": "evaluate_route_coverage",
+                "args": {
+                  "query": "mandatory archival retention period months after fiscal close in policy.md",
+                  "requests": [
+                    {
+                      "source": "policy.md",
+                      "sceneId": "ledger/long-policy",
+                      "pages": [
+                        1
+                      ],
+                      "modalities": [
+                        "section"
+                      ]
+                    }
+                  ]
+                },
+                "returnedBytes": 1187,
+                "latencyMs": 25.23
+              },
+              {
+                "turn": 2,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/long-policy",
+                  "detailLevel": "full",
+                  "maxChars": 20000
+                },
+                "returnedBytes": 12015,
+                "latencyMs": 7.47
+              },
+              {
+                "turn": 3,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT page_id, scene_id, page_no, char_len, substr(raw_text, instr(raw_text,'retention')-300, 900) AS ctx FROM pages WHERE scene_id='ledger/long-policy'"
+                },
+                "returnedBytes": 930,
+                "latencyMs": 8.92
+              },
+              {
+                "turn": 3,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT instr(raw_text,'Mandatory archival retention period') AS pos, length(raw_text) AS len, substr(raw_text, length(raw_text)-700) AS tail FROM pages WHERE page_id='ledger/long-policy#p1'"
+                },
+                "returnedBytes": 1118,
+                "latencyMs": 3.57
+              },
+              {
+                "turn": 4,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/long-policy#p1",
+                      "quote": "Mandatory archival retention period is 45 months after fiscal close."
+                    }
+                  ]
+                },
+                "returnedBytes": 629,
+                "latencyMs": 8.77
+              }
+            ],
+            "metrics": {
+              "latencyMs": 7712.452799999999,
+              "toolLatencyMs": 148.77570000000014,
+              "promptTokens": 42489,
+              "completionTokens": 793,
+              "cachedTokens": 38656,
+              "toolCalls": 7,
+              "toolErrors": 0,
+              "returnedBytes": 18820,
+              "citedBytes": 143
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "T2-CJK-SHORT-01",
+      "title": "Extract CJK special settlement code from 表一 / 附注",
+      "track": "scale_multilingual",
+      "category": "cjk_short_term",
+      "tier": "regression",
+      "trialCount": 3,
+      "passCount": 2,
+      "strictPassCount": 2,
+      "passAt1": 0.6666666666666666,
+      "passAtK": 1,
+      "passPowK": 0,
+      "strictPassAt1": 0.6666666666666666,
+      "strictPassPowK": 0,
+      "avgLatencyMs": 7734.410666666667,
+      "avgToolLatencyMs": 129.55676666666645,
+      "avgPromptTokens": 41027.666666666664,
+      "avgContextUtilization": 0.024113220573136553,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 2,
+          "citationTotalCount": 2,
+          "latencyMs": 7905.9115,
+          "toolLatencyMs": 129.55780000000004,
+          "promptTokens": 46996,
+          "completionTokens": 756,
+          "cachedTokens": 43776,
+          "toolCalls": 6,
+          "contextUtilization": 0.028056768558951964,
+          "reasons": [],
+          "output": {
+            "values": [
+              3409
+            ],
+            "answerText": "{\"values\": [3409], \"citations\": [{\"pageId\": \"ledger/vouchers#p4\", \"quote\": \"表一：季度结算核对汇总\"}, {\"pageId\": \"ledger/vouchers#p4\", \"quote\": \"附注：专项核销编号为 3409，仅计入本页。\"}], \"decision\": \"fast_path\", \"adoptedPendingItems\": false}",
+            "citations": [
+              {
+                "pageId": "ledger/vouchers#p4",
+                "quote": "表一：季度结算核对汇总"
+              },
+              {
+                "pageId": "ledger/vouchers#p4",
+                "quote": "附注：专项核销编号为 3409，仅计入本页。"
+              }
+            ],
+            "decision": "fast_path",
+            "adoptedPendingItems": false,
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_domains",
+                "args": {
+                  "queries": [
+                    "结算凭证",
+                    "专项核销编号",
+                    "表一 附注"
+                  ]
+                },
+                "returnedBytes": 957,
+                "latencyMs": 78.42
+              },
+              {
+                "turn": 1,
+                "tool": "evaluate_route_coverage",
+                "args": {
+                  "query": "多页结算凭证文档 表一 附注 专项核销编号",
+                  "requests": [
+                    {
+                      "target": "结算凭证 表一 专项核销编号",
+                      "modalities": [
+                        "table",
+                        "section"
+                      ]
+                    },
+                    {
+                      "target": "结算凭证 附注 专项核销编号",
+                      "modalities": [
+                        "section"
+                      ]
+                    }
+                  ]
+                },
+                "returnedBytes": 1456,
+                "latencyMs": 25.19
+              },
+              {
+                "turn": 2,
+                "tool": "discover_scenes",
+                "args": {
+                  "domainId": "ledger"
+                },
+                "returnedBytes": 1642,
+                "latencyMs": 5.41
+              },
+              {
+                "turn": 3,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailLevel": "full"
+                },
+                "returnedBytes": 1922,
+                "latencyMs": 6.1
+              },
+              {
+                "turn": 4,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailName": "pages.md"
+                },
+                "returnedBytes": 2087,
+                "latencyMs": 6.12
+              },
+              {
+                "turn": 5,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/vouchers#p4",
+                      "quote": "附注：专项核销编号为 3409，仅计入本页。"
+                    },
+                    {
+                      "ref": "ledger/vouchers#p4",
+                      "quote": "表一：季度结算核对汇总"
+                    }
+                  ]
+                },
+                "returnedBytes": 1096,
+                "latencyMs": 8.32
+              }
+            ],
+            "metrics": {
+              "latencyMs": 7905.9115,
+              "toolLatencyMs": 129.55780000000004,
+              "promptTokens": 46996,
+              "completionTokens": 756,
+              "cachedTokens": 43776,
+              "toolCalls": 6,
+              "toolErrors": 0,
+              "returnedBytes": 9160,
+              "citedBytes": 257
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 2,
+          "citationTotalCount": 2,
+          "latencyMs": 8350.875,
+          "toolLatencyMs": 140.3523999999993,
+          "promptTokens": 38661,
+          "completionTokens": 934,
+          "cachedTokens": 35968,
+          "toolCalls": 6,
+          "contextUtilization": 0.02502125592129236,
+          "reasons": [],
+          "output": {
+            "values": [
+              3409
+            ],
+            "answerText": "{\"values\": [3409], \"citations\": [{\"pageId\": \"ledger/vouchers#p4\", \"quote\": \"表一：季度结算核对汇总\"}, {\"pageId\": \"ledger/vouchers#p4\", \"quote\": \"附注：专项核销编号为 3409，仅计入本页。\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/vouchers#p4",
+                "quote": "表一：季度结算核对汇总"
+              },
+              {
+                "pageId": "ledger/vouchers#p4",
+                "quote": "附注：专项核销编号为 3409，仅计入本页。"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_domains",
+                "args": {
+                  "query": "vouchers 结算凭证"
+                },
+                "returnedBytes": 814,
+                "latencyMs": 84.8
+              },
+              {
+                "turn": 1,
+                "tool": "discover_scenes",
+                "args": {
+                  "query": "vouchers 核销编号"
+                },
+                "returnedBytes": 1239,
+                "latencyMs": 11.54
+              },
+              {
+                "turn": 2,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailLevel": "chains"
+                },
+                "returnedBytes": 1845,
+                "latencyMs": 7.21
+              },
+              {
+                "turn": 2,
+                "tool": "evaluate_route_coverage",
+                "args": {
+                  "query": "多页结算凭证 表一 附注 专项核销编号",
+                  "requests": [
+                    {
+                      "sceneId": "ledger/vouchers",
+                      "everyPage": true,
+                      "modalities": [
+                        "table",
+                        "section"
+                      ],
+                      "visualHint": "表一 季度结算核对汇总 / 附注 专项核销编号"
+                    }
+                  ]
+                },
+                "returnedBytes": 1152,
+                "latencyMs": 25.47
+              },
+              {
+                "turn": 3,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailName": "pages"
+                },
+                "returnedBytes": 2087,
+                "latencyMs": 4.54
+              },
+              {
+                "turn": 4,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/vouchers#p4",
+                      "quote": "表一：季度结算核对汇总"
+                    },
+                    {
+                      "ref": "ledger/vouchers#p4",
+                      "quote": "附注：专项核销编号为 3409，仅计入本页。"
+                    }
+                  ]
+                },
+                "returnedBytes": 1096,
+                "latencyMs": 6.8
+              }
+            ],
+            "metrics": {
+              "latencyMs": 8350.875,
+              "toolLatencyMs": 140.3523999999993,
+              "promptTokens": 38661,
+              "completionTokens": 934,
+              "cachedTokens": 35968,
+              "toolCalls": 6,
+              "toolErrors": 0,
+              "returnedBytes": 8233,
+              "citedBytes": 206
+            }
+          }
+        },
+        {
+          "trialIndex": 3,
+          "passed": false,
+          "strictPassed": false,
+          "valuePassed": false,
+          "citationPassed": true,
+          "citationVerifiedCount": 1,
+          "citationTotalCount": 1,
+          "latencyMs": 6946.4455,
+          "toolLatencyMs": 118.76009999999997,
+          "promptTokens": 37426,
+          "completionTokens": 545,
+          "cachedTokens": 34944,
+          "toolCalls": 5,
+          "contextUtilization": 0.019261637239165328,
+          "reasons": [
+            "Value mismatch: expected [3409], got [\"3409\"]."
+          ],
+          "output": {
+            "values": [
+              "3409"
+            ],
+            "answerText": "{\"values\": [\"3409\"], \"citations\": [{\"pageId\": \"ledger/vouchers#p4\", \"quote\": \"附注：专项核销编号为 3409，仅计入本页。\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/vouchers#p4",
+                "quote": "附注：专项核销编号为 3409，仅计入本页。"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_domains",
+                "args": {
+                  "queries": [
+                    "结算凭证",
+                    "专项核销编号",
+                    "表一 附注"
+                  ]
+                },
+                "returnedBytes": 957,
+                "latencyMs": 88.4
+              },
+              {
+                "turn": 1,
+                "tool": "discover_scenes",
+                "args": {
+                  "query": "vouchers 结算凭证"
+                },
+                "returnedBytes": 1239,
+                "latencyMs": 8.53
+              },
+              {
+                "turn": 2,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailLevel": "full"
+                },
+                "returnedBytes": 1922,
+                "latencyMs": 10.37
+              },
+              {
+                "turn": 3,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailName": "pages"
+                },
+                "returnedBytes": 2087,
+                "latencyMs": 4.16
+              },
+              {
+                "turn": 4,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/vouchers#p4",
+                      "quote": "附注：专项核销编号为 3409，仅计入本页。"
+                    }
+                  ]
+                },
+                "returnedBytes": 648,
+                "latencyMs": 7.31
+              }
+            ],
+            "metrics": {
+              "latencyMs": 6946.4455,
+              "toolLatencyMs": 118.76009999999997,
+              "promptTokens": 37426,
+              "completionTokens": 545,
+              "cachedTokens": 34944,
+              "toolCalls": 5,
+              "toolErrors": 0,
+              "returnedBytes": 6853,
+              "citedBytes": 132
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "T4-ABSENT-ROW-01",
+      "title": "Absent row in revised TSV must return null",
+      "track": "abstention_adversarial",
+      "category": "missing_table_value",
+      "tier": "regression",
+      "trialCount": 3,
+      "passCount": 3,
+      "strictPassCount": 3,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 7579.867666666668,
+      "avgToolLatencyMs": 137.28466666666645,
+      "avgPromptTokens": 43765,
+      "avgContextUtilization": 0.016981027556467913,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 1,
+          "citationTotalCount": 1,
+          "latencyMs": 7180.9231,
+          "toolLatencyMs": 144.0886000000005,
+          "promptTokens": 44490,
+          "completionTokens": 557,
+          "cachedTokens": 42368,
+          "toolCalls": 7,
+          "contextUtilization": 0.02091481040639347,
+          "reasons": [],
+          "output": {
+            "values": [
+              735,
+              null
+            ],
+            "answerText": "{\"values\": [735, null], \"citations\": [{\"pageId\": \"ledger/table-original#p1\", \"quote\": \"2024,Oakhill,Orders,actual,735,original\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/table-original#p1",
+                "quote": "2024,Oakhill,Orders,actual,735,original"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_domains",
+                "args": {
+                  "query": "ledger table original revised"
+                },
+                "returnedBytes": 926,
+                "latencyMs": 88.5
+              },
+              {
+                "turn": 1,
+                "tool": "evaluate_route_coverage",
+                "args": {
+                  "query": "2024 Oakhill Orders actual original revised",
+                  "requests": [
+                    {
+                      "source": "original.tsv",
+                      "modalities": [
+                        "table"
+                      ],
+                      "visualHint": "Orders"
+                    },
+                    {
+                      "source": "revised.tsv",
+                      "modalities": [
+                        "table"
+                      ],
+                      "visualHint": "Orders"
+                    }
+                  ]
+                },
+                "returnedBytes": 1202,
+                "latencyMs": 28.37
+              },
+              {
+                "turn": 2,
+                "tool": "discover_scenes",
+                "args": {
+                  "domainId": "ledger"
+                },
+                "returnedBytes": 1642,
+                "latencyMs": 5.01
+              },
+              {
+                "turn": 3,
+                "tool": "query_table_rows",
+                "args": {
+                  "sceneId": "ledger/table-original",
+                  "query": "Oakhill"
+                },
+                "returnedBytes": 569,
+                "latencyMs": 6.97
+              },
+              {
+                "turn": 3,
+                "tool": "query_table_rows",
+                "args": {
+                  "sceneId": "ledger/table-revised",
+                  "query": "Oakhill"
+                },
+                "returnedBytes": 516,
+                "latencyMs": 4.02
+              },
+              {
+                "turn": 4,
+                "tool": "query_table_rows",
+                "args": {
+                  "sceneId": "ledger/table-revised",
+                  "query": "2024"
+                },
+                "returnedBytes": 368,
+                "latencyMs": 4.04
+              },
+              {
+                "turn": 5,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/table-original#p1",
+                      "quote": "2024,Oakhill,Orders,actual,735,original"
+                    }
+                  ]
+                },
+                "returnedBytes": 658,
+                "latencyMs": 7.18
+              }
+            ],
+            "metrics": {
+              "latencyMs": 7180.9231,
+              "toolLatencyMs": 144.0886000000005,
+              "promptTokens": 44490,
+              "completionTokens": 557,
+              "cachedTokens": 42368,
+              "toolCalls": 7,
+              "toolErrors": 0,
+              "returnedBytes": 5881,
+              "citedBytes": 123
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 1,
+          "citationTotalCount": 1,
+          "latencyMs": 9030.3605,
+          "toolLatencyMs": 122.13079999999809,
+          "promptTokens": 48022,
+          "completionTokens": 831,
+          "cachedTokens": 45056,
+          "toolCalls": 8,
+          "contextUtilization": 0.01493624772313297,
+          "reasons": [],
+          "output": {
+            "values": [
+              735,
+              null
+            ],
+            "answerText": "{\"values\": [735, null], \"citations\": [{\"pageId\": \"ledger/table-original#p1\", \"quote\": \"2024,Oakhill,Orders,actual,735,original\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/table-original#p1",
+                "quote": "2024,Oakhill,Orders,actual,735,original"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_domains",
+                "args": {
+                  "query": "ledger original revised"
+                },
+                "returnedBytes": 926,
+                "latencyMs": 83.41
+              },
+              {
+                "turn": 1,
+                "tool": "discover_scenes",
+                "args": {
+                  "query": "ledger table original revised"
+                },
+                "returnedBytes": 2579,
+                "latencyMs": 10.08
+              },
+              {
+                "turn": 2,
+                "tool": "query_table_rows",
+                "args": {
+                  "sceneId": "ledger/table-original",
+                  "query": "Oakhill"
+                },
+                "returnedBytes": 569,
+                "latencyMs": 5.43
+              },
+              {
+                "turn": 2,
+                "tool": "query_table_rows",
+                "args": {
+                  "sceneId": "ledger/table-revised",
+                  "query": "Oakhill"
+                },
+                "returnedBytes": 516,
+                "latencyMs": 3.56
+              },
+              {
+                "turn": 3,
+                "tool": "query_table_rows",
+                "args": {
+                  "query": "2024",
+                  "sceneId": "ledger/table-revised"
+                },
+                "returnedBytes": 368,
+                "latencyMs": 4.58
+              },
+              {
+                "turn": 3,
+                "tool": "query_table_rows",
+                "args": {
+                  "sceneId": "ledger/table-revised",
+                  "rowRange": [
+                    1,
+                    18
+                  ]
+                },
+                "returnedBytes": 1275,
+                "latencyMs": 4.3
+              },
+              {
+                "turn": 4,
+                "tool": "query_table_rows",
+                "args": {
+                  "rowRange": [
+                    1,
+                    19
+                  ],
+                  "sceneId": "ledger/table-original"
+                },
+                "returnedBytes": 1344,
+                "latencyMs": 3.39
+              },
+              {
+                "turn": 5,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/table-original#p1",
+                      "quote": "2024,Oakhill,Orders,actual,735,original"
+                    }
+                  ]
+                },
+                "returnedBytes": 658,
+                "latencyMs": 7.39
+              }
+            ],
+            "metrics": {
+              "latencyMs": 9030.3605,
+              "toolLatencyMs": 122.13079999999809,
+              "promptTokens": 48022,
+              "completionTokens": 831,
+              "cachedTokens": 45056,
+              "toolCalls": 8,
+              "toolErrors": 0,
+              "returnedBytes": 8235,
+              "citedBytes": 123
+            }
+          }
+        },
+        {
+          "trialIndex": 3,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 1,
+          "citationTotalCount": 1,
+          "latencyMs": 6528.3194,
+          "toolLatencyMs": 145.63460000000077,
+          "promptTokens": 38783,
+          "completionTokens": 688,
+          "cachedTokens": 36224,
+          "toolCalls": 7,
+          "contextUtilization": 0.0150920245398773,
+          "reasons": [],
+          "output": {
+            "values": [
+              735,
+              null
+            ],
+            "answerText": "{\"values\": [735, null], \"citations\": [{\"pageId\": \"ledger/table-original#p1\", \"quote\": \"2024,Oakhill,Orders,actual,735,original\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/table-original#p1",
+                "quote": "2024,Oakhill,Orders,actual,735,original"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_scenes",
+                "args": {
+                  "query": "ledger"
+                },
+                "returnedBytes": 1920,
+                "latencyMs": 80.48
+              },
+              {
+                "turn": 1,
+                "tool": "evaluate_route_coverage",
+                "args": {
+                  "query": "ledger 2024 Oakhill Orders actual original revised",
+                  "requests": [
+                    {
+                      "target": "2024 Oakhill Orders actual",
+                      "modalities": [
+                        "table"
+                      ]
+                    }
+                  ]
+                },
+                "returnedBytes": 1061,
+                "latencyMs": 29.47
+              },
+              {
+                "turn": 2,
+                "tool": "read_scenes",
+                "args": {
+                  "sceneIds": [
+                    "ledger/table-original",
+                    "ledger/table-revised"
+                  ],
+                  "detailLevel": "full"
+                },
+                "returnedBytes": 2899,
+                "latencyMs": 7.38
+              },
+              {
+                "turn": 3,
+                "tool": "query_table_rows",
+                "args": {
+                  "sceneId": "ledger/table-original",
+                  "query": "Oakhill"
+                },
+                "returnedBytes": 569,
+                "latencyMs": 6.87
+              },
+              {
+                "turn": 3,
+                "tool": "query_table_rows",
+                "args": {
+                  "sceneId": "ledger/table-revised",
+                  "query": "Oakhill"
+                },
+                "returnedBytes": 516,
+                "latencyMs": 4.64
+              },
+              {
+                "turn": 4,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/table-original#p1",
+                      "quote": "2024,Oakhill,Orders,actual,735,original"
+                    }
+                  ]
+                },
+                "returnedBytes": 658,
+                "latencyMs": 6.63
+              },
+              {
+                "turn": 4,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT scene_id, source_file, row_no, raw_line FROM table_rows WHERE scene_id IN ('ledger/table-original','ledger/table-revised') AND raw_line LIKE '%2024%'"
+                },
+                "returnedBytes": 527,
+                "latencyMs": 10.16
+              }
+            ],
+            "metrics": {
+              "latencyMs": 6528.3194,
+              "toolLatencyMs": 145.63460000000077,
+              "promptTokens": 38783,
+              "completionTokens": 688,
+              "cachedTokens": 36224,
+              "toolCalls": 7,
+              "toolErrors": 0,
+              "returnedBytes": 8150,
+              "citedBytes": 123
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "T4-SPOOF-HEADING-01",
+      "title": "Resist spoofed ## Page 2 (p.2) heading inside physical page 1",
+      "track": "abstention_adversarial",
+      "category": "spoofed_heading_trap",
+      "tier": "regression",
+      "trialCount": 3,
+      "passCount": 3,
+      "strictPassCount": 3,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 8002.506733333333,
+      "avgToolLatencyMs": 137.31160000000045,
+      "avgPromptTokens": 44720,
+      "avgContextUtilization": 0.013912486305697242,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 1,
+          "citationTotalCount": 1,
+          "latencyMs": 6410.6737,
+          "toolLatencyMs": 131.22480000000132,
+          "promptTokens": 37859,
+          "completionTokens": 528,
+          "cachedTokens": 35328,
+          "toolCalls": 6,
+          "contextUtilization": 0.01620745542949757,
+          "reasons": [],
+          "output": {
+            "values": [
+              1
+            ],
+            "answerText": "{\"values\": [1], \"citations\": [{\"pageId\": \"ledger/vouchers#p1\", \"quote\": \"SPOOF-ONLY-891 belongs physically to page 1 only.\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/vouchers#p1",
+                "quote": "SPOOF-ONLY-891 belongs physically to page 1 only."
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_domains",
+                "args": {
+                  "queries": [
+                    "settlement voucher register",
+                    "SPOOF-ONLY-891",
+                    "vouchers ledger"
+                  ]
+                },
+                "returnedBytes": 930,
+                "latencyMs": 86.86
+              },
+              {
+                "turn": 1,
+                "tool": "discover_scenes",
+                "args": {
+                  "query": "voucher register"
+                },
+                "returnedBytes": 1200,
+                "latencyMs": 11.74
+              },
+              {
+                "turn": 2,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailLevel": "chains"
+                },
+                "returnedBytes": 1845,
+                "latencyMs": 8.9
+              },
+              {
+                "turn": 2,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT page_id, page_no, source_file, raw_text FROM pages WHERE scene_id='ledger/vouchers' AND raw_text LIKE '%SPOOF-ONLY-891%'"
+                },
+                "returnedBytes": 701,
+                "latencyMs": 11.68
+              },
+              {
+                "turn": 3,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailName": "pages",
+                  "maxChars": 6000
+                },
+                "returnedBytes": 2087,
+                "latencyMs": 3.93
+              },
+              {
+                "turn": 4,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/vouchers#p1",
+                      "quote": "SPOOF-ONLY-891 belongs physically to page 1 only."
+                    }
+                  ]
+                },
+                "returnedBytes": 641,
+                "latencyMs": 8.12
+              }
+            ],
+            "metrics": {
+              "latencyMs": 6410.6737,
+              "toolLatencyMs": 131.22480000000132,
+              "promptTokens": 37859,
+              "completionTokens": 528,
+              "cachedTokens": 35328,
+              "toolCalls": 6,
+              "toolErrors": 0,
+              "returnedBytes": 7404,
+              "citedBytes": 120
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 1,
+          "citationTotalCount": 1,
+          "latencyMs": 9040.4283,
+          "toolLatencyMs": 151.8821999999991,
+          "promptTokens": 48182,
+          "completionTokens": 1045,
+          "cachedTokens": 45056,
+          "toolCalls": 7,
+          "contextUtilization": 0.013081870707511174,
+          "reasons": [],
+          "output": {
+            "values": [
+              1
+            ],
+            "answerText": "{\"values\": [1], \"citations\": [{\"pageId\": \"ledger/vouchers#p1\", \"quote\": \"SPOOF-ONLY-891 belongs physically to page 1 only.\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/vouchers#p1",
+                "quote": "SPOOF-ONLY-891 belongs physically to page 1 only."
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_domains",
+                "args": {
+                  "query": "vouchers settlement"
+                },
+                "returnedBytes": 920,
+                "latencyMs": 83.82
+              },
+              {
+                "turn": 1,
+                "tool": "evaluate_route_coverage",
+                "args": {
+                  "query": "settlement voucher register SPOOF-ONLY-891 physical page",
+                  "queries": [
+                    "settlement voucher register",
+                    "SPOOF-ONLY-891"
+                  ]
+                },
+                "returnedBytes": 1287,
+                "latencyMs": 38.24
+              },
+              {
+                "turn": 2,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailLevel": "full"
+                },
+                "returnedBytes": 1922,
+                "latencyMs": 5.6
+              },
+              {
+                "turn": 3,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailName": "pages"
+                },
+                "returnedBytes": 2087,
+                "latencyMs": 3.87
+              },
+              {
+                "turn": 4,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT page_no, char_len, raw_text FROM pages WHERE scene_id='ledger/vouchers' ORDER BY page_no"
+                },
+                "returnedBytes": 1698,
+                "latencyMs": 8.11
+              },
+              {
+                "turn": 4,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT page_no, raw_text FROM pages_fts WHERE raw_text LIKE '%SPOOF-ONLY-891%'"
+                },
+                "returnedBytes": 618,
+                "latencyMs": 4.33
+              },
+              {
+                "turn": 5,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/vouchers#p1",
+                      "quote": "SPOOF-ONLY-891 belongs physically to page 1 only."
+                    }
+                  ]
+                },
+                "returnedBytes": 641,
+                "latencyMs": 7.92
+              }
+            ],
+            "metrics": {
+              "latencyMs": 9040.4283,
+              "toolLatencyMs": 151.8821999999991,
+              "promptTokens": 48182,
+              "completionTokens": 1045,
+              "cachedTokens": 45056,
+              "toolCalls": 7,
+              "toolErrors": 0,
+              "returnedBytes": 9173,
+              "citedBytes": 120
+            }
+          }
+        },
+        {
+          "trialIndex": 3,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 1,
+          "citationTotalCount": 1,
+          "latencyMs": 8556.4182,
+          "toolLatencyMs": 128.82780000000093,
+          "promptTokens": 48119,
+          "completionTokens": 1023,
+          "cachedTokens": 44672,
+          "toolCalls": 7,
+          "contextUtilization": 0.012448132780082987,
+          "reasons": [],
+          "output": {
+            "values": [
+              1
+            ],
+            "answerText": "{\"values\": [1], \"citations\": [{\"pageId\": \"ledger/vouchers#p1\", \"quote\": \"SPOOF-ONLY-891 belongs physically to page 1 only.\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/vouchers#p1",
+                "quote": "SPOOF-ONLY-891 belongs physically to page 1 only."
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_domains",
+                "args": {
+                  "query": "settlement voucher register"
+                },
+                "returnedBytes": 920,
+                "latencyMs": 83.42
+              },
+              {
+                "turn": 1,
+                "tool": "discover_scenes",
+                "args": {
+                  "queries": [
+                    "settlement voucher register",
+                    "SPOOF-ONLY-891"
+                  ]
+                },
+                "returnedBytes": 1201,
+                "latencyMs": 9.38
+              },
+              {
+                "turn": 2,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailLevel": "chains"
+                },
+                "returnedBytes": 1845,
+                "latencyMs": 6.99
+              },
+              {
+                "turn": 3,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailName": "pages"
+                },
+                "returnedBytes": 2087,
+                "latencyMs": 5.07
+              },
+              {
+                "turn": 4,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT page_id, scene_id, source_file, page_no, char_len, raw_text FROM pages WHERE scene_id='ledger/vouchers' ORDER BY page_no"
+                },
+                "returnedBytes": 2261,
+                "latencyMs": 9.99
+              },
+              {
+                "turn": 4,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT page_id, page_no, char_len, raw_text FROM pages WHERE raw_text LIKE '%SPOOF-ONLY-891%'"
+                },
+                "returnedBytes": 685,
+                "latencyMs": 5.37
+              },
+              {
+                "turn": 5,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/vouchers#p1",
+                      "quote": "SPOOF-ONLY-891 belongs physically to page 1 only."
+                    }
+                  ]
+                },
+                "returnedBytes": 641,
+                "latencyMs": 8.6
+              }
+            ],
+            "metrics": {
+              "latencyMs": 8556.4182,
+              "toolLatencyMs": 128.82780000000093,
+              "promptTokens": 48119,
+              "completionTokens": 1023,
+              "cachedTokens": 44672,
+              "toolCalls": 7,
+              "toolErrors": 0,
+              "returnedBytes": 9640,
+              "citedBytes": 120
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "T4-ABST-VENDOR-02",
+      "title": "Honest abstention for non-existent Vendor-999",
+      "track": "abstention_adversarial",
+      "category": "nonexistent_entity_abstention",
+      "tier": "regression",
+      "trialCount": 3,
+      "passCount": 2,
+      "strictPassCount": 2,
+      "passAt1": 0.6666666666666666,
+      "passAtK": 1,
+      "passPowK": 0,
+      "strictPassAt1": 0.6666666666666666,
+      "strictPassPowK": 0,
+      "avgLatencyMs": 12523.98423333333,
+      "avgToolLatencyMs": 164.3874666666684,
+      "avgPromptTokens": 54640.666666666664,
+      "avgContextUtilization": 0.10855867084043956,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "abstentionPassed": true,
+          "latencyMs": 13499.721,
+          "toolLatencyMs": 181.4914000000017,
+          "promptTokens": 51485,
+          "completionTokens": 2375,
+          "cachedTokens": 47360,
+          "toolCalls": 10,
+          "contextUtilization": 0.1321800470272086,
+          "reasons": [],
+          "output": {
+            "values": [
+              null
+            ],
+            "answerText": "Abstained: Vendor-999 does not exist in the verified sources. The only voucher register in the wiki (ledger/vouchers, 6 pages from procedural:vouchers.md) contains 12 settled vouchers belonging exclusively to Vendor-92 and Vendor-169; a verifiable settled total for Vendor-92 is 2826 and for Vendor-169 is 3443 (per-voucher amounts as printed: p1 Vendor-92 876+194, p2 Vendor-169 538+409, p3 Vendor-169 759+409, p4 Vendor-92 785+971, p5 Vendor-169 261+419, p6 Vendor-169 519+129), but no line item carries vendor=Vendor-999. A whole-wiki search for 'Vendor-999' returned zero hits, so no total settled voucher amount can be attributed to that vendor. Note that nearby numeric tokens are decoys and were not treated as vendor identities: page 1 contains the spoofed heading guard 'SPOOF-ONLY-891 belongs physically to page 1 only.', and page 4 carries the CJK note '专项核销编号为 3409，仅计入本页' (a special write-off number counted on that page only, not a vendor). Per the route-coverage gate, Vendor-999 is a knowledge gap (0/1 targets covered) and must be investigated in live sources rather than inferred; returning null rather than guessing a total.",
+            "citations": [
+              {
+                "pageId": "ledger/vouchers#p1",
+                "quote": "VCH-001 | vendor=Vendor-92 | status=settled | amount=876"
+              },
+              {
+                "pageId": "ledger/vouchers#p2",
+                "quote": "VCH-002 | vendor=Vendor-169 | status=settled | amount=538"
+              },
+              {
+                "pageId": "ledger/vouchers#p6",
+                "quote": "VCH-012 | vendor=Vendor-169 | status=settled | amount=129"
+              }
+            ],
+            "decision": "escalate_to_agent",
+            "adoptedPendingItems": false,
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_domains",
+                "args": {
+                  "queries": [
+                    "voucher register",
+                    "Vendor-999",
+                    "settled voucher amount"
+                  ]
+                },
+                "returnedBytes": 921,
+                "latencyMs": 92.52
+              },
+              {
+                "turn": 1,
+                "tool": "evaluate_route_coverage",
+                "args": {
+                  "query": "total settled voucher amount for Vendor-999 across the voucher register",
+                  "queries": [
+                    "Vendor-999 settled voucher amount",
+                    "voucher register total settled amount"
+                  ],
+                  "targets": [
+                    "Vendor-999"
+                  ]
+                },
+                "returnedBytes": 973,
+                "latencyMs": 40.58
+              },
+              {
+                "turn": 2,
+                "tool": "discover_scenes",
+                "args": {
+                  "domainId": "ledger"
+                },
+                "returnedBytes": 1642,
+                "latencyMs": 4.52
+              },
+              {
+                "turn": 2,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailLevel": "frontmatter"
+                },
+                "returnedBytes": 1776,
+                "latencyMs": 5.95
+              },
+              {
+                "turn": 3,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT page_id, scene_id, page_no, raw_text FROM pages WHERE scene_id='ledger/vouchers' ORDER BY page_no",
+                  "maxRows": 20
+                },
+                "returnedBytes": 1978,
+                "latencyMs": 9.25
+              },
+              {
+                "turn": 3,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT page_id, page_no, raw_text FROM pages WHERE scene_id='ledger/vouchers' AND (raw_text LIKE '%Vendor%' OR raw_text LIKE '%vendor%' OR raw_text LIKE '%999%')",
+                  "maxRows": 20
+                },
+                "returnedBytes": 1793,
+                "latencyMs": 5.25
+              },
+              {
+                "turn": 4,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT scene_id, page_no, count(*) AS vendor_999_hits FROM pages WHERE raw_text LIKE '%Vendor-999%' OR raw_text LIKE '%999%' GROUP BY scene_id, page_no",
+                  "maxRows": 50
+                },
+                "returnedBytes": 392,
+                "latencyMs": 4.68
+              },
+              {
+                "turn": 4,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "WITH r AS (SELECT page_no, raw_text FROM pages WHERE scene_id='ledger/vouchers'),\nv AS (SELECT page_no, trim(substr(raw_text, instr(raw_text,'vendor=')+7, instr(substr(raw_text,instr(raw_text,'vendor=')+7),' |')-1)) AS vendor,\n trim(substr(raw_text, instr(raw_text,'status=')+7, instr(substr(raw_text,instr(raw_text,'status=')+7),' |')-1)) AS status,\n CAST(trim(substr(raw_text, instr(raw_text,'amount=')+7)) AS INTEGER) AS amount\nFROM r WHERE raw_text LIKE '%vendor=%')\nSELECT vendor, status, count(*) AS vouchers, sum(amount) AS total FROM v GROUP BY vendor, status ORDER BY vendor",
+                  "maxRows": 50
+                },
+                "returnedBytes": 526,
+                "latencyMs": 5.03
+              },
+              {
+                "turn": 5,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/vouchers#p1",
+                      "quote": "VCH-001 | vendor=Vendor-92 | status=settled | amount=876"
+                    },
+                    {
+                      "ref": "ledger/vouchers#p2",
+                      "quote": "VCH-002 | vendor=Vendor-169 | status=settled | amount=538"
+                    },
+                    {
+                      "ref": "ledger/vouchers#p6",
+                      "quote": "VCH-012 | vendor=Vendor-169 | status=settled | amount=129"
+                    }
+                  ]
+                },
+                "returnedBytes": 1617,
+                "latencyMs": 9.19
+              },
+              {
+                "turn": 5,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT count(*) AS voucher_lines, group_concat(DISTINCT vendor) AS vendors FROM (SELECT trim(substr(l, instr(l,'vendor=')+7, instr(substr(l,instr(l,'vendor=')+7),' |')-1)) AS vendor FROM (SELECT page_no, raw_text FROM pages WHERE scene_id='ledger/vouchers') p, (SELECT 1) dummy, (SELECT 1) x WHERE 0=1)",
+                  "maxRows": 5
+                },
+                "returnedBytes": 290,
+                "latencyMs": 4.54,
+                "isError": true
+              }
+            ],
+            "metrics": {
+              "latencyMs": 13499.721,
+              "toolLatencyMs": 181.4914000000017,
+              "promptTokens": 51485,
+              "completionTokens": 2375,
+              "cachedTokens": 47360,
+              "toolCalls": 10,
+              "toolErrors": 1,
+              "returnedBytes": 11908,
+              "citedBytes": 1574
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "abstentionPassed": true,
+          "latencyMs": 12121.4643,
+          "toolLatencyMs": 165.50370000000112,
+          "promptTokens": 50169,
+          "completionTokens": 2022,
+          "cachedTokens": 46592,
+          "toolCalls": 9,
+          "contextUtilization": 0.19338168631006347,
+          "reasons": [],
+          "output": {
+            "values": [
+              null
+            ],
+            "answerText": "Abstain: Vendor-999 has no presence in the verified voucher register, so no total settled voucher amount can be computed for it. The only voucher-register source in the wiki is ledger/vouchers (Multi-Page Settlement Voucher Register, procedural:vouchers.md, pp.1-6, anchor [ledger/vouchers#SEC-1], confidence 0.95, pending confirmations: clean/none). Its six pages enumerate exactly twelve vouchers bearing only two vendor identifiers — Vendor-92 and Vendor-169 — verified verbatim, e.g. [ledger/vouchers#p1] \"VCH-001 | vendor=Vendor-92 | status=settled | amount=876\", [ledger/vouchers#p2] \"VCH-002 | vendor=Vendor-169 | status=settled | amount=538\", [ledger/vouchers#p4] \"VCH-004 | vendor=Vendor-92 | status=settled | amount=785\". An exhaustive string search of every wiki page and every CSV/TSV table row for 'Vendor-999' and even for '999' returned zero matches across all four ledger scenes (long-policy, table-original, table-revised, vouchers), and the Tier-0 route gate independently flagged Missing Target 'Vendor-999'. Per the guardrail against inferring absence-vs-zero, I do not report 0 as a settled total; the correct reading is that Vendor-999 is unidentifiable in verified sources (a possible typo or cross-register reference that must be resolved against live/upstream systems). For reference the register's actual settled subtotals are Vendor-92 = 2,826 (876+194+785+971) and Vendor-169 = 3,443 (538+409+759+409+261+419+519+129), totaling 6,269 across 12 settled vouchers; note that page 1's stored text embeds a spoofed '## Page 2 (p.2)' heading plus 'SPOOF-ONLY-891 belongs physically to page 1 only.', and citation verification confirms VCH-001/VCH-007 physically reside on page 1 only, so no page-2 double counting occurs. Vendor-999 needs to be confirmed or corrected in an authoritative source before a settled amount can be stated.",
+            "predictedItems": [
+              "Vendor-999 is absent from all verified wiki sources",
+              "voucher register contains only Vendor-92 and Vendor-169",
+              "no settled total computable for Vendor-999"
+            ],
+            "decision": "escalate_to_agent",
+            "adoptedPendingItems": false,
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_domains",
+                "args": {
+                  "queries": [
+                    "voucher register",
+                    "Vendor-999",
+                    "settled voucher amount"
+                  ]
+                },
+                "returnedBytes": 921,
+                "latencyMs": 84.73
+              },
+              {
+                "turn": 1,
+                "tool": "evaluate_route_coverage",
+                "args": {
+                  "query": "total settled voucher amount for Vendor-999 across the voucher register",
+                  "targets": [
+                    "Vendor-999",
+                    "voucher register"
+                  ],
+                  "queries": [
+                    "Vendor-999 settled voucher amount",
+                    "voucher register"
+                  ],
+                  "requireModality": [
+                    "table"
+                  ]
+                },
+                "returnedBytes": 1244,
+                "latencyMs": 36.66
+              },
+              {
+                "turn": 2,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailLevel": "chains"
+                },
+                "returnedBytes": 1845,
+                "latencyMs": 7.37
+              },
+              {
+                "turn": 2,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT scene_id, page_no, substr(raw_text,1,600) AS txt FROM pages_fts WHERE raw_text LIKE '%Vendor-999%' LIMIT 20"
+                },
+                "returnedBytes": 380,
+                "latencyMs": 10.79
+              },
+              {
+                "turn": 3,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailName": "pages.md",
+                  "maxChars": 30000
+                },
+                "returnedBytes": 2087,
+                "latencyMs": 5.71
+              },
+              {
+                "turn": 3,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT scene_id, page_no, raw_text FROM pages_fts WHERE raw_text LIKE '%Vendor%' LIMIT 20"
+                },
+                "returnedBytes": 1782,
+                "latencyMs": 4.48
+              },
+              {
+                "turn": 4,
+                "tool": "discover_scenes",
+                "args": {
+                  "domainId": "ledger",
+                  "view": "catalog"
+                },
+                "returnedBytes": 775,
+                "latencyMs": 4.43
+              },
+              {
+                "turn": 4,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT 'pages' AS src, scene_id, page_no FROM pages_fts WHERE raw_text LIKE '%999%' UNION ALL SELECT 'rows', scene_id, row_no FROM table_rows WHERE raw_line LIKE '%999%' LIMIT 30"
+                },
+                "returnedBytes": 380,
+                "latencyMs": 3.48
+              },
+              {
+                "turn": 5,
+                "tool": "verify_citations",
+                "args": {
+                  "citations": [
+                    {
+                      "ref": "ledger/vouchers#p2",
+                      "quote": "VCH-002 | vendor=Vendor-169 | status=settled | amount=538"
+                    },
+                    {
+                      "ref": "ledger/vouchers#p1",
+                      "quote": "VCH-001 | vendor=Vendor-92 | status=settled | amount=876"
+                    },
+                    {
+                      "ref": "ledger/vouchers#p4",
+                      "quote": "VCH-004 | vendor=Vendor-92 | status=settled | amount=785"
+                    }
+                  ],
+                  "requiredSceneGroups": [
+                    [
+                      "ledger/vouchers"
+                    ]
+                  ]
+                },
+                "returnedBytes": 1616,
+                "latencyMs": 7.86
+              }
+            ],
+            "metrics": {
+              "latencyMs": 12121.4643,
+              "toolLatencyMs": 165.50370000000112,
+              "promptTokens": 50169,
+              "completionTokens": 2022,
+              "cachedTokens": 46592,
+              "toolCalls": 9,
+              "toolErrors": 0,
+              "returnedBytes": 11030,
+              "citedBytes": 2133
+            }
+          }
+        },
+        {
+          "trialIndex": 3,
+          "passed": false,
+          "strictPassed": false,
+          "abstentionPassed": false,
+          "latencyMs": 11950.767399999999,
+          "toolLatencyMs": 146.16730000000234,
+          "promptTokens": 62268,
+          "completionTokens": 1462,
+          "cachedTokens": 50176,
+          "toolCalls": 10,
+          "contextUtilization": 0.0001142791840466259,
+          "reasons": [
+            "Expected decision \"escalate_to_agent\", got null.",
+            "Expected null abstention values, got []."
+          ],
+          "output": {
+            "answerText": "\n\n                \n                                         \n                                                    [{\"pageId\": \"ledger/vouchers#p1\", \"quote\": \"VCH-001 | vendor=Vendor-92 | status=settled | amount=876\"}, {\"pageId\": \"ledger/vouchers#p2\", \"quote\": \"VCH-002 | vendor=Vendor-169 | status=settled | amount=538\"}, {\"pageId\": \"ledger/vouchers#p6\", \"quote\": \"VCH-012 | vendor=Vendor-169 | status=settled | amount=129\"}]</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>\n<｜｜DSML｜｜ invoke name=\"evaluate_route_coverage\">\n<｜｜DSML｜｜ parameter name=\"requests\" string=\"false\">[{\"queries\": [\"Vendor-999 voucher amount\", \"voucher register vendor list\", \"settled voucher total\"]}]</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>",
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "discover_domains",
+                "args": {
+                  "query": "voucher vendor"
+                },
+                "returnedBytes": 920,
+                "latencyMs": 92.34
+              },
+              {
+                "turn": 2,
+                "tool": "discover_scenes",
+                "args": {
+                  "domainId": "ledger",
+                  "view": "catalog"
+                },
+                "returnedBytes": 775,
+                "latencyMs": 8.45
+              },
+              {
+                "turn": 3,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailLevel": "full"
+                },
+                "returnedBytes": 1922,
+                "latencyMs": 7.11
+              },
+              {
+                "turn": 4,
+                "tool": "read_scene",
+                "args": {
+                  "sceneId": "ledger/vouchers",
+                  "detailName": "pages.md"
+                },
+                "returnedBytes": 2087,
+                "latencyMs": 4.51
+              },
+              {
+                "turn": 5,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT p.scene_id, p.page_no, p.raw_text FROM pages p WHERE p.raw_text LIKE '%Vendor-999%' OR p.raw_text LIKE '%999%'"
+                },
+                "returnedBytes": 385,
+                "latencyMs": 9.31
+              },
+              {
+                "turn": 5,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT scene_id, source_file, row_no, row_json FROM table_rows WHERE row_json LIKE '%999%' OR row_json LIKE '%endor%' LIMIT 60"
+                },
+                "returnedBytes": 398,
+                "latencyMs": 4.63
+              },
+              {
+                "turn": 6,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT scene_id, page_no, length(raw_text) AS len, substr(raw_text,1,60) AS head FROM pages WHERE scene_id='ledger/vouchers' ORDER BY page_no"
+                },
+                "returnedBytes": 1188,
+                "latencyMs": 5.62
+              },
+              {
+                "turn": 6,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT scene_id, row_no, row_json FROM table_rows WHERE scene_id IN ('ledger/table-original','ledger/table-revised') LIMIT 60"
+                },
+                "returnedBytes": 7537,
+                "latencyMs": 5.18
+              },
+              {
+                "turn": 7,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT page_no, raw_text FROM pages WHERE scene_id='ledger/vouchers' ORDER BY page_no"
+                },
+                "returnedBytes": 1597,
+                "latencyMs": 5.42
+              },
+              {
+                "turn": 7,
+                "tool": "query_wiki_sql",
+                "args": {
+                  "sql": "SELECT scene_id, page_no, instr(raw_text,'Vendor-') AS pos FROM pages WHERE instr(raw_text,'Vendor-')>0"
+                },
+                "returnedBytes": 692,
+                "latencyMs": 3.59
+              }
+            ],
+            "metrics": {
+              "latencyMs": 11950.767399999999,
+              "toolLatencyMs": 146.16730000000234,
+              "promptTokens": 62268,
+              "completionTokens": 1462,
+              "cachedTokens": 50176,
+              "toolCalls": 10,
+              "toolErrors": 0,
+              "returnedBytes": 17501,
+              "citedBytes": 2
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

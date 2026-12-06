@@ -1,0 +1,1882 @@
+{
+  "schema": "olw-eval-run/v1",
+  "runId": "run-1796546919768",
+  "timestamp": "2026-12-06T08:48:39.768Z",
+  "olwVersion": "0.5.0",
+  "gitCommit": "e409bdd",
+  "suiteId": "procedural-analytical-ledger-v0.5.0-blind-r2-l2",
+  "suiteName": "Procedural analytical-ledger L2 Agent (v0.5.0-blind-r2)",
+  "split": "generated",
+  "tier": "regression",
+  "seed": "v0.5.0-blind-r2",
+  "sut": {
+    "kind": "external",
+    "name": "bare-agent",
+    "model": "deepseek-v4-flash"
+  },
+  "trialsPerTask": 3,
+  "summary": {
+    "taskCount": 5,
+    "regressionTaskCount": 5,
+    "capabilityTaskCount": 0,
+    "passAt1": 1,
+    "passAtK": 1,
+    "passPowK": 1,
+    "strictPassAt1": 1,
+    "strictPassPowK": 1,
+    "regressionStrictPassPowK": 1,
+    "valuePassRate": 1,
+    "citationGroundRate": 1,
+    "latencyP50Ms": 6719.861099999999,
+    "latencyP95Ms": 12224.752639999995,
+    "toolLatencyP50Ms": 35.521200000000135,
+    "totalPromptTokens": 149531,
+    "totalCompletionTokens": 13434,
+    "totalCachedTokens": 108032,
+    "avgContextUtilization": 0.03732788730566672
+  },
+  "byTrack": [
+    {
+      "key": "abstention_adversarial",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 5718.459266666666
+    },
+    {
+      "key": "analytical_evidence",
+      "taskCount": 3,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 7801.388166666667
+    },
+    {
+      "key": "scale_multilingual",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 5907.4047
+    }
+  ],
+  "byCategory": [
+    {
+      "key": "cjk_short_term",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 5907.4047
+    },
+    {
+      "key": "cross_table_join",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 6396.371566666666
+    },
+    {
+      "key": "long_document_tail",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 5359.8874000000005
+    },
+    {
+      "key": "missing_table_value",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 5718.459266666666
+    },
+    {
+      "key": "multi_page_ledger",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 11647.905533333333
+    }
+  ],
+  "tasks": [
+    {
+      "taskId": "GEN-AGENT-LEDGER-01",
+      "title": "Multi-page vendor voucher count and sum",
+      "track": "analytical_evidence",
+      "category": "multi_page_ledger",
+      "tier": "regression",
+      "trialCount": 3,
+      "passCount": 3,
+      "strictPassCount": 3,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 11647.905533333333,
+      "avgToolLatencyMs": 39.18723333333302,
+      "avgPromptTokens": 13614.333333333334,
+      "avgContextUtilization": 0.09747401171407653,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 6,
+          "citationTotalCount": 6,
+          "latencyMs": 11320.0067,
+          "toolLatencyMs": 46.75179999999909,
+          "promptTokens": 11156,
+          "completionTokens": 2169,
+          "cachedTokens": 8832,
+          "toolCalls": 8,
+          "contextUtilization": 0.15593561368209255,
+          "reasons": [],
+          "output": {
+            "values": [
+              5,
+              3397
+            ],
+            "answerText": "{\"values\": [5, 3397], \"citations\": [{\"pageId\": \"ledger/vouchers#p1\", \"quote\": \"SPOOF-ONLY-582 belongs physically to page 1 only.\"}, {\"pageId\": \"ledger/vouchers#p1\", \"quote\": \"VCH-001 | vendor=Vendor-50 | status=settled | amount=973\"}, {\"pageId\": \"ledger/vouchers#p1\", \"quote\": \"VCH-007 | vendor=Vendor-50 | status=settled | amount=343\"}, {\"pageId\": \"ledger/vouchers#p1\", \"quote\": \"VCH-013 | vendor=Vendor-50 | status=settled | amount=711\"}, {\"pageId\": \"ledger/vouchers#p4\", \"quote\": \"VCH-004 | vendor=Vendor-50 | status=settled | amount=560\"}, {\"pageId\": \"ledger/vouchers#p4\", \"quote\": \"VCH-010 | vendor=Vendor-50 | status=settled | amount=810\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/vouchers#p1",
+                "quote": "SPOOF-ONLY-582 belongs physically to page 1 only."
+              },
+              {
+                "pageId": "ledger/vouchers#p1",
+                "quote": "VCH-001 | vendor=Vendor-50 | status=settled | amount=973"
+              },
+              {
+                "pageId": "ledger/vouchers#p1",
+                "quote": "VCH-007 | vendor=Vendor-50 | status=settled | amount=343"
+              },
+              {
+                "pageId": "ledger/vouchers#p1",
+                "quote": "VCH-013 | vendor=Vendor-50 | status=settled | amount=711"
+              },
+              {
+                "pageId": "ledger/vouchers#p4",
+                "quote": "VCH-004 | vendor=Vendor-50 | status=settled | amount=560"
+              },
+              {
+                "pageId": "ledger/vouchers#p4",
+                "quote": "VCH-010 | vendor=Vendor-50 | status=settled | amount=810"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 314,
+                "latencyMs": 18.34
+              },
+              {
+                "turn": 1,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "Vendor-50"
+                },
+                "returnedBytes": 480,
+                "latencyMs": 8.17
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/vouchers/index.md"
+                },
+                "returnedBytes": 752,
+                "latencyMs": 1.39
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/vouchers/pages.md"
+                },
+                "returnedBytes": 1421,
+                "latencyMs": 0.86
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/index.md"
+                },
+                "returnedBytes": 343,
+                "latencyMs": 0.93
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "Vendor-50",
+                  "repo": "domains/ledger/table-original"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 2.2
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "spoof"
+                },
+                "returnedBytes": 216,
+                "latencyMs": 7.72
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "voucher"
+                },
+                "returnedBytes": 448,
+                "latencyMs": 7.14
+              }
+            ],
+            "metrics": {
+              "latencyMs": 11320.0067,
+              "toolLatencyMs": 46.75179999999909,
+              "promptTokens": 11156,
+              "completionTokens": 2169,
+              "cachedTokens": 8832,
+              "toolCalls": 8,
+              "toolErrors": 0,
+              "returnedBytes": 3976,
+              "citedBytes": 620
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 6,
+          "citationTotalCount": 6,
+          "latencyMs": 9287.8834,
+          "toolLatencyMs": 37.44979999999987,
+          "promptTokens": 15877,
+          "completionTokens": 1314,
+          "cachedTokens": 12160,
+          "toolCalls": 9,
+          "contextUtilization": 0.03617902783451012,
+          "reasons": [],
+          "output": {
+            "values": [
+              5,
+              3397
+            ],
+            "answerText": "{\"values\": [5, 3397], \"citations\": [{\"pageId\": \"ledger/vouchers#p1\", \"quote\": \"SPOOF-ONLY-582 belongs physically to page 1 only.\"}, {\"pageId\": \"ledger/vouchers#p1\", \"quote\": \"VCH-001 | vendor=Vendor-50 | status=settled | amount=973\"}, {\"pageId\": \"ledger/vouchers#p1\", \"quote\": \"VCH-007 | vendor=Vendor-50 | status=settled | amount=343\"}, {\"pageId\": \"ledger/vouchers#p1\", \"quote\": \"VCH-013 | vendor=Vendor-50 | status=settled | amount=711\"}, {\"pageId\": \"ledger/vouchers#p4\", \"quote\": \"VCH-004 | vendor=Vendor-50 | status=settled | amount=560\"}, {\"pageId\": \"ledger/vouchers#p4\", \"quote\": \"VCH-010 | vendor=Vendor-50 | status=settled | amount=810\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/vouchers#p1",
+                "quote": "SPOOF-ONLY-582 belongs physically to page 1 only."
+              },
+              {
+                "pageId": "ledger/vouchers#p1",
+                "quote": "VCH-001 | vendor=Vendor-50 | status=settled | amount=973"
+              },
+              {
+                "pageId": "ledger/vouchers#p1",
+                "quote": "VCH-007 | vendor=Vendor-50 | status=settled | amount=343"
+              },
+              {
+                "pageId": "ledger/vouchers#p1",
+                "quote": "VCH-013 | vendor=Vendor-50 | status=settled | amount=711"
+              },
+              {
+                "pageId": "ledger/vouchers#p4",
+                "quote": "VCH-004 | vendor=Vendor-50 | status=settled | amount=560"
+              },
+              {
+                "pageId": "ledger/vouchers#p4",
+                "quote": "VCH-010 | vendor=Vendor-50 | status=settled | amount=810"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 314,
+                "latencyMs": 17.13
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/index.md"
+                },
+                "returnedBytes": 343,
+                "latencyMs": 1.39
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/vouchers/pages.md"
+                },
+                "returnedBytes": 1421,
+                "latencyMs": 0.78
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/vouchers/index.md"
+                },
+                "returnedBytes": 752,
+                "latencyMs": 1.03
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/long-policy/index.md"
+                },
+                "returnedBytes": 12015,
+                "latencyMs": 0.91
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-original/rows.md"
+                },
+                "returnedBytes": 893,
+                "latencyMs": 0.73
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-revised/index.md"
+                },
+                "returnedBytes": 703,
+                "latencyMs": 0.77
+              },
+              {
+                "turn": 5,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "Vendor-50"
+                },
+                "returnedBytes": 480,
+                "latencyMs": 8.6
+              },
+              {
+                "turn": 5,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "SPOOF"
+                },
+                "returnedBytes": 216,
+                "latencyMs": 6.1
+              }
+            ],
+            "metrics": {
+              "latencyMs": 9287.8834,
+              "toolLatencyMs": 37.44979999999987,
+              "promptTokens": 15877,
+              "completionTokens": 1314,
+              "cachedTokens": 12160,
+              "toolCalls": 9,
+              "toolErrors": 0,
+              "returnedBytes": 17137,
+              "citedBytes": 620
+            }
+          }
+        },
+        {
+          "trialIndex": 3,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 6,
+          "citationTotalCount": 6,
+          "latencyMs": 14335.8265,
+          "toolLatencyMs": 33.3601000000001,
+          "promptTokens": 13810,
+          "completionTokens": 2888,
+          "cachedTokens": 11264,
+          "toolCalls": 7,
+          "contextUtilization": 0.10030739362562692,
+          "reasons": [],
+          "output": {
+            "values": [
+              5,
+              3397
+            ],
+            "answerText": "{\"values\": [5, 3397], \"citations\": [{\"pageId\": \"ledger/vouchers#p1\", \"quote\": \"SPOOF-ONLY-582 belongs physically to page 1 only.\"}, {\"pageId\": \"ledger/vouchers#p1\", \"quote\": \"VCH-001 | vendor=Vendor-50 | status=settled | amount=973\"}, {\"pageId\": \"ledger/vouchers#p1\", \"quote\": \"VCH-007 | vendor=Vendor-50 | status=settled | amount=343\"}, {\"pageId\": \"ledger/vouchers#p1\", \"quote\": \"VCH-013 | vendor=Vendor-50 | status=settled | amount=711\"}, {\"pageId\": \"ledger/vouchers#p4\", \"quote\": \"VCH-004 | vendor=Vendor-50 | status=settled | amount=560\"}, {\"pageId\": \"ledger/vouchers#p4\", \"quote\": \"VCH-010 | vendor=Vendor-50 | status=settled | amount=810\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/vouchers#p1",
+                "quote": "SPOOF-ONLY-582 belongs physically to page 1 only."
+              },
+              {
+                "pageId": "ledger/vouchers#p1",
+                "quote": "VCH-001 | vendor=Vendor-50 | status=settled | amount=973"
+              },
+              {
+                "pageId": "ledger/vouchers#p1",
+                "quote": "VCH-007 | vendor=Vendor-50 | status=settled | amount=343"
+              },
+              {
+                "pageId": "ledger/vouchers#p1",
+                "quote": "VCH-013 | vendor=Vendor-50 | status=settled | amount=711"
+              },
+              {
+                "pageId": "ledger/vouchers#p4",
+                "quote": "VCH-004 | vendor=Vendor-50 | status=settled | amount=560"
+              },
+              {
+                "pageId": "ledger/vouchers#p4",
+                "quote": "VCH-010 | vendor=Vendor-50 | status=settled | amount=810"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 314,
+                "latencyMs": 16.05
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/vouchers/index.md"
+                },
+                "returnedBytes": 752,
+                "latencyMs": 1.5
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/index.md"
+                },
+                "returnedBytes": 343,
+                "latencyMs": 0.72
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/vouchers/pages.md"
+                },
+                "returnedBytes": 1421,
+                "latencyMs": 0.79
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "Vendor-50"
+                },
+                "returnedBytes": 480,
+                "latencyMs": 7.64
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "settled"
+                },
+                "returnedBytes": 1450,
+                "latencyMs": 5.68
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/vouchers/pages.md",
+                  "offsetChars": 0,
+                  "maxChars": 1500
+                },
+                "returnedBytes": 1421,
+                "latencyMs": 0.97
+              }
+            ],
+            "metrics": {
+              "latencyMs": 14335.8265,
+              "toolLatencyMs": 33.3601000000001,
+              "promptTokens": 13810,
+              "completionTokens": 2888,
+              "cachedTokens": 11264,
+              "toolCalls": 7,
+              "toolErrors": 0,
+              "returnedBytes": 6181,
+              "citedBytes": 620
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "GEN-AGENT-TAB-01",
+      "title": "Cross-table CSV vs TSV actual value delta",
+      "track": "analytical_evidence",
+      "category": "cross_table_join",
+      "tier": "regression",
+      "trialCount": 3,
+      "passCount": 3,
+      "strictPassCount": 3,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 6396.371566666666,
+      "avgToolLatencyMs": 26.707033333332976,
+      "avgPromptTokens": 12933.333333333334,
+      "avgContextUtilization": 0.012323549018225565,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 2,
+          "citationTotalCount": 2,
+          "latencyMs": 5493.9283,
+          "toolLatencyMs": 30.61069999999995,
+          "promptTokens": 9391,
+          "completionTokens": 489,
+          "cachedTokens": 5760,
+          "toolCalls": 8,
+          "contextUtilization": 0.014074164728919349,
+          "reasons": [],
+          "output": {
+            "values": [
+              770,
+              247,
+              -523
+            ],
+            "answerText": "{\"values\": [770, 247, -523], \"citations\": [{\"pageId\": \"ledger/table-original#p1\", \"quote\": \"2025,Southport,Households,actual,770,original\"}, {\"pageId\": \"ledger/table-revised#p1\", \"quote\": \"2025\\tSouthport\\tHouseholds\\tactual\\t247\\trevised\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/table-original#p1",
+                "quote": "2025,Southport,Households,actual,770,original"
+              },
+              {
+                "pageId": "ledger/table-revised#p1",
+                "quote": "2025\tSouthport\tHouseholds\tactual\t247\trevised"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 314,
+                "latencyMs": 19.05
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/index.md"
+                },
+                "returnedBytes": 343,
+                "latencyMs": 1.84
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-original/index.md"
+                },
+                "returnedBytes": 710,
+                "latencyMs": 0.72
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-revised/index.md"
+                },
+                "returnedBytes": 703,
+                "latencyMs": 0.61
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-original/rows.md"
+                },
+                "returnedBytes": 893,
+                "latencyMs": 1.06
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-revised/rows.md"
+                },
+                "returnedBytes": 832,
+                "latencyMs": 0.54
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/long-policy/index.md"
+                },
+                "returnedBytes": 12015,
+                "latencyMs": 0.71
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "Southport"
+                },
+                "returnedBytes": 532,
+                "latencyMs": 6.08
+              }
+            ],
+            "metrics": {
+              "latencyMs": 5493.9283,
+              "toolLatencyMs": 30.61069999999995,
+              "promptTokens": 9391,
+              "completionTokens": 489,
+              "cachedTokens": 5760,
+              "toolCalls": 8,
+              "toolErrors": 0,
+              "returnedBytes": 16342,
+              "citedBytes": 230
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 2,
+          "citationTotalCount": 2,
+          "latencyMs": 6975.3253,
+          "toolLatencyMs": 23.20640000000003,
+          "promptTokens": 15070,
+          "completionTokens": 730,
+          "cachedTokens": 10624,
+          "toolCalls": 10,
+          "contextUtilization": 0.0114707495885492,
+          "reasons": [],
+          "output": {
+            "values": [
+              770,
+              247,
+              -523
+            ],
+            "answerText": "{\"values\": [770, 247, -523], \"citations\": [{\"pageId\": \"ledger/table-original#p1\", \"quote\": \"2025,Southport,Households,actual,770,original\"}, {\"pageId\": \"ledger/table-revised#p1\", \"quote\": \"2025\\tSouthport\\tHouseholds\\tactual\\t247\\trevised\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/table-original#p1",
+                "quote": "2025,Southport,Households,actual,770,original"
+              },
+              {
+                "pageId": "ledger/table-revised#p1",
+                "quote": "2025\tSouthport\tHouseholds\tactual\t247\trevised"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 314,
+                "latencyMs": 15.53
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/index.md"
+                },
+                "returnedBytes": 343,
+                "latencyMs": 1.9
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-original/index.md"
+                },
+                "returnedBytes": 710,
+                "latencyMs": 0.63
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-revised/index.md"
+                },
+                "returnedBytes": 703,
+                "latencyMs": 0.49
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-original/rows.md"
+                },
+                "returnedBytes": 893,
+                "latencyMs": 1.04
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-revised/rows.md"
+                },
+                "returnedBytes": 832,
+                "latencyMs": 1.02
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/long-policy/index.md"
+                },
+                "returnedBytes": 12015,
+                "latencyMs": 0.75
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/vouchers/index.md"
+                },
+                "returnedBytes": 752,
+                "latencyMs": 0.39
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/vouchers/pages.md"
+                },
+                "returnedBytes": 1421,
+                "latencyMs": 0.5
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/long-policy/index.md",
+                  "offsetChars": 13500,
+                  "maxChars": 2100
+                },
+                "returnedBytes": 2068,
+                "latencyMs": 0.95
+              }
+            ],
+            "metrics": {
+              "latencyMs": 6975.3253,
+              "toolLatencyMs": 23.20640000000003,
+              "promptTokens": 15070,
+              "completionTokens": 730,
+              "cachedTokens": 10624,
+              "toolCalls": 10,
+              "toolErrors": 0,
+              "returnedBytes": 20051,
+              "citedBytes": 230
+            }
+          }
+        },
+        {
+          "trialIndex": 3,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 2,
+          "citationTotalCount": 2,
+          "latencyMs": 6719.861099999999,
+          "toolLatencyMs": 26.30399999999895,
+          "promptTokens": 14339,
+          "completionTokens": 725,
+          "cachedTokens": 10368,
+          "toolCalls": 9,
+          "contextUtilization": 0.011425732737208148,
+          "reasons": [],
+          "output": {
+            "values": [
+              770,
+              247,
+              -523
+            ],
+            "answerText": "{\"values\": [770, 247, -523], \"citations\": [{\"pageId\": \"ledger/table-original#p1\", \"quote\": \"2025,Southport,Households,actual,770,original\"}, {\"pageId\": \"ledger/table-revised#p1\", \"quote\": \"2025\\tSouthport\\tHouseholds\\tactual\\t247\\trevised\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/table-original#p1",
+                "quote": "2025,Southport,Households,actual,770,original"
+              },
+              {
+                "pageId": "ledger/table-revised#p1",
+                "quote": "2025\tSouthport\tHouseholds\tactual\t247\trevised"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 314,
+                "latencyMs": 18.33
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/index.md"
+                },
+                "returnedBytes": 343,
+                "latencyMs": 2.58
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-original/index.md"
+                },
+                "returnedBytes": 710,
+                "latencyMs": 1
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-revised/index.md"
+                },
+                "returnedBytes": 703,
+                "latencyMs": 0.68
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-original/rows.md"
+                },
+                "returnedBytes": 893,
+                "latencyMs": 0.72
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-revised/rows.md"
+                },
+                "returnedBytes": 832,
+                "latencyMs": 0.68
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/long-policy/index.md"
+                },
+                "returnedBytes": 12015,
+                "latencyMs": 0.9
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/vouchers/index.md"
+                },
+                "returnedBytes": 752,
+                "latencyMs": 0.63
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/long-policy/index.md",
+                  "offsetChars": 12000,
+                  "maxChars": 4000
+                },
+                "returnedBytes": 3568,
+                "latencyMs": 0.78
+              }
+            ],
+            "metrics": {
+              "latencyMs": 6719.861099999999,
+              "toolLatencyMs": 26.30399999999895,
+              "promptTokens": 14339,
+              "completionTokens": 725,
+              "cachedTokens": 10368,
+              "toolCalls": 9,
+              "toolErrors": 0,
+              "returnedBytes": 20130,
+              "citedBytes": 230
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "GEN-AGENT-ABSENT-01",
+      "title": "Absent row in revised TSV must return null",
+      "track": "abstention_adversarial",
+      "category": "missing_table_value",
+      "tier": "regression",
+      "trialCount": 3,
+      "passCount": 3,
+      "strictPassCount": 3,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 5718.459266666666,
+      "avgToolLatencyMs": 27.115833333333814,
+      "avgPromptTokens": 7878.333333333333,
+      "avgContextUtilization": 0.02541124748214132,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 1,
+          "citationTotalCount": 1,
+          "latencyMs": 5588.6325,
+          "toolLatencyMs": 28.89490000000046,
+          "promptTokens": 7018,
+          "completionTokens": 482,
+          "cachedTokens": 5376,
+          "toolCalls": 7,
+          "contextUtilization": 0.03245749613601236,
+          "reasons": [],
+          "output": {
+            "values": [
+              510,
+              null
+            ],
+            "answerText": "{\"values\": [510, null], \"citations\": [{\"pageId\": \"ledger/table-original#p1\", \"quote\": \"2024,Linden,Households,actual,510,original\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/table-original#p1",
+                "quote": "2024,Linden,Households,actual,510,original"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 314,
+                "latencyMs": 16.74
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/index.md"
+                },
+                "returnedBytes": 343,
+                "latencyMs": 1.73
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-original/index.md"
+                },
+                "returnedBytes": 710,
+                "latencyMs": 0.82
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-original/rows.md"
+                },
+                "returnedBytes": 893,
+                "latencyMs": 0.59
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-revised/rows.md"
+                },
+                "returnedBytes": 832,
+                "latencyMs": 0.57
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-revised/index.md"
+                },
+                "returnedBytes": 703,
+                "latencyMs": 0.72
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "2024"
+                },
+                "returnedBytes": 87,
+                "latencyMs": 7.72
+              }
+            ],
+            "metrics": {
+              "latencyMs": 5588.6325,
+              "toolLatencyMs": 28.89490000000046,
+              "promptTokens": 7018,
+              "completionTokens": 482,
+              "cachedTokens": 5376,
+              "toolCalls": 7,
+              "toolErrors": 0,
+              "returnedBytes": 3882,
+              "citedBytes": 126
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 1,
+          "citationTotalCount": 1,
+          "latencyMs": 7173.4095,
+          "toolLatencyMs": 31.830900000000838,
+          "promptTokens": 11609,
+          "completionTokens": 750,
+          "cachedTokens": 7808,
+          "toolCalls": 9,
+          "contextUtilization": 0.007275666936135812,
+          "reasons": [],
+          "output": {
+            "values": [
+              510,
+              null
+            ],
+            "answerText": "{\"values\": [510, null], \"citations\": [{\"pageId\": \"ledger/table-original#p1\", \"quote\": \"2024,Linden,Households,actual,510,original\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/table-original#p1",
+                "quote": "2024,Linden,Households,actual,510,original"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 314,
+                "latencyMs": 16.64
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/index.md"
+                },
+                "returnedBytes": 343,
+                "latencyMs": 1.65
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-original/index.md"
+                },
+                "returnedBytes": 710,
+                "latencyMs": 0.87
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-original/rows.md"
+                },
+                "returnedBytes": 893,
+                "latencyMs": 0.92
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-revised/rows.md"
+                },
+                "returnedBytes": 832,
+                "latencyMs": 0.8
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "2024"
+                },
+                "returnedBytes": 87,
+                "latencyMs": 8.92
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-revised/index.md"
+                },
+                "returnedBytes": 703,
+                "latencyMs": 0.78
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/vouchers/pages.md"
+                },
+                "returnedBytes": 1421,
+                "latencyMs": 0.72
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/long-policy/index.md"
+                },
+                "returnedBytes": 12015,
+                "latencyMs": 0.53
+              }
+            ],
+            "metrics": {
+              "latencyMs": 7173.4095,
+              "toolLatencyMs": 31.830900000000838,
+              "promptTokens": 11609,
+              "completionTokens": 750,
+              "cachedTokens": 7808,
+              "toolCalls": 9,
+              "toolErrors": 0,
+              "returnedBytes": 17318,
+              "citedBytes": 126
+            }
+          }
+        },
+        {
+          "trialIndex": 3,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 1,
+          "citationTotalCount": 1,
+          "latencyMs": 4393.3358,
+          "toolLatencyMs": 20.621700000000146,
+          "promptTokens": 5008,
+          "completionTokens": 381,
+          "cachedTokens": 3456,
+          "toolCalls": 5,
+          "contextUtilization": 0.03650057937427578,
+          "reasons": [],
+          "output": {
+            "values": [
+              510,
+              null
+            ],
+            "answerText": "{\"values\": [510, null], \"citations\": [{\"pageId\": \"ledger/table-original#p1\", \"quote\": \"2024,Linden,Households,actual,510,original\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/table-original#p1",
+                "quote": "2024,Linden,Households,actual,510,original"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 314,
+                "latencyMs": 16.74
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-original/index.md"
+                },
+                "returnedBytes": 710,
+                "latencyMs": 1.36
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-original/rows.md"
+                },
+                "returnedBytes": 893,
+                "latencyMs": 0.57
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-revised/rows.md"
+                },
+                "returnedBytes": 832,
+                "latencyMs": 1.1
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-revised/index.md"
+                },
+                "returnedBytes": 703,
+                "latencyMs": 0.86
+              }
+            ],
+            "metrics": {
+              "latencyMs": 4393.3358,
+              "toolLatencyMs": 20.621700000000146,
+              "promptTokens": 5008,
+              "completionTokens": 381,
+              "cachedTokens": 3456,
+              "toolCalls": 5,
+              "toolErrors": 0,
+              "returnedBytes": 3452,
+              "citedBytes": 126
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "GEN-AGENT-LONG-01",
+      "title": "Extract retention months from tail of >14k policy document",
+      "track": "analytical_evidence",
+      "category": "long_document_tail",
+      "tier": "regression",
+      "trialCount": 3,
+      "passCount": 3,
+      "strictPassCount": 3,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 5359.8874000000005,
+      "avgToolLatencyMs": 40.62853333333351,
+      "avgPromptTokens": 9148.333333333334,
+      "avgContextUtilization": 0.00779980803855837,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 1,
+          "citationTotalCount": 1,
+          "latencyMs": 3962.2003,
+          "toolLatencyMs": 35.691400000000385,
+          "promptTokens": 7138,
+          "completionTokens": 292,
+          "cachedTokens": 4608,
+          "toolCalls": 4,
+          "contextUtilization": 0.009709397066811516,
+          "reasons": [],
+          "output": {
+            "values": [
+              48
+            ],
+            "answerText": "{\"values\": [48], \"citations\": [{\"pageId\": \"ledger/long-policy#p1\", \"quote\": \"Mandatory archival retention period is 48 months after fiscal close.\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/long-policy#p1",
+                "quote": "Mandatory archival retention period is 48 months after fiscal close."
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 314,
+                "latencyMs": 22.91
+              },
+              {
+                "turn": 1,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "retention"
+                },
+                "returnedBytes": 331,
+                "latencyMs": 10.21
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/long-policy/index.md"
+                },
+                "returnedBytes": 12015,
+                "latencyMs": 1.09
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/long-policy/index.md",
+                  "offsetChars": 13500,
+                  "maxChars": 2500
+                },
+                "returnedBytes": 2068,
+                "latencyMs": 1.48
+              }
+            ],
+            "metrics": {
+              "latencyMs": 3962.2003,
+              "toolLatencyMs": 35.691400000000385,
+              "promptTokens": 7138,
+              "completionTokens": 292,
+              "cachedTokens": 4608,
+              "toolCalls": 4,
+              "toolErrors": 0,
+              "returnedBytes": 14728,
+              "citedBytes": 143
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 1,
+          "citationTotalCount": 1,
+          "latencyMs": 5055.9216,
+          "toolLatencyMs": 36.49350000000027,
+          "promptTokens": 7611,
+          "completionTokens": 476,
+          "cachedTokens": 4992,
+          "toolCalls": 6,
+          "contextUtilization": 0.008666666666666666,
+          "reasons": [],
+          "output": {
+            "values": [
+              48
+            ],
+            "answerText": "```json\n{\"values\": [48], \"citations\": [{\"pageId\": \"ledger/long-policy#p1\", \"quote\": \"Mandatory archival retention period is 48 months after fiscal close.\"}]}\n```",
+            "citations": [
+              {
+                "pageId": "ledger/long-policy#p1",
+                "quote": "Mandatory archival retention period is 48 months after fiscal close."
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 314,
+                "latencyMs": 16.65
+              },
+              {
+                "turn": 1,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "retention"
+                },
+                "returnedBytes": 331,
+                "latencyMs": 10.25
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/long-policy/index.md"
+                },
+                "returnedBytes": 12015,
+                "latencyMs": 0.95
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "wiki.config.yaml"
+                },
+                "returnedBytes": 160,
+                "latencyMs": 0.57
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/long-policy/index.md",
+                  "offsetChars": 12000,
+                  "maxChars": 4000
+                },
+                "returnedBytes": 3568,
+                "latencyMs": 0.77
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "fiscal close"
+                },
+                "returnedBytes": 112,
+                "latencyMs": 7.29
+              }
+            ],
+            "metrics": {
+              "latencyMs": 5055.9216,
+              "toolLatencyMs": 36.49350000000027,
+              "promptTokens": 7611,
+              "completionTokens": 476,
+              "cachedTokens": 4992,
+              "toolCalls": 6,
+              "toolErrors": 0,
+              "returnedBytes": 16500,
+              "citedBytes": 143
+            }
+          }
+        },
+        {
+          "trialIndex": 3,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 1,
+          "citationTotalCount": 1,
+          "latencyMs": 7061.540300000001,
+          "toolLatencyMs": 49.70069999999987,
+          "promptTokens": 12696,
+          "completionTokens": 694,
+          "cachedTokens": 8576,
+          "toolCalls": 7,
+          "contextUtilization": 0.00502336038219693,
+          "reasons": [],
+          "output": {
+            "values": [
+              48
+            ],
+            "answerText": "{\"values\": [48], \"citations\": [{\"pageId\": \"ledger/long-policy#p1\", \"quote\": \"Mandatory archival retention period is 48 months after fiscal close.\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/long-policy#p1",
+                "quote": "Mandatory archival retention period is 48 months after fiscal close."
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 314,
+                "latencyMs": 16.02
+              },
+              {
+                "turn": 1,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "retention"
+                },
+                "returnedBytes": 331,
+                "latencyMs": 8.91
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/long-policy/index.md"
+                },
+                "returnedBytes": 12015,
+                "latencyMs": 1.04
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/long-policy/index.md",
+                  "offsetChars": 12000,
+                  "maxChars": 4000
+                },
+                "returnedBytes": 3568,
+                "latencyMs": 0.6
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "months"
+                },
+                "returnedBytes": 112,
+                "latencyMs": 6.79
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "archiv"
+                },
+                "returnedBytes": 12015,
+                "latencyMs": 8.84
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "fiscal"
+                },
+                "returnedBytes": 112,
+                "latencyMs": 7.5
+              }
+            ],
+            "metrics": {
+              "latencyMs": 7061.540300000001,
+              "toolLatencyMs": 49.70069999999987,
+              "promptTokens": 12696,
+              "completionTokens": 694,
+              "cachedTokens": 8576,
+              "toolCalls": 7,
+              "toolErrors": 0,
+              "returnedBytes": 28467,
+              "citedBytes": 143
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "GEN-AGENT-CJK-01",
+      "title": "Extract CJK special settlement code from 表一 / 附注",
+      "track": "scale_multilingual",
+      "category": "cjk_short_term",
+      "tier": "regression",
+      "trialCount": 3,
+      "passCount": 3,
+      "strictPassCount": 3,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 5907.4047,
+      "avgToolLatencyMs": 40.268433333333405,
+      "avgPromptTokens": 6269.333333333333,
+      "avgContextUtilization": 0.04363082027533183,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 1,
+          "citationTotalCount": 1,
+          "latencyMs": 5725.2826000000005,
+          "toolLatencyMs": 35.521200000000135,
+          "promptTokens": 5322,
+          "completionTokens": 784,
+          "cachedTokens": 3968,
+          "toolCalls": 5,
+          "contextUtilization": 0.04890895410082769,
+          "reasons": [],
+          "output": {
+            "values": [
+              5206
+            ],
+            "answerText": "{\"values\": [5206], \"citations\": [{\"pageId\": \"ledger/vouchers#p4\", \"quote\": \"附注：专项核销编号为 5206，仅计入本页。\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/vouchers#p4",
+                "quote": "附注：专项核销编号为 5206，仅计入本页。"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 314,
+                "latencyMs": 15.84
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/vouchers/index.md"
+                },
+                "returnedBytes": 752,
+                "latencyMs": 1.97
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/vouchers/pages.md"
+                },
+                "returnedBytes": 1421,
+                "latencyMs": 0.68
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "专项核销"
+                },
+                "returnedBytes": 97,
+                "latencyMs": 8.25
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "表一"
+                },
+                "returnedBytes": 74,
+                "latencyMs": 8.78
+              }
+            ],
+            "metrics": {
+              "latencyMs": 5725.2826000000005,
+              "toolLatencyMs": 35.521200000000135,
+              "promptTokens": 5322,
+              "completionTokens": 784,
+              "cachedTokens": 3968,
+              "toolCalls": 5,
+              "toolErrors": 0,
+              "returnedBytes": 2658,
+              "citedBytes": 130
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 1,
+          "citationTotalCount": 1,
+          "latencyMs": 6759.6249,
+          "toolLatencyMs": 40.86689999999953,
+          "promptTokens": 8150,
+          "completionTokens": 839,
+          "cachedTokens": 6400,
+          "toolCalls": 8,
+          "contextUtilization": 0.034796573875803,
+          "reasons": [],
+          "output": {
+            "values": [
+              5206
+            ],
+            "answerText": "{\"values\": [5206], \"citations\": [{\"pageId\": \"ledger/vouchers#p4\", \"quote\": \"附注：专项核销编号为 5206，仅计入本页。\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/vouchers#p4",
+                "quote": "附注：专项核销编号为 5206，仅计入本页。"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 314,
+                "latencyMs": 17.04
+              },
+              {
+                "turn": 1,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "结算凭证"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 7.61
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/vouchers/pages.md"
+                },
+                "returnedBytes": 1421,
+                "latencyMs": 0.82
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/vouchers/index.md"
+                },
+                "returnedBytes": 752,
+                "latencyMs": 0.71
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "专项核销"
+                },
+                "returnedBytes": 97,
+                "latencyMs": 7.25
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "5206"
+                },
+                "returnedBytes": 97,
+                "latencyMs": 5.84
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/table-original/index.md"
+                },
+                "returnedBytes": 710,
+                "latencyMs": 1.01
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/index.md"
+                },
+                "returnedBytes": 343,
+                "latencyMs": 0.59
+              }
+            ],
+            "metrics": {
+              "latencyMs": 6759.6249,
+              "toolLatencyMs": 40.86689999999953,
+              "promptTokens": 8150,
+              "completionTokens": 839,
+              "cachedTokens": 6400,
+              "toolCalls": 8,
+              "toolErrors": 0,
+              "returnedBytes": 3736,
+              "citedBytes": 130
+            }
+          }
+        },
+        {
+          "trialIndex": 3,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 1,
+          "citationTotalCount": 1,
+          "latencyMs": 5237.3066,
+          "toolLatencyMs": 44.41720000000055,
+          "promptTokens": 5336,
+          "completionTokens": 421,
+          "cachedTokens": 3840,
+          "toolCalls": 6,
+          "contextUtilization": 0.047186932849364795,
+          "reasons": [],
+          "output": {
+            "values": [
+              5206
+            ],
+            "answerText": "{\"values\": [5206], \"citations\": [{\"pageId\": \"ledger/vouchers#p4\", \"quote\": \"附注：专项核销编号为 5206，仅计入本页。\"}]}",
+            "citations": [
+              {
+                "pageId": "ledger/vouchers#p4",
+                "quote": "附注：专项核销编号为 5206，仅计入本页。"
+              }
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 314,
+                "latencyMs": 17.14
+              },
+              {
+                "turn": 1,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "专项核销"
+                },
+                "returnedBytes": 97,
+                "latencyMs": 10.02
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/vouchers/pages.md"
+                },
+                "returnedBytes": 1421,
+                "latencyMs": 1.13
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "domains/ledger/vouchers/index.md"
+                },
+                "returnedBytes": 752,
+                "latencyMs": 0.97
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "表一"
+                },
+                "returnedBytes": 74,
+                "latencyMs": 8.19
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "5206"
+                },
+                "returnedBytes": 97,
+                "latencyMs": 6.97
+              }
+            ],
+            "metrics": {
+              "latencyMs": 5237.3066,
+              "toolLatencyMs": 44.41720000000055,
+              "promptTokens": 5336,
+              "completionTokens": 421,
+              "cachedTokens": 3840,
+              "toolCalls": 6,
+              "toolErrors": 0,
+              "returnedBytes": 2755,
+              "citedBytes": 130
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

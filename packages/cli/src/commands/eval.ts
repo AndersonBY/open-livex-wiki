@@ -5,6 +5,7 @@ import process from "node:process";
 import {
   analyzeConsumptionLogFile,
   compareEvalRuns,
+  compareScaleBenchmarks,
   createDeterministicSutAdapter,
   createExternalCommandSutAdapter,
   createPredictionsSutAdapter,
@@ -15,11 +16,15 @@ import {
   formatEvalCompareMarkdown,
   formatEvalRunMarkdown,
   formatRoutingReportMarkdown,
+  formatScaleBenchmarkMarkdown,
+  formatScaleCompareMarkdown,
   generateProceduralEvalSuite,
   loadEvalSuiteFile,
   parseEvalRunReport,
+  parseScaleBenchmarkReport,
   type ProceduralPreset,
   runEvalSuite,
+  runScaleBenchmark,
 } from "@open-livex-wiki/eval";
 import { type CliContext, writeErrorLine, writeJson, writeLine } from "../io.js";
 
@@ -67,6 +72,17 @@ export interface EvalGenerateCommandOptions {
   seed: string;
   count?: string;
   out: string;
+  json?: boolean;
+}
+
+export interface EvalScaleCommandOptions {
+  pages?: string;
+  scenes?: string;
+  iterations?: string;
+  seed?: string;
+  out?: string;
+  compare?: string;
+  failOnRegression?: boolean;
   json?: boolean;
 }
 
@@ -326,6 +342,87 @@ export async function runEvalGenerateCommand(
         ctx.io,
         `  L2 AgentSuite: ${result.agentSuitePath} (${result.agentTaskCount} tasks)`,
       );
+    }
+  } catch (err) {
+    ctx.exitCode = 1;
+    const message = err instanceof Error ? err.message : String(err);
+    if (options.json) {
+      writeJson(ctx.io, { ok: false, error: message });
+    } else {
+      writeErrorLine(ctx.io, `Error: ${message}`);
+    }
+  }
+}
+
+export async function runEvalScaleCommand(
+  options: EvalScaleCommandOptions,
+  ctx: CliContext,
+): Promise<void> {
+  try {
+    const pageCounts = options.pages
+      ? options.pages
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((s) => Number(s))
+      : [100, 1000, 3000];
+    if (pageCounts.length === 0 || pageCounts.some((n) => !Number.isInteger(n) || n < 3)) {
+      throw new Error(
+        `Invalid --pages value "${options.pages ?? ""}": expected comma-separated integers >= 3.`,
+      );
+    }
+
+    const sceneCount = options.scenes !== undefined ? Number(options.scenes) : 500;
+    if (!Number.isInteger(sceneCount) || (sceneCount !== 0 && sceneCount < 10)) {
+      throw new Error(
+        `Invalid --scenes value "${options.scenes ?? ""}": expected 0 or integer >= 10.`,
+      );
+    }
+
+    const queryIterations = options.iterations !== undefined ? Number(options.iterations) : 15;
+    if (!Number.isInteger(queryIterations) || queryIterations < 3 || queryIterations > 100) {
+      throw new Error(
+        `Invalid --iterations value "${options.iterations ?? ""}": expected integer in [3, 100].`,
+      );
+    }
+
+    const report = await runScaleBenchmark({
+      pageCounts,
+      sceneCount,
+      queryIterations,
+      ...(options.seed ? { seed: options.seed } : {}),
+      olwVersion: EVAL_PACKAGE_VERSION,
+      gitCommit: tryReadGitShortCommit(process.cwd()),
+    });
+
+    if (options.out) {
+      const outPath = path.resolve(process.cwd(), options.out);
+      await fs.mkdir(path.dirname(outPath), { recursive: true });
+      await fs.writeFile(outPath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
+    }
+
+    let comparison: ReturnType<typeof compareScaleBenchmarks> | undefined;
+    if (options.compare) {
+      const basePath = path.resolve(process.cwd(), options.compare);
+      const baseline = parseScaleBenchmarkReport(JSON.parse(await fs.readFile(basePath, "utf8")));
+      comparison = compareScaleBenchmarks(baseline, report);
+      if (options.failOnRegression && comparison.verdict === "REGRESSION") {
+        ctx.exitCode = 1;
+      }
+    }
+
+    if (!report.allPassed) {
+      ctx.exitCode = 1;
+    }
+
+    if (options.json) {
+      writeJson(ctx.io, comparison ? { report, comparison } : report);
+    } else {
+      writeLine(ctx.io, formatScaleBenchmarkMarkdown(report));
+      if (comparison) {
+        writeLine(ctx.io, "");
+        writeLine(ctx.io, formatScaleCompareMarkdown(comparison));
+      }
     }
   } catch (err) {
     ctx.exitCode = 1;

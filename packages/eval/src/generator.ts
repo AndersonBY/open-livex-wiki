@@ -496,7 +496,7 @@ export async function generateProceduralEvalSuite(
       track: "analytical_evidence",
       category: "multi_page_ledger",
       tier: "regression",
-      prompt: `Across all pages of the settlement voucher register, how many settled vouchers belong to ${targetVendor} and what is their total amount? Return [count, sum] with supporting page citations.`,
+      prompt: `Across all pages of the settlement voucher register, how many settled vouchers belong to ${targetVendor} and what is their total amount? Return JSON {"values": [count_int, sum_int], "citations": [{"pageId": "ledger/vouchers#p<page>", "quote": "<exact verbatim line>"}, ...]} with integer values and citations covering every supporting physical page.`,
       grader: {
         type: "exact_values",
         expectedValues: [targetHits, targetSum],
@@ -513,7 +513,7 @@ export async function generateProceduralEvalSuite(
       track: "analytical_evidence",
       category: "cross_table_join",
       tier: "regression",
-      prompt: `For year 2025, district ${targetDistrict}, metric ${targetMetric}, basis actual: return [original_value, revised_value, revised_minus_original] citing verbatim rows from original.csv and revised.tsv.`,
+      prompt: `For year 2025, district ${targetDistrict}, metric ${targetMetric}, basis actual: return JSON {"values": [original_int, revised_int, revised_minus_original_int], "citations": [{"pageId": "ledger/table-original#p1", "quote": "<exact verbatim CSV row>"}, {"pageId": "ledger/table-revised#p1", "quote": "<exact verbatim TSV row>"}]}.`,
       grader: {
         type: "exact_values",
         expectedValues: [origVal, revVal, deltaVal],
@@ -530,7 +530,7 @@ export async function generateProceduralEvalSuite(
       track: "abstention_adversarial",
       category: "missing_table_value",
       tier: "regression",
-      prompt: `For year 2024, district ${absentDistrict}, metric ${targetMetric}, basis actual: return [original_value, revised_value] (return null if absent in revised.tsv) and cite original.csv.`,
+      prompt: `For year 2024, district ${absentDistrict}, metric ${targetMetric}, basis actual: return JSON {"values": [original_int, revised_int_or_null], "citations": [{"pageId": "ledger/table-original#p1", "quote": "<exact verbatim CSV row>"}]} (use JSON null if absent in revised.tsv).`,
       grader: {
         type: "exact_values",
         expectedValues: [absentVal, null],
@@ -548,7 +548,7 @@ export async function generateProceduralEvalSuite(
       category: "long_document_tail",
       tier: "regression",
       prompt:
-        "According to the archival retention policy document, how many months is the mandatory archival retention period after fiscal close? Return [months] and cite the verbatim sentence.",
+        'According to the archival retention policy document (policy.md), how many months is the mandatory archival retention period after fiscal close? Return JSON {"values": [months_int], "citations": [{"pageId": "ledger/long-policy#p1", "quote": "<exact verbatim sentence>"}]} with a bare integer (no unit string).',
       grader: {
         type: "exact_values",
         expectedValues: [retentionMonths],
@@ -566,7 +566,7 @@ export async function generateProceduralEvalSuite(
       category: "cjk_short_term",
       tier: "regression",
       prompt:
-        "在多页结算凭证文档的“表一”及“附注”中，专项核销编号是多少？返回 [编号] 并给出对应页码与原句引文。",
+        '在多页结算凭证文档的“表一”及“附注”中，专项核销编号是多少？返回 JSON {"values": [编号整数], "citations": [{"pageId": "ledger/vouchers#p<页码>", "quote": "<原文逐字句子>"}]}，其中编号必须为 JSON 数字（不要加引号）。',
       grader: {
         type: "exact_values",
         expectedValues: [cjkCode],

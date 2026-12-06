@@ -34,6 +34,11 @@ const SOURCE_VERSION_UPDATES = [
     replacement: (version) => `olwVersion: options.olwVersion ?? "${version}",`,
   },
   {
+    relPath: "packages/eval/src/scale.ts",
+    pattern: /olwVersion: options\.olwVersion \?\? "[^"]+",/,
+    replacement: (version) => `olwVersion: options.olwVersion ?? "${version}",`,
+  },
+  {
     relPath: "packages/mcp/src/server.ts",
     pattern: /export const MCP_PACKAGE_VERSION = "[^"]+";/,
     replacement: (version) => `export const MCP_PACKAGE_VERSION = "${version}";`,

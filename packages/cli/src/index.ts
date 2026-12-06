@@ -11,6 +11,7 @@ import {
   runEvalLogsCommand,
   runEvalRouteCommand,
   runEvalRunCommand,
+  runEvalScaleCommand,
 } from "./commands/eval.js";
 import { runGateCommand } from "./commands/gate.js";
 import {
@@ -604,10 +605,31 @@ export function createProgram(ctx?: CliContext): Command {
       await runEvalGenerateCommand(opts, context);
     });
 
+  evalCmd
+    .command("scale")
+    .description(
+      "Run Track 5 deterministic scale & multilingual stress benchmark (cold/warm SQLite, CJK LIKE/FTS5, 500-scene graph)",
+    )
+    .option("--pages <list>", "Comma-separated page counts (e.g. 100,1000,3000)", "100,1000,3000")
+    .option("--scenes <n>", "Scene count for dependency graph tier (0 to skip)", "500")
+    .option("--iterations <n>", "Query iterations per tier for P50/P95 latency", "15")
+    .option("--seed <seed>", "Deterministic seed", "olw-scale-v1")
+    .option("--out <file>", "Write olw-eval-scale/v1 JSON report to file")
+    .option("--compare <baseline>", "Compare against a baseline olw-eval-scale/v1 JSON report")
+    .option("--fail-on-regression", "Exit non-zero if recall/guard regresses", false)
+    .option("--json", "Output machine-readable JSON", false)
+    .action(async (opts) => {
+      await runEvalScaleCommand(opts, context);
+    });
+
   program
     .command("mcp")
     .description("Start the read-only LiveX Wiki MCP server over stdio")
     .option("--wiki <dir>", "Path to wiki repository root (defaults to OLW_WIKI_DIR or cwd)")
+    .option(
+      "--profile <mode>",
+      "Tool exposure profile: auto (capability-detected, default), core, or full (all 14 tools)",
+    )
     .action(async (opts) => {
       await runMcpCommand(opts);
     });

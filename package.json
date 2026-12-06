@@ -25,6 +25,7 @@
     "demo:verify": "node scripts/demo-verify.mjs",
     "wiki:validate": "node packages/cli/dist/bin.js validate --wiki docs/wiki --strict --check-anchors",
     "eval:l1": "node scripts/eval-l1.mjs",
+    "eval:scale": "node scripts/eval-track5-scale.mjs",
     "pack:verify": "node scripts/pack-verify.mjs",
     "version:bump": "node scripts/bump-version.mjs"
   },

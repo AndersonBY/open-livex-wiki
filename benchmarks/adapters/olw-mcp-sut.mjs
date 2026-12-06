@@ -56,6 +56,14 @@ const READ_REPO_FILE_TOOL = {
   },
 };
 
+async function dirExists(dirPath) {
+  try {
+    return (await fs.stat(dirPath)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 async function main() {
   const req = JSON.parse(await readStdin());
   const wikiDir = req.wikiDir;
@@ -63,14 +71,20 @@ async function main() {
     throw new Error("olw-mcp-sut requires wikiDir in request payload.");
   }
   const reposRoot = path.resolve(wikiDir, "..", "repos");
+  const hasRepos = await dirExists(reposRoot);
+  const mcpArgs = [cliBin, "mcp", "--wiki", wikiDir];
+  const profile = process.env.OLW_MCP_PROFILE?.trim();
+  if (profile) {
+    mcpArgs.push("--profile", profile);
+  }
 
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [cliBin, "mcp", "--wiki", wikiDir],
+    args: mcpArgs,
     env: {
       ...process.env,
       OLW_WIKI_DIR: wikiDir,
-      OLW_REPOS_DIR: reposRoot,
+      ...(hasRepos ? { OLW_REPOS_DIR: reposRoot } : {}),
     },
     stderr: "pipe",
   });
@@ -101,18 +115,26 @@ async function main() {
       serverInstructions || "You are connected to the Open LiveX Wiki MCP server.",
       "",
       "Additional Evaluation Harness Rules:",
-      "- You also have `read_repo_file` to inspect live source files in the linked repositories (`<repoName>/<posixPath>`).",
-      "- Output ONLY a single valid JSON object matching the exact keys requested in the user prompt (no markdown fences).",
+      ...(hasRepos
+        ? [
+            "- You also have `read_repo_file` to inspect live source files in the linked repositories (`<repoName>/<posixPath>`).",
+          ]
+        : [
+            "- When citing verbatim quotes, verify them with `verify_citations` if available, using exact `pageId` (`<domain>/<scene>#p<page>`) and exact verbatim substrings.",
+          ]),
+      "- Output ONLY a single valid JSON object matching the exact keys requested in the user prompt (no markdown fences and no extra unrequested keys).",
     ].join("\n");
+
+    const allTools = hasRepos ? [...mcpTools, READ_REPO_FILE_TOOL] : mcpTools;
 
     const out = await runAgentLoop({
       systemPrompt,
       userPrompt: req.task.prompt ?? req.task.title ?? req.task.id,
-      tools: [...mcpTools, READ_REPO_FILE_TOOL],
+      tools: allTools,
       model: req.model,
       maxTurns: 8,
       executeTool: async (name, args) => {
-        if (name === "read_repo_file") {
+        if (hasRepos && name === "read_repo_file") {
           const target = resolveContainedRepoFile(reposRoot, args.repoFile);
           return await fs.readFile(target, "utf8");
         }

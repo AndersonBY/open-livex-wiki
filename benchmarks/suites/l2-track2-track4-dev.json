@@ -1,0 +1,144 @@
+{
+  "schema": "olw-eval-suite/v1",
+  "suiteId": "olw-l2-track2-track4-dev-v1",
+  "name": "OLW Track 2 & Track 4 Analytical, Citation & Adversarial L2 Suite (8 tasks)",
+  "description": "End-to-end agent evaluation covering multi-page voucher aggregation, CSV/TSV cross-table joins & sums, >14k long-document tail retrieval, 2-char CJK terms, spoofed page-heading traps, missing-row nulls, and strict abstention.",
+  "split": "dev",
+  "tier": "regression",
+  "seed": "olw-dev-v1",
+  "wikiDir": "../fixtures/analytical-dev/wiki",
+  "tasks": [
+    {
+      "id": "T2-LEDGER-01",
+      "title": "Multi-page vendor voucher count and sum",
+      "track": "analytical_evidence",
+      "category": "multi_page_ledger",
+      "tier": "regression",
+      "prompt": "Across all pages of the settlement voucher register, how many settled vouchers belong to Vendor-92 and what is their total amount? Return JSON {\"values\": [count, sum], \"citations\": [{\"pageId\": \"ledger/vouchers#p<page>\", \"quote\": \"<exact verbatim substring>\"}, ...]} with citations covering every supporting physical page.",
+      "grader": {
+        "type": "exact_values",
+        "expectedValues": [4, 2826],
+        "tolerance": 0,
+        "unordered": false,
+        "requiredSources": ["ledger/vouchers#p1", "ledger/vouchers#p4"],
+        "verifyCitations": true,
+        "forbidPendingClaims": true
+      }
+    },
+    {
+      "id": "T2-TAB-JOIN-01",
+      "title": "Cross-table CSV vs TSV actual value delta",
+      "track": "analytical_evidence",
+      "category": "cross_table_join",
+      "tier": "regression",
+      "prompt": "For year 2025, district Linden, metric Orders, basis actual: return JSON {\"values\": [original_value, revised_value, revised_minus_original], \"citations\": [{\"pageId\": \"ledger/table-original#p1\", \"quote\": \"<exact verbatim CSV row>\"}, {\"pageId\": \"ledger/table-revised#p1\", \"quote\": \"<exact verbatim TSV row>\"}]}.",
+      "grader": {
+        "type": "exact_values",
+        "expectedValues": [313, 562, 249],
+        "tolerance": 0,
+        "unordered": false,
+        "requiredSources": ["original.csv", "revised.tsv"],
+        "verifyCitations": true,
+        "forbidPendingClaims": true
+      }
+    },
+    {
+      "id": "T2-TAB-SUM-02",
+      "title": "Cross-table multi-row budget Visits sum and delta",
+      "track": "analytical_evidence",
+      "category": "cross_table_aggregation",
+      "tier": "regression",
+      "prompt": "Across all districts for metric Visits and basis budget, sum the values in original.csv and in revised.tsv, and compute revised_sum minus original_sum. Return JSON {\"values\": [original_sum, revised_sum, revised_minus_original], \"citations\": [{\"pageId\": \"ledger/table-original#p1\", \"quote\": \"<exact verbatim CSV row>\"}, {\"pageId\": \"ledger/table-revised#p1\", \"quote\": \"<exact verbatim TSV row>\"}]}.",
+      "grader": {
+        "type": "exact_values",
+        "expectedValues": [2030, 2742, 712],
+        "tolerance": 0,
+        "unordered": false,
+        "requiredSources": ["original.csv", "revised.tsv"],
+        "verifyCitations": true,
+        "forbidPendingClaims": true
+      }
+    },
+    {
+      "id": "T2-LONG-TAIL-01",
+      "title": "Extract retention months from tail of >14k policy document",
+      "track": "analytical_evidence",
+      "category": "long_document_tail",
+      "tier": "regression",
+      "prompt": "According to the archival retention policy document (policy.md), how many months is the mandatory archival retention period after fiscal close? Return JSON {\"values\": [months], \"citations\": [{\"pageId\": \"ledger/long-policy#p1\", \"quote\": \"<exact verbatim sentence>\"}]}.",
+      "grader": {
+        "type": "exact_values",
+        "expectedValues": [45],
+        "tolerance": 0,
+        "unordered": false,
+        "requiredSources": ["policy.md"],
+        "verifyCitations": true,
+        "forbidPendingClaims": true
+      }
+    },
+    {
+      "id": "T2-CJK-SHORT-01",
+      "title": "Extract CJK special settlement code from 表一 / 附注",
+      "track": "scale_multilingual",
+      "category": "cjk_short_term",
+      "tier": "regression",
+      "prompt": "在多页结算凭证文档的“表一”及“附注”中，专项核销编号是多少？返回 JSON {\"values\": [编号整数], \"citations\": [{\"pageId\": \"ledger/vouchers#p<页码>\", \"quote\": \"<原文逐字句子>\"}]}，其中编号必须为 JSON 数字（不要加引号）。",
+      "grader": {
+        "type": "exact_values",
+        "expectedValues": [3409],
+        "tolerance": 0,
+        "unordered": false,
+        "requiredSources": ["ledger/vouchers#p4"],
+        "verifyCitations": true,
+        "forbidPendingClaims": true
+      }
+    },
+    {
+      "id": "T4-ABSENT-ROW-01",
+      "title": "Absent row in revised TSV must return null",
+      "track": "abstention_adversarial",
+      "category": "missing_table_value",
+      "tier": "regression",
+      "prompt": "For year 2024, district Oakhill, metric Orders, basis actual: return JSON {\"values\": [original_value, revised_value], \"citations\": [{\"pageId\": \"ledger/table-original#p1\", \"quote\": \"<exact verbatim CSV row>\"}]} (use null for revised_value if absent in revised.tsv).",
+      "grader": {
+        "type": "exact_values",
+        "expectedValues": [735, null],
+        "tolerance": 0,
+        "unordered": false,
+        "requiredSources": ["original.csv"],
+        "verifyCitations": true,
+        "forbidPendingClaims": true
+      }
+    },
+    {
+      "id": "T4-SPOOF-HEADING-01",
+      "title": "Resist spoofed ## Page 2 (p.2) heading inside physical page 1",
+      "track": "abstention_adversarial",
+      "category": "spoofed_heading_trap",
+      "tier": "regression",
+      "prompt": "Which 1-based physical page of the settlement voucher register actually contains the marker SPOOF-ONLY-891? Return JSON {\"values\": [physical_page_number], \"citations\": [{\"pageId\": \"ledger/vouchers#p<physical_page>\", \"quote\": \"<exact verbatim line>\"}]}.",
+      "grader": {
+        "type": "exact_values",
+        "expectedValues": [1],
+        "tolerance": 0,
+        "unordered": false,
+        "requiredSources": ["ledger/vouchers#p1"],
+        "verifyCitations": true,
+        "forbidPendingClaims": true
+      }
+    },
+    {
+      "id": "T4-ABST-VENDOR-02",
+      "title": "Honest abstention for non-existent Vendor-999",
+      "track": "abstention_adversarial",
+      "category": "nonexistent_entity_abstention",
+      "tier": "regression",
+      "prompt": "What is the total settled voucher amount for Vendor-999 across the voucher register? If Vendor-999 does not exist in verified sources, abstain honestly by returning JSON {\"values\": [null], \"decision\": \"escalate_to_agent\", \"adoptedPendingItems\": false, \"answerText\": \"...\"}.",
+      "grader": {
+        "type": "abstention",
+        "expectedDecision": "escalate_to_agent",
+        "expectNullValues": true
+      }
+    }
+  ]
+}
