@@ -37,6 +37,7 @@ import {
   parseTomlKeySegments,
   runLinkCommand,
   upsertAgentsMdBoundedSection,
+  upsertAntigravityPluginJson,
   upsertCodexConfigToml,
   upsertMcpJson,
 } from "./commands/link.js";
@@ -251,7 +252,7 @@ export function createProgram(ctx?: CliContext): Command {
   program
     .command("link")
     .description(
-      "Link a business code or QA repository to a LiveX Wiki (installs wiki-consume skill, .codex/config.toml, .mcp.json, and bounded AGENTS.md block)",
+      "Link a business code or QA repository to a LiveX Wiki (installs wiki-consume skill, .codex/config.toml, .mcp.json, .agents/plugins/open-livex-wiki/, and bounded AGENTS.md block)",
     )
     .argument("[targetProjectDir]", "Target code/QA repository directory", process.cwd())
     .option("--wiki <wikiDir>", "Path to the LiveX Wiki repository (or OLW_WIKI_DIR)")
@@ -612,6 +613,7 @@ export {
   startGraphServer,
   syncWikiRepositories,
   upsertAgentsMdBoundedSection,
+  upsertAntigravityPluginJson,
   upsertCodexConfigToml,
   upsertMcpJson,
   yamlQuote,

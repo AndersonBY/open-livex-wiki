@@ -837,6 +837,20 @@ async function main() {
     );
     const linkedCodexPath = path.join(tmpConsumerRepoDir, ".codex", "config.toml");
     const linkedMcpPath = path.join(tmpConsumerRepoDir, ".mcp.json");
+    const linkedAgyPluginPath = path.join(
+      tmpConsumerRepoDir,
+      ".agents",
+      "plugins",
+      "open-livex-wiki",
+      "plugin.json",
+    );
+    const linkedAgyMcpPath = path.join(
+      tmpConsumerRepoDir,
+      ".agents",
+      "plugins",
+      "open-livex-wiki",
+      "mcp_config.json",
+    );
     const linkedAgentsPath = path.join(tmpConsumerRepoDir, "AGENTS.md");
 
     assert.equal(
@@ -846,6 +860,16 @@ async function main() {
     );
     assert.equal(fs.existsSync(linkedCodexPath), true, "olw link must write .codex/config.toml");
     assert.equal(fs.existsSync(linkedMcpPath), true, "olw link must write .mcp.json");
+    assert.equal(
+      fs.existsSync(linkedAgyPluginPath),
+      true,
+      "olw link must write .agents/plugins/open-livex-wiki/plugin.json",
+    );
+    assert.equal(
+      fs.existsSync(linkedAgyMcpPath),
+      true,
+      "olw link must write .agents/plugins/open-livex-wiki/mcp_config.json",
+    );
     assert.equal(fs.existsSync(linkedAgentsPath), true, "olw link must update AGENTS.md");
 
     const linkedCodexRaw = fs.readFileSync(linkedCodexPath, "utf8");
@@ -855,6 +879,11 @@ async function main() {
 
     const linkedMcpParsed = JSON.parse(fs.readFileSync(linkedMcpPath, "utf8"));
     assert.ok(linkedMcpParsed.mcpServers["open-livex-wiki"]);
+
+    const linkedAgyPluginParsed = JSON.parse(fs.readFileSync(linkedAgyPluginPath, "utf8"));
+    assert.equal(linkedAgyPluginParsed.name, "open-livex-wiki");
+    const linkedAgyMcpParsed = JSON.parse(fs.readFileSync(linkedAgyMcpPath, "utf8"));
+    assert.ok(linkedAgyMcpParsed.mcpServers["open-livex-wiki"]);
 
     const linkedAgentsRaw = fs.readFileSync(linkedAgentsPath, "utf8");
     assert.ok(

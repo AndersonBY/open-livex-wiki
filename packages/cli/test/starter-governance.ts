@@ -282,13 +282,34 @@ export function registerGovernanceTests(
       '{\r\n  "mcpServers": {\r\n    "keep-me": {\r\n      "command": "node"\r\n    }\r\n  }\r\n}\r\n',
       "utf8",
     );
+    const agyPluginDir = path.join(crlfAppDir, ".agents", "plugins", "open-livex-wiki");
+    await fs.mkdir(agyPluginDir, { recursive: true });
+    await fs.writeFile(
+      path.join(agyPluginDir, "plugin.json"),
+      '{\r\n  "name": "open-livex-wiki",\r\n  "customFlag": true\r\n}\r\n',
+      "utf8",
+    );
+    await fs.writeFile(
+      path.join(agyPluginDir, "mcp_config.json"),
+      '{\r\n  "mcpServers": {\r\n    "keep-agy": {\r\n      "command": "node"\r\n    }\r\n  }\r\n}\r\n',
+      "utf8",
+    );
 
     const crlfLink1 = await invokeCli(["link", crlfAppDir, "--wiki", wikiDir, "--json"]);
     expect(crlfLink1.exitCode).toBe(0);
+    const crlfLink1Json = JSON.parse(crlfLink1.stdout);
+    expect(crlfLink1Json.updatedFiles.antigravityPluginPath).toContain(
+      ".agents/plugins/open-livex-wiki/plugin.json",
+    );
+    expect(crlfLink1Json.updatedFiles.antigravityMcpConfigPath).toContain(
+      ".agents/plugins/open-livex-wiki/mcp_config.json",
+    );
 
     const codexCrlf = await fs.readFile(path.join(crlfAppDir, ".codex", "config.toml"), "utf8");
     const agentsCrlf = await fs.readFile(path.join(crlfAppDir, "AGENTS.md"), "utf8");
     const mcpCrlf = await fs.readFile(path.join(crlfAppDir, ".mcp.json"), "utf8");
+    const agyPluginCrlf = await fs.readFile(path.join(agyPluginDir, "plugin.json"), "utf8");
+    const agyMcpCrlf = await fs.readFile(path.join(agyPluginDir, "mcp_config.json"), "utf8");
 
     expect(codexCrlf).toContain('[mcp_servers."open-livex-wiki.dev"]');
     expect(codexCrlf).toContain('"dev-server.js"');
@@ -301,6 +322,16 @@ export function registerGovernanceTests(
     expect(agentsCrlf.replace(/\r\n/g, "").includes("\n")).toBe(false);
     expect(mcpCrlf.includes("\r\n")).toBe(true);
     expect(mcpCrlf.replace(/\r\n/g, "").includes("\n")).toBe(false);
+    expect(agyPluginCrlf.includes("\r\n")).toBe(true);
+    expect(agyPluginCrlf.replace(/\r\n/g, "").includes("\n")).toBe(false);
+    expect(JSON.parse(agyPluginCrlf)).toMatchObject({
+      name: "open-livex-wiki",
+      customFlag: true,
+    });
+    expect(agyMcpCrlf.includes("\r\n")).toBe(true);
+    expect(agyMcpCrlf.replace(/\r\n/g, "").includes("\n")).toBe(false);
+    expect(JSON.parse(agyMcpCrlf).mcpServers).toHaveProperty("keep-agy");
+    expect(JSON.parse(agyMcpCrlf).mcpServers).toHaveProperty("open-livex-wiki");
 
     // Re-running `olw link` on CRLF files is byte-for-byte idempotent
     const crlfLink2 = await invokeCli(["link", crlfAppDir, "--wiki", wikiDir, "--json"]);
@@ -309,6 +340,31 @@ export function registerGovernanceTests(
       codexCrlf,
     );
     expect(await fs.readFile(path.join(crlfAppDir, "AGENTS.md"), "utf8")).toBe(agentsCrlf);
+    expect(await fs.readFile(path.join(agyPluginDir, "plugin.json"), "utf8")).toBe(agyPluginCrlf);
+    expect(await fs.readFile(path.join(agyPluginDir, "mcp_config.json"), "utf8")).toBe(agyMcpCrlf);
+
+    // 3b. Corrupt Antigravity plugin.json or mcp_config.json aborts BEFORE writing any other file!
+    const badAgyDir = path.join(tmpRoot, "link-bad-agy-app");
+    const badAgyPluginDir = path.join(badAgyDir, ".agents", "plugins", "open-livex-wiki");
+    await fs.mkdir(badAgyPluginDir, { recursive: true });
+    await fs.writeFile(
+      path.join(badAgyPluginDir, "plugin.json"),
+      JSON.stringify({ name: 123 }),
+      "utf8",
+    );
+    const badAgyPluginRes = await invokeCli(["link", badAgyDir, "--wiki", wikiDir, "--json"]);
+    expect(badAgyPluginRes.exitCode).toBe(1);
+    expect(await fs.readdir(badAgyDir)).toEqual([".agents"]);
+
+    await fs.writeFile(
+      path.join(badAgyPluginDir, "plugin.json"),
+      JSON.stringify({ name: "open-livex-wiki" }),
+      "utf8",
+    );
+    await fs.writeFile(path.join(badAgyPluginDir, "mcp_config.json"), "{ broken", "utf8");
+    const badAgyMcpRes = await invokeCli(["link", badAgyDir, "--wiki", wikiDir, "--json"]);
+    expect(badAgyMcpRes.exitCode).toBe(1);
+    expect(await fs.readdir(badAgyDir)).toEqual([".agents"]);
 
     // 3. Corrupt `.mcp.json` (syntax error OR array root OR non-object `mcpServers`) aborts BEFORE writing SKILL.md or .codex/config.toml!
     const badMcpAppDir = path.join(tmpRoot, "link-bad-mcp-app");

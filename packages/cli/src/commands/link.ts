@@ -53,6 +53,8 @@ export interface LinkCommandResult {
     skillPath: string;
     codexConfigPath: string;
     mcpJsonPath: string;
+    antigravityPluginPath: string;
+    antigravityMcpConfigPath: string;
     agentsMdPath: string;
   };
 }
@@ -187,6 +189,7 @@ export function upsertMcpJson(
   posixReposAbsPath: string | undefined,
   platform: NodeJS.Platform,
   posixCliBinPath?: string,
+  fileLabel = ".mcp.json",
 ): string {
   const eol = detectEol(existingRaw);
   let root: Record<string, unknown> = {};
@@ -194,10 +197,10 @@ export function upsertMcpJson(
   if (existingRaw !== undefined) {
     const parsed: unknown = JSON.parse(existingRaw);
     if (!isPlainObject(parsed)) {
-      throw new Error("Root value of .mcp.json must be a JSON object.");
+      throw new Error(`Root value of ${fileLabel} must be a JSON object.`);
     }
     if (parsed.mcpServers !== undefined && !isPlainObject(parsed.mcpServers)) {
-      throw new Error('Field "mcpServers" in .mcp.json must be a JSON object.');
+      throw new Error(`Field "mcpServers" in ${fileLabel} must be a JSON object.`);
     }
     root = { ...parsed };
   }
@@ -224,6 +227,35 @@ export function upsertMcpJson(
 
   root.mcpServers = existingServers;
   return applyEol(`${JSON.stringify(root, null, 2)}\n`, eol);
+}
+
+export function upsertAntigravityPluginJson(existingRaw: string | undefined): string {
+  const eol = detectEol(existingRaw);
+  let root: Record<string, unknown> = {};
+
+  if (existingRaw !== undefined) {
+    const parsed: unknown = JSON.parse(existingRaw);
+    if (!isPlainObject(parsed)) {
+      throw new Error("Root value of plugin.json must be a JSON object.");
+    }
+    if (parsed.name !== undefined && typeof parsed.name !== "string") {
+      throw new Error('Field "name" in plugin.json must be a string.');
+    }
+    root = { ...parsed };
+  }
+
+  const name =
+    typeof root.name === "string" && root.name.trim().length > 0 ? root.name : "open-livex-wiki";
+  const next: Record<string, unknown> = {
+    name,
+    ...(root.repository === undefined
+      ? { repository: "https://github.com/AndersonBY/open-livex-wiki" }
+      : {}),
+    ...root,
+  };
+  next.name = name;
+
+  return applyEol(`${JSON.stringify(next, null, 2)}\n`, eol);
 }
 
 export function buildAgentsBoundedBlock(options: {
@@ -473,14 +505,19 @@ export async function runLinkCommand(
   const skillPath = path.join(targetProjectDir, ".agents", "skills", "wiki-consume", "SKILL.md");
   const codexConfigPath = path.join(targetProjectDir, ".codex", "config.toml");
   const mcpJsonPath = path.join(targetProjectDir, ".mcp.json");
+  const agyPluginDir = path.join(targetProjectDir, ".agents", "plugins", "open-livex-wiki");
+  const agyPluginJsonPath = path.join(agyPluginDir, "plugin.json");
+  const agyMcpConfigPath = path.join(agyPluginDir, "mcp_config.json");
   const agentsMdPath = path.join(targetProjectDir, "AGENTS.md");
 
-  // Enforce realpath containment on all 4 target paths BEFORE reading or writing anything
+  // Enforce realpath containment on all 6 target paths BEFORE reading or writing anything
   try {
     assertTargetWithinRoot(targetProjectDir, targetProjectDir, true);
     assertTargetWithinRoot(targetProjectDir, skillPath);
     assertTargetWithinRoot(targetProjectDir, codexConfigPath);
     assertTargetWithinRoot(targetProjectDir, mcpJsonPath);
+    assertTargetWithinRoot(targetProjectDir, agyPluginJsonPath);
+    assertTargetWithinRoot(targetProjectDir, agyMcpConfigPath);
     assertTargetWithinRoot(targetProjectDir, agentsMdPath);
   } catch (err) {
     return failLink(ctx, options.json, err instanceof Error ? err.message : String(err));
@@ -490,13 +527,24 @@ export async function runLinkCommand(
   let skillContent: string;
   let nextCodexToml: string;
   let nextMcpJson: string;
+  let nextAgyPluginJson: string;
+  let nextAgyMcpConfig: string;
   let nextAgentsMd: string;
 
   try {
-    const [rawSkill, existingCodexRaw, existingMcpRaw, existingAgentsRaw] = await Promise.all([
+    const [
+      rawSkill,
+      existingCodexRaw,
+      existingMcpRaw,
+      existingAgyPluginRaw,
+      existingAgyMcpRaw,
+      existingAgentsRaw,
+    ] = await Promise.all([
       resolveWikiConsumeSkillContent(wikiDir),
       readOptionalUtf8File(codexConfigPath),
       readOptionalUtf8File(mcpJsonPath),
+      readOptionalUtf8File(agyPluginJsonPath),
+      readOptionalUtf8File(agyMcpConfigPath),
       readOptionalUtf8File(agentsMdPath),
     ]);
     skillContent = rawSkill;
@@ -523,6 +571,29 @@ export async function runLinkCommand(
       );
     }
 
+    try {
+      nextAgyPluginJson = upsertAntigravityPluginJson(existingAgyPluginRaw);
+    } catch (pluginErr) {
+      throw new Error(
+        `Failed to parse existing "${agyPluginJsonPath}": ${pluginErr instanceof Error ? pluginErr.message : String(pluginErr)}`,
+      );
+    }
+
+    try {
+      nextAgyMcpConfig = upsertMcpJson(
+        existingAgyMcpRaw,
+        posixWikiAbsPath,
+        posixReposAbsPath,
+        platform,
+        posixCliBinPath,
+        "mcp_config.json",
+      );
+    } catch (agyMcpErr) {
+      throw new Error(
+        `Failed to parse existing "${agyMcpConfigPath}": ${agyMcpErr instanceof Error ? agyMcpErr.message : String(agyMcpErr)}`,
+      );
+    }
+
     const boundedBlock = buildAgentsBoundedBlock({
       wikiName: wiki.config.name,
       posixWikiAbsPath,
@@ -534,12 +605,14 @@ export async function runLinkCommand(
     return failLink(ctx, options.json, err instanceof Error ? err.message : String(err));
   }
 
-  // Write all 4 files atomically via temp sibling + rename
+  // Write all 6 files atomically via temp sibling + rename
   try {
     await fs.mkdir(targetProjectDir, { recursive: true });
     await writeFileAtomic(skillPath, skillContent, targetProjectDir);
     await writeFileAtomic(codexConfigPath, nextCodexToml, targetProjectDir);
     await writeFileAtomic(mcpJsonPath, nextMcpJson, targetProjectDir);
+    await writeFileAtomic(agyPluginJsonPath, nextAgyPluginJson, targetProjectDir);
+    await writeFileAtomic(agyMcpConfigPath, nextAgyMcpConfig, targetProjectDir);
     await writeFileAtomic(agentsMdPath, nextAgentsMd, targetProjectDir);
   } catch (err) {
     return failLink(ctx, options.json, err instanceof Error ? err.message : String(err));
@@ -556,6 +629,8 @@ export async function runLinkCommand(
       skillPath: toPosixPath(skillPath),
       codexConfigPath: toPosixPath(codexConfigPath),
       mcpJsonPath: toPosixPath(mcpJsonPath),
+      antigravityPluginPath: toPosixPath(agyPluginJsonPath),
+      antigravityMcpConfigPath: toPosixPath(agyMcpConfigPath),
       agentsMdPath: toPosixPath(agentsMdPath),
     },
   };
@@ -572,6 +647,7 @@ export async function runLinkCommand(
     writeLine(ctx.io, pc.dim(`  Skill:   ${skillPath}`));
     writeLine(ctx.io, pc.dim(`  Codex:   ${codexConfigPath}`));
     writeLine(ctx.io, pc.dim(`  MCP:     ${mcpJsonPath}`));
+    writeLine(ctx.io, pc.dim(`  Plugin:  ${agyPluginJsonPath} (+ mcp_config.json)`));
     writeLine(ctx.io, pc.dim(`  AGENTS:  ${agentsMdPath} (bounded section updated)`));
     writeLine(
       ctx.io,

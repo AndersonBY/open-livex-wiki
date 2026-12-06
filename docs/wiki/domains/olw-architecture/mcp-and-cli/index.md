@@ -48,6 +48,10 @@ anchors:
     file: packages/cli/src/commands/sql.ts
     symbol: registerSqlCommand
     kind: function
+  - repo: AndersonBY/open-livex-wiki
+    file: packages/cli/src/commands/link.ts
+    symbol: upsertAntigravityPluginJson
+    kind: function
 ---
 
 ## 1. Business Background
@@ -66,8 +70,9 @@ anchors:
 - Every MCP tool input schema MUST stay tuple-free (never emit JSON Schema `prefixItems` via `z.tuple(...)`) so strict tool-calling clients accept all 14 tool definitions.
 - `createSqlCache()` shares invalidation lifecycle with `createWikiCache`, keeping one persistent read-only SQLite handle warm while rebuilding automatically whenever wiki files change.
 
-### Chain 2: CLI Dispatch & Starter Template Bundling
+### Chain 2: CLI Dispatch, Multi-Agent Linking & Starter Template Bundling
 - `packages/cli/src/index.ts` registers top-level `olw` commands (`init`, `discover`, `relations`, `validate`, `gate`, `diff-impact`, `sql`, `rows`, `verify-citations`, `graph`, `eval`, `link`, `mcp`, etc.) with deterministic `--json` output.
+- `olw link` atomically links consumer codebases across agent runtimes by writing `.agents/skills/wiki-consume/SKILL.md`, `.codex/config.toml`, `.mcp.json`, project-scoped Antigravity plugin files (`.agents/plugins/open-livex-wiki/plugin.json` and `mcp_config.json`), and a bounded `AGENTS.md` section, enforcing pre-write JSON/TOML/marker validation and realpath containment.
 - During `packages/cli` build (`scripts/copy-starter-template.mjs`), `templates/wiki-starter/` (including `.gitignore` ignoring `.olw/`) is copied into `dist/templates/` so standalone npm installs execute `olw init` without workspace paths.
 
 ## 4. Pending Confirmations
