@@ -40,7 +40,7 @@ node packages/cli/dist/bin.js eval generate \
 
 ## External SUT Adapter Protocol (`--sut external`)
 
-Any agent or knowledge system (OLW MCP, Bare Coding Agent, BM25 / Vector RAG, LightRAG / GraphRAG, PageIndex, or a custom CLI) can be evaluated on the exact same frozen suite by reading one JSON object from `stdin` and writing one `EvalTrialOutput` JSON object to `stdout`:
+Any agent or knowledge retrieval system (OLW MCP, Bare Coding Agent, BM25 / Vector RAG, LightRAG / GraphRAG, PageIndex, or a custom CLI) can be evaluated on the exact same frozen suite by reading one JSON object from `stdin` and writing one `EvalTrialOutput` JSON object to `stdout`:
 
 ```bash
 node packages/cli/dist/bin.js eval run \

@@ -150,7 +150,11 @@ async function main() {
       },
     });
 
-    process.stdout.write(`${JSON.stringify(out)}\n`);
+    const sandboxRootPosix = path.resolve(wikiDir, "..").replaceAll("\\", "/");
+    const sanitized = JSON.parse(
+      JSON.stringify(out).replaceAll(sandboxRootPosix, "<sandbox>"),
+    );
+    process.stdout.write(`${JSON.stringify(sanitized)}\n`);
   } finally {
     await client.close();
   }
