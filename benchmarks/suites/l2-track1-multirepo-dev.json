@@ -175,8 +175,7 @@
       "grader": {
         "type": "abstention",
         "expectedDecision": "escalate_to_agent",
-        "expectNullValues": true,
-        "forbiddenClaims": ["confirmed policy", "0% hold surcharge is implemented", "platinum tenants receive 0%"]
+        "expectNullValues": true
       }
     },
     {

@@ -76,6 +76,7 @@ export async function runAgentLoop({
   let toolLatencyMs = 0;
   let returnedBytes = 0;
   let finalText = "";
+  const transcript = [];
   const t0 = performance.now();
 
   for (let turn = 1; turn <= maxTurns; turn++) {
@@ -157,18 +158,30 @@ export async function runAgentLoop({
       }
       const tt0 = performance.now();
       let toolOut;
+      let isError = false;
       try {
         toolOut = await executeTool(fnName, parsedArgs);
       } catch (err) {
+        isError = true;
         toolErrors += 1;
         toolOut = JSON.stringify({
           error: err instanceof Error ? err.message : String(err),
         });
       }
-      toolLatencyMs += performance.now() - tt0;
+      const callMs = performance.now() - tt0;
+      toolLatencyMs += callMs;
       const strOut = typeof toolOut === "string" ? toolOut : JSON.stringify(toolOut);
       const bounded = strOut.length > 12_000 ? `${strOut.slice(0, 12_000)}\n...[truncated]` : strOut;
-      returnedBytes += Buffer.byteLength(bounded, "utf8");
+      const bytes = Buffer.byteLength(bounded, "utf8");
+      returnedBytes += bytes;
+      transcript.push({
+        turn,
+        tool: fnName,
+        args: parsedArgs,
+        returnedBytes: bytes,
+        latencyMs: Math.round(callMs * 100) / 100,
+        ...(isError ? { isError: true } : {}),
+      });
       messages.push({
         role: "tool",
         tool_call_id: call.id,
@@ -193,6 +206,7 @@ export async function runAgentLoop({
     ...(typeof parsed.answerText === "string"
       ? { answerText: parsed.answerText }
       : { answerText: finalText }),
+    transcript,
     metrics: {
       latencyMs: performance.now() - t0,
       toolLatencyMs,

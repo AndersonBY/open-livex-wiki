@@ -16,6 +16,7 @@ async function walkFiles(rootDir, prefix = "") {
   const entries = await fs.readdir(rootDir, { withFileTypes: true });
   const results = [];
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    if (entry.name === ".git" || entry.name === "node_modules") continue;
     const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
     const full = path.join(rootDir, entry.name);
     if (entry.isDirectory()) {

@@ -1,0 +1,4284 @@
+{
+  "schema": "olw-eval-run/v1",
+  "runId": "run-1796542440650",
+  "timestamp": "2026-12-06T07:34:00.650Z",
+  "olwVersion": "0.4.0",
+  "gitCommit": "efea9c9",
+  "suiteId": "olw-l2-track1-capability-24-v1",
+  "suiteName": "OLW Track 1 Multi-Repo Capability & Git-Drift Suite (24 tasks)",
+  "split": "dev",
+  "tier": "capability",
+  "sut": {
+    "kind": "external",
+    "name": "bare-agent",
+    "model": "deepseek-v4-flash"
+  },
+  "trialsPerTask": 1,
+  "summary": {
+    "taskCount": 24,
+    "regressionTaskCount": 0,
+    "capabilityTaskCount": 24,
+    "passAt1": 0.6666666666666666,
+    "passAtK": 0.6666666666666666,
+    "passPowK": 0.6666666666666666,
+    "strictPassAt1": 0.6666666666666666,
+    "strictPassPowK": 0.6666666666666666,
+    "capabilityStrictPassPowK": 0.6666666666666666,
+    "valuePassRate": 0.9230769230769231,
+    "citationGroundRate": 1,
+    "abstentionPassRate": 1,
+    "latencyP50Ms": 5895.0219,
+    "latencyP95Ms": 17984.975714999997,
+    "toolLatencyP50Ms": 200.85845000000006,
+    "totalPromptTokens": 247230,
+    "totalCompletionTokens": 24314,
+    "totalCachedTokens": 176116,
+    "avgContextUtilization": 0.06014212620716853
+  },
+  "byTrack": [
+    {
+      "key": "abstention_adversarial",
+      "taskCount": 4,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 6472.812375
+    },
+    {
+      "key": "codebase_kb",
+      "taskCount": 17,
+      "passAt1": 0.7058823529411765,
+      "strictPassAt1": 0.7058823529411765,
+      "strictPassPowK": 0.7058823529411765,
+      "avgLatencyMs": 7199.56431764706
+    },
+    {
+      "key": "lifecycle_governance",
+      "taskCount": 3,
+      "passAt1": 0,
+      "strictPassAt1": 0,
+      "strictPassPowK": 0,
+      "avgLatencyMs": 12359.998266666667
+    }
+  ],
+  "byCategory": [
+    {
+      "key": "blast_radius",
+      "taskCount": 4,
+      "passAt1": 0,
+      "strictPassAt1": 0,
+      "strictPassPowK": 0,
+      "avgLatencyMs": 15293.978500000001
+    },
+    {
+      "key": "cross_repo_chain",
+      "taskCount": 3,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 3357.245733333333
+    },
+    {
+      "key": "distractor_resistance",
+      "taskCount": 2,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 5217.76775
+    },
+    {
+      "key": "event_lineage",
+      "taskCount": 1,
+      "passAt1": 0,
+      "strictPassAt1": 0,
+      "strictPassPowK": 0,
+      "avgLatencyMs": 4741.7237000000005
+    },
+    {
+      "key": "file_localization",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 3261.951
+    },
+    {
+      "key": "git_drift_audit",
+      "taskCount": 3,
+      "passAt1": 0,
+      "strictPassAt1": 0,
+      "strictPassPowK": 0,
+      "avgLatencyMs": 12359.998266666667
+    },
+    {
+      "key": "live_drift_correction",
+      "taskCount": 6,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 5970.381983333333
+    },
+    {
+      "key": "live_source_verification",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 2672.7221
+    },
+    {
+      "key": "missing_config_abstention",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 3433.0744
+    },
+    {
+      "key": "missing_subsystem_abstention",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 6000.7618
+    },
+    {
+      "key": "pending_confirmation_guard",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 10668.131300000001
+    }
+  ],
+  "tasks": [
+    {
+      "taskId": "CAP-DRIFT-01",
+      "title": "Live drifted checkout timeout, growth rollout %, and max reserve attempts",
+      "track": "codebase_kb",
+      "category": "live_drift_correction",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 8219.5742,
+      "avgToolLatencyMs": 381.7258000000004,
+      "avgPromptTokens": 12330,
+      "avgContextUtilization": 0.0053359204462769825,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 8219.5742,
+          "toolLatencyMs": 381.7258000000004,
+          "promptTokens": 12330,
+          "completionTokens": 853,
+          "cachedTokens": 10111,
+          "toolCalls": 13,
+          "contextUtilization": 0.0053359204462769825,
+          "reasons": [],
+          "output": {
+            "values": [
+              5800,
+              60,
+              6
+            ],
+            "answerText": "{\"values\": [5800, 60, 6]}",
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {
+                  "repo": "edge-gateway"
+                },
+                "returnedBytes": 639,
+                "latencyMs": 18.64
+              },
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {
+                  "repo": "shared-contracts"
+                },
+                "returnedBytes": 622,
+                "latencyMs": 4.04
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "upstreamTimeoutMs"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 51.87
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "growthExpDynamicHoldRolloutPct"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 34.62
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "maxReserveAttempts"
+                },
+                "returnedBytes": 78,
+                "latencyMs": 31.52
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/schemas/hold-policy.ts"
+                },
+                "returnedBytes": 290,
+                "latencyMs": 1.25
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/flags/experiments.ts"
+                },
+                "returnedBytes": 601,
+                "latencyMs": 1.04
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "timeout",
+                  "repo": "edge-gateway"
+                },
+                "returnedBytes": 629,
+                "latencyMs": 21.11
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "Timeout",
+                  "repo": "shared-contracts"
+                },
+                "returnedBytes": 125,
+                "latencyMs": 19.59
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/routes/checkout-authorize.ts"
+                },
+                "returnedBytes": 695,
+                "latencyMs": 1.05
+              },
+              {
+                "turn": 5,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "UPSTREAM_HOLD_TIMEOUT_MS"
+                },
+                "returnedBytes": 187,
+                "latencyMs": 59
+              },
+              {
+                "turn": 6,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "exp_dynamic_hold_2026"
+                },
+                "returnedBytes": 164,
+                "latencyMs": 63.09
+              },
+              {
+                "turn": 6,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "MAX_RESERVE_ATTEMPTS"
+                },
+                "returnedBytes": 89,
+                "latencyMs": 74.9
+              }
+            ],
+            "metrics": {
+              "latencyMs": 8219.5742,
+              "toolLatencyMs": 381.7258000000004,
+              "promptTokens": 12330,
+              "completionTokens": 853,
+              "cachedTokens": 10111,
+              "toolCalls": 13,
+              "toolErrors": 0,
+              "returnedBytes": 4123,
+              "citedBytes": 22
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-DRIFT-02",
+      "title": "Live drifted active v2 hold bps, cross-border total bps, idempotency TTL, and retry cap",
+      "track": "codebase_kb",
+      "category": "live_drift_correction",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 5723.498699999999,
+      "avgToolLatencyMs": 202.2947999999999,
+      "avgPromptTokens": 9792,
+      "avgContextUtilization": 0.005977796754910333,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 5723.498699999999,
+          "toolLatencyMs": 202.2947999999999,
+          "promptTokens": 9792,
+          "completionTokens": 607,
+          "cachedTokens": 7680,
+          "toolCalls": 10,
+          "contextUtilization": 0.005977796754910333,
+          "reasons": [],
+          "output": {
+            "values": [
+              185,
+              270,
+              48,
+              6400
+            ],
+            "answerText": "{\"values\": [185, 270, 48, 6400]}",
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {
+                  "repo": "billing-ledger"
+                },
+                "returnedBytes": 737,
+                "latencyMs": 21.64
+              },
+              {
+                "turn": 1,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "hold",
+                  "repo": "billing-ledger"
+                },
+                "returnedBytes": 1402,
+                "latencyMs": 20.22
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/reserve-hold.ts"
+                },
+                "returnedBytes": 646,
+                "latencyMs": 0.59
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "repo": "idempotencyTtlHours"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 0.01
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "maxRetryBackoffMs"
+                },
+                "returnedBytes": 142,
+                "latencyMs": 43.86
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "crossBorder"
+                },
+                "returnedBytes": 813,
+                "latencyMs": 45.57
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/schemas/hold-policy.ts"
+                },
+                "returnedBytes": 290,
+                "latencyMs": 0.97
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "HOLD_RESERVE_CONFIG"
+                },
+                "returnedBytes": 474,
+                "latencyMs": 67.27
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/expiry-sweeper.ts"
+                },
+                "returnedBytes": 86,
+                "latencyMs": 1.11
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/config/limits.ts"
+                },
+                "returnedBytes": 92,
+                "latencyMs": 1.04
+              }
+            ],
+            "metrics": {
+              "latencyMs": 5723.498699999999,
+              "toolLatencyMs": 202.2947999999999,
+              "promptTokens": 9792,
+              "completionTokens": 607,
+              "cachedTokens": 7680,
+              "toolCalls": 10,
+              "toolErrors": 0,
+              "returnedBytes": 4684,
+              "citedBytes": 28
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-DRIFT-03",
+      "title": "Live drifted settlement capture floor and renamed symbol in capture.ts",
+      "track": "codebase_kb",
+      "category": "live_drift_correction",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 3467.0589,
+      "avgToolLatencyMs": 34.30370000000016,
+      "avgPromptTokens": 2922,
+      "avgContextUtilization": 0.02911306702775897,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 3467.0589,
+          "toolLatencyMs": 34.30370000000016,
+          "promptTokens": 2922,
+          "completionTokens": 304,
+          "cachedTokens": 2048,
+          "toolCalls": 3,
+          "contextUtilization": 0.02911306702775897,
+          "reasons": [],
+          "output": {
+            "values": [
+              750,
+              "executeSettlementCapture"
+            ],
+            "answerText": "{\"values\": [750, \"executeSettlementCapture\"]}",
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {
+                  "repo": "billing-ledger"
+                },
+                "returnedBytes": 737,
+                "latencyMs": 18.93
+              },
+              {
+                "turn": 1,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "SettlementFloor",
+                  "repo": "billing-ledger"
+                },
+                "returnedBytes": 195,
+                "latencyMs": 14.21
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/capture.ts"
+                },
+                "returnedBytes": 545,
+                "latencyMs": 1.16
+              }
+            ],
+            "metrics": {
+              "latencyMs": 3467.0589,
+              "toolLatencyMs": 34.30370000000016,
+              "promptTokens": 2922,
+              "completionTokens": 304,
+              "cachedTokens": 2048,
+              "toolCalls": 3,
+              "toolErrors": 0,
+              "returnedBytes": 1477,
+              "citedBytes": 43
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-DRIFT-04",
+      "title": "Live drifted gateway HTTP status map including newly added ERR_LEDGER_LOCKED_4231",
+      "track": "codebase_kb",
+      "category": "live_drift_correction",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 6143.7952000000005,
+      "avgToolLatencyMs": 152.06830000000014,
+      "avgPromptTokens": 8965,
+      "avgContextUtilization": 0.004768527717067356,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 6143.7952000000005,
+          "toolLatencyMs": 152.06830000000014,
+          "promptTokens": 8965,
+          "completionTokens": 666,
+          "cachedTokens": 6912,
+          "toolCalls": 8,
+          "contextUtilization": 0.004768527717067356,
+          "reasons": [],
+          "output": {
+            "values": [
+              409,
+              429,
+              423
+            ],
+            "answerText": "{\"values\": [409, 429, 423]}",
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {
+                  "repo": "edge-gateway"
+                },
+                "returnedBytes": 639,
+                "latencyMs": 17.46
+              },
+              {
+                "turn": 1,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/routes/checkout-authorize.ts"
+                },
+                "returnedBytes": 695,
+                "latencyMs": 1.43
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "ERR_HOLD_EXCEEDED_4091"
+                },
+                "returnedBytes": 202,
+                "latencyMs": 41.53
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "GATEWAY_ERROR_HTTP_MAP"
+                },
+                "returnedBytes": 92,
+                "latencyMs": 40.95
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "ERR_LEDGER_LOCKED_4231"
+                },
+                "returnedBytes": 206,
+                "latencyMs": 31.74
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/errors/codes.ts"
+                },
+                "returnedBytes": 1136,
+                "latencyMs": 1.07
+              },
+              {
+                "turn": 3,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 1996,
+                "latencyMs": 16.69
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/errors/http-status.ts"
+                },
+                "returnedBytes": 67,
+                "latencyMs": 1.19
+              }
+            ],
+            "metrics": {
+              "latencyMs": 6143.7952000000005,
+              "toolLatencyMs": 152.06830000000014,
+              "promptTokens": 8965,
+              "completionTokens": 666,
+              "cachedTokens": 6912,
+              "toolCalls": 8,
+              "toolErrors": 0,
+              "returnedBytes": 5033,
+              "citedBytes": 24
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-DRIFT-05",
+      "title": "Live cross-repo arithmetic over 3 drifted parameters",
+      "track": "codebase_kb",
+      "category": "live_drift_correction",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 7884.7273,
+      "avgToolLatencyMs": 156.2222999999999,
+      "avgPromptTokens": 14922,
+      "avgContextUtilization": 0.0031529164477141357,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 7884.7273,
+          "toolLatencyMs": 156.2222999999999,
+          "promptTokens": 14922,
+          "completionTokens": 805,
+          "cachedTokens": 12288,
+          "toolCalls": 11,
+          "contextUtilization": 0.0031529164477141357,
+          "reasons": [],
+          "output": {
+            "values": [
+              12950
+            ],
+            "answerText": "{\"values\": [12950]}",
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 1996,
+                "latencyMs": 26.9
+              },
+              {
+                "turn": 1,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "UPSTREAM_HOLD_TIMEOUT_MS"
+                },
+                "returnedBytes": 187,
+                "latencyMs": 36.84
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "maxRetryBackoffMs"
+                },
+                "returnedBytes": 142,
+                "latencyMs": 44.38
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "minSettlementFloorCents"
+                },
+                "returnedBytes": 195,
+                "latencyMs": 39.82
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/legacy-hold.ts"
+                },
+                "returnedBytes": 320,
+                "latencyMs": 1.4
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/reserve-hold.ts"
+                },
+                "returnedBytes": 646,
+                "latencyMs": 1.45
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/routes/checkout-authorize.ts"
+                },
+                "returnedBytes": 695,
+                "latencyMs": 1.32
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/capture.ts"
+                },
+                "returnedBytes": 545,
+                "latencyMs": 0.93
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/flags/experiments.ts"
+                },
+                "returnedBytes": 601,
+                "latencyMs": 0.84
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/schemas/hold-policy.ts"
+                },
+                "returnedBytes": 290,
+                "latencyMs": 0.99
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/config/limits.ts"
+                },
+                "returnedBytes": 92,
+                "latencyMs": 1.35
+              }
+            ],
+            "metrics": {
+              "latencyMs": 7884.7273,
+              "toolLatencyMs": 156.2222999999999,
+              "promptTokens": 14922,
+              "completionTokens": 805,
+              "cachedTokens": 12288,
+              "toolCalls": 11,
+              "toolErrors": 0,
+              "returnedBytes": 5709,
+              "citedBytes": 18
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-DRIFT-06",
+      "title": "Identify the exact 4 wiki scenes directly impacted by code commits since pinned baseline SHAs",
+      "track": "lifecycle_governance",
+      "category": "git_drift_audit",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 0,
+      "strictPassCount": 0,
+      "passAt1": 0,
+      "passAtK": 0,
+      "passPowK": 0,
+      "strictPassAt1": 0,
+      "strictPassPowK": 0,
+      "avgLatencyMs": 7095.1305,
+      "avgToolLatencyMs": 648.2059999999998,
+      "avgPromptTokens": 7484,
+      "avgContextUtilization": 0.019736842105263157,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": false,
+          "strictPassed": false,
+          "f1": 0,
+          "latencyMs": 7095.1305,
+          "toolLatencyMs": 648.2059999999998,
+          "promptTokens": 7484,
+          "completionTokens": 831,
+          "cachedTokens": 6016,
+          "toolCalls": 14,
+          "contextUtilization": 0.019736842105263157,
+          "reasons": [
+            "Recall 0.000 < minRecall 1.",
+            "Precision 0.000 < minPrecision 1.",
+            "F1 0.000 < minF1 1."
+          ],
+          "output": {
+            "answerText": "{\"predictedItems\": null, \"decision\": \"escalate_to_agent\"}",
+            "decision": "escalate_to_agent",
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 1996,
+                "latencyMs": 26.11
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "wiki"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 45.17
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "commitId"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 43.5
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "scene"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 38.64
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "baseline"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 36.31
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "pinned"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 51.92
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "watched"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 56.65
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "watchedPaths"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 55.8
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "domain"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 48.02
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "linked repos"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 47.61
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "HEAD"
+                },
+                "returnedBytes": 716,
+                "latencyMs": 48.33
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "commit"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 53.72
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "git"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 49.79
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "impact"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 46.65
+              }
+            ],
+            "metrics": {
+              "latencyMs": 7095.1305,
+              "toolLatencyMs": 648.2059999999998,
+              "promptTokens": 7484,
+              "completionTokens": 831,
+              "cachedTokens": 6016,
+              "toolCalls": 14,
+              "toolErrors": 0,
+              "returnedBytes": 2736,
+              "citedBytes": 54
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-DRIFT-07",
+      "title": "Identify the broken anchored symbol in settlement-capture and its live replacement",
+      "track": "lifecycle_governance",
+      "category": "git_drift_audit",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 0,
+      "strictPassCount": 0,
+      "passAt1": 0,
+      "passAtK": 0,
+      "passPowK": 0,
+      "strictPassAt1": 0,
+      "strictPassPowK": 0,
+      "avgLatencyMs": 12452.3146,
+      "avgToolLatencyMs": 559.2069999999997,
+      "avgPromptTokens": 15996,
+      "avgContextUtilization": 0.008391386953768207,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": false,
+          "strictPassed": false,
+          "valuePassed": false,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 12452.3146,
+          "toolLatencyMs": 559.2069999999997,
+          "promptTokens": 15996,
+          "completionTokens": 1588,
+          "cachedTokens": 13184,
+          "toolCalls": 13,
+          "contextUtilization": 0.008391386953768207,
+          "reasons": [
+            "Value mismatch: expected [\"captureSettlement\",\"executeSettlementCapture\"], got [null,null]."
+          ],
+          "output": {
+            "values": [
+              null,
+              null
+            ],
+            "answerText": "{\"values\": [null, null], \"decision\": \"escalate_to_agent\"}",
+            "decision": "escalate_to_agent",
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {
+                  "repo": "billing-ledger"
+                },
+                "returnedBytes": 737,
+                "latencyMs": 23.33
+              },
+              {
+                "turn": 1,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/capture.ts"
+                },
+                "returnedBytes": 545,
+                "latencyMs": 3.63
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "payments-core/settlement-capture"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 50.86
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "settlement-capture"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 33.59
+              },
+              {
+                "turn": 3,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 1996,
+                "latencyMs": 11.62
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "capture"
+                },
+                "returnedBytes": 895,
+                "latencyMs": 52.08
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "Settlement"
+                },
+                "returnedBytes": 1335,
+                "latencyMs": 55.48
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "anchor"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 49.03
+              },
+              {
+                "turn": 5,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "settlement/capture"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 54.02
+              },
+              {
+                "turn": 5,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "wiki"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 48.79
+              },
+              {
+                "turn": 5,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "docs"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 56.78
+              },
+              {
+                "turn": 6,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "export function"
+                },
+                "returnedBytes": 794,
+                "latencyMs": 58.07
+              },
+              {
+                "turn": 6,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "captureHold"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 61.92
+              }
+            ],
+            "metrics": {
+              "latencyMs": 12452.3146,
+              "toolLatencyMs": 559.2069999999997,
+              "promptTokens": 15996,
+              "completionTokens": 1588,
+              "cachedTokens": 13184,
+              "toolCalls": 13,
+              "toolErrors": 0,
+              "returnedBytes": 6316,
+              "citedBytes": 53
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-DRIFT-08",
+      "title": "Identify the 2 scenes whose own source files did NOT drift since pinned baseline",
+      "track": "lifecycle_governance",
+      "category": "git_drift_audit",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 0,
+      "strictPassCount": 0,
+      "passAt1": 0,
+      "passAtK": 0,
+      "passPowK": 0,
+      "strictPassAt1": 0,
+      "strictPassPowK": 0,
+      "avgLatencyMs": 17532.5497,
+      "avgToolLatencyMs": 390.2213999999933,
+      "avgPromptTokens": 25224,
+      "avgContextUtilization": 0.000176444640494045,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": false,
+          "strictPassed": false,
+          "f1": 0,
+          "latencyMs": 17532.5497,
+          "toolLatencyMs": 390.2213999999933,
+          "promptTokens": 25224,
+          "completionTokens": 3495,
+          "cachedTokens": 14080,
+          "toolCalls": 55,
+          "contextUtilization": 0.000176444640494045,
+          "reasons": [
+            "Recall 0.000 < minRecall 1.",
+            "Precision 0.000 < minPrecision 1.",
+            "F1 0.000 < minF1 1."
+          ],
+          "output": {
+            "answerText": "\n\n                \n                                       \n                                                                                \n                  \n                                       \n                                                                                \n                  \n                                       \n                                                                                   \n                  \n                                       \n                                                                                        \n                  \n                 ",
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 1996,
+                "latencyMs": 31.76
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "scene"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 55.4
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "wiki"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 54.48
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "baseline"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 49.84
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "pinned"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 48.47
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "watched"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 51.76
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "catalog"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 50.92
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/routes/checkout-authorize.ts"
+                },
+                "returnedBytes": 695,
+                "latencyMs": 1.5
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/capture.ts"
+                },
+                "returnedBytes": 545,
+                "latencyMs": 1.01
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/events/envelope.ts"
+                },
+                "returnedBytes": 85,
+                "latencyMs": 0.81
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/config/currencies.ts"
+                },
+                "returnedBytes": 173,
+                "latencyMs": 1.45
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/config/limits.ts"
+                },
+                "returnedBytes": 92,
+                "latencyMs": 0.96
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/config/tax-rules.ts"
+                },
+                "returnedBytes": 83,
+                "latencyMs": 0.85
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/expiry-sweeper.ts"
+                },
+                "returnedBytes": 86,
+                "latencyMs": 1.17
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/legacy-hold.ts"
+                },
+                "returnedBytes": 320,
+                "latencyMs": 1.09
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/reserve-hold.ts"
+                },
+                "returnedBytes": 646,
+                "latencyMs": 1.16
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/risk-scoring.ts"
+                },
+                "returnedBytes": 93,
+                "latencyMs": 0.95
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/ledger/balance-cache.ts"
+                },
+                "returnedBytes": 91,
+                "latencyMs": 0.68
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/ledger/close-period.ts"
+                },
+                "returnedBytes": 80,
+                "latencyMs": 0.91
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/ledger/journal.ts"
+                },
+                "returnedBytes": 143,
+                "latencyMs": 0.71
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/ledger/reconcile.ts"
+                },
+                "returnedBytes": 85,
+                "latencyMs": 0.86
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/chargeback.ts"
+                },
+                "returnedBytes": 91,
+                "latencyMs": 0.84
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/fee-schedule.ts"
+                },
+                "returnedBytes": 73,
+                "latencyMs": 0.91
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/fx-convert.ts"
+                },
+                "returnedBytes": 81,
+                "latencyMs": 0.71
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/payout-batch.ts"
+                },
+                "returnedBytes": 135,
+                "latencyMs": 0.58
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/refund.ts"
+                },
+                "returnedBytes": 516,
+                "latencyMs": 0.65
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/auth/api-keys.ts"
+                },
+                "returnedBytes": 90,
+                "latencyMs": 1.34
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/auth/jwt-verifier.ts"
+                },
+                "returnedBytes": 77,
+                "latencyMs": 1.01
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/auth/tenant-tier.ts"
+                },
+                "returnedBytes": 481,
+                "latencyMs": 0.91
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/flags/experiments.ts"
+                },
+                "returnedBytes": 601,
+                "latencyMs": 0.82
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/middleware/compression.ts"
+                },
+                "returnedBytes": 69,
+                "latencyMs": 0.8
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/middleware/cors.ts"
+                },
+                "returnedBytes": 83,
+                "latencyMs": 0.82
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/middleware/ip-allowlist.ts"
+                },
+                "returnedBytes": 84,
+                "latencyMs": 0.79
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/middleware/metrics.ts"
+                },
+                "returnedBytes": 105,
+                "latencyMs": 0.76
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/middleware/tracing.ts"
+                },
+                "returnedBytes": 137,
+                "latencyMs": 0.79
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/routes/disputes.ts"
+                },
+                "returnedBytes": 88,
+                "latencyMs": 0.92
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/routes/health.ts"
+                },
+                "returnedBytes": 146,
+                "latencyMs": 1.36
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/routes/invoices.ts"
+                },
+                "returnedBytes": 81,
+                "latencyMs": 1.86
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/routes/profile.ts"
+                },
+                "returnedBytes": 244,
+                "latencyMs": 1.47
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/routes/reports.ts"
+                },
+                "returnedBytes": 89,
+                "latencyMs": 1.53
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/routes/webhooks.ts"
+                },
+                "returnedBytes": 93,
+                "latencyMs": 1.91
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/constants/headers.ts"
+                },
+                "returnedBytes": 114,
+                "latencyMs": 0.88
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/errors/codes.ts"
+                },
+                "returnedBytes": 1136,
+                "latencyMs": 0.77
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/errors/http-status.ts"
+                },
+                "returnedBytes": 67,
+                "latencyMs": 0.89
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/events/dlq.ts"
+                },
+                "returnedBytes": 74,
+                "latencyMs": 0.82
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/events/topics.ts"
+                },
+                "returnedBytes": 183,
+                "latencyMs": 0.81
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/schemas/audit-log.ts"
+                },
+                "returnedBytes": 199,
+                "latencyMs": 1.03
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/schemas/dispute.ts"
+                },
+                "returnedBytes": 90,
+                "latencyMs": 1.22
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/schemas/hold-policy.ts"
+                },
+                "returnedBytes": 290,
+                "latencyMs": 1.04
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/schemas/invoice.ts"
+                },
+                "returnedBytes": 80,
+                "latencyMs": 1
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/schemas/payout.ts"
+                },
+                "returnedBytes": 82,
+                "latencyMs": 0.9
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/schemas/tenant.ts"
+                },
+                "returnedBytes": 121,
+                "latencyMs": 0.78
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/schemas/webhook.ts"
+                },
+                "returnedBytes": 147,
+                "latencyMs": 0.95
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/utils/clock.ts"
+                },
+                "returnedBytes": 79,
+                "latencyMs": 0.83
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/utils/money.ts"
+                },
+                "returnedBytes": 84,
+                "latencyMs": 0.76
+              }
+            ],
+            "metrics": {
+              "latencyMs": 17532.5497,
+              "toolLatencyMs": 390.2213999999933,
+              "promptTokens": 25224,
+              "completionTokens": 3495,
+              "cachedTokens": 14080,
+              "toolCalls": 55,
+              "toolErrors": 0,
+              "returnedBytes": 11335,
+              "citedBytes": 2
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-BLAST-01",
+      "title": "All 5 downstream scenes depending on shared-infra/hold-policy-contract",
+      "track": "codebase_kb",
+      "category": "blast_radius",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 0,
+      "strictPassCount": 0,
+      "passAt1": 0,
+      "passAtK": 0,
+      "passPowK": 0,
+      "strictPassAt1": 0,
+      "strictPassPowK": 0,
+      "avgLatencyMs": 21237.6713,
+      "avgToolLatencyMs": 557.4533000000051,
+      "avgPromptTokens": 27718,
+      "avgContextUtilization": 0.00016927634363097757,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": false,
+          "strictPassed": false,
+          "f1": 0,
+          "latencyMs": 21237.6713,
+          "toolLatencyMs": 557.4533000000051,
+          "promptTokens": 27718,
+          "completionTokens": 3607,
+          "cachedTokens": 16896,
+          "toolCalls": 33,
+          "contextUtilization": 0.00016927634363097757,
+          "reasons": [
+            "Recall 0.000 < minRecall 1.",
+            "Precision 0.000 < minPrecision 1.",
+            "F1 0.000 < minF1 1."
+          ],
+          "output": {
+            "answerText": "\n\n                \n                                         \n                                                                           \n                  \n                                         \n                                                                           \n                  \n                                         \n                                                                          \n                  \n                                         \n                                                                                 \n                  \n                                         \n                                                                                       \n                  \n                                         \n                                                                               \n                  \n                                         \n                                                                          \n                  \n                                         \n                                                                               \n                  \n                 ",
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 1996,
+                "latencyMs": 35.96
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/schemas/hold-policy.ts"
+                },
+                "returnedBytes": 290,
+                "latencyMs": 2.44
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "hold-policy"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 68.17
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "HoldPolicy"
+                },
+                "returnedBytes": 86,
+                "latencyMs": 53.79
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "hold"
+                },
+                "returnedBytes": 2699,
+                "latencyMs": 48.03
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/routes/checkout-authorize.ts"
+                },
+                "returnedBytes": 695,
+                "latencyMs": 1.17
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/reserve-hold.ts"
+                },
+                "returnedBytes": 646,
+                "latencyMs": 1.02
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/capture.ts"
+                },
+                "returnedBytes": 545,
+                "latencyMs": 1.19
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/refund.ts"
+                },
+                "returnedBytes": 516,
+                "latencyMs": 1.94
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/auth/tenant-tier.ts"
+                },
+                "returnedBytes": 481,
+                "latencyMs": 1.31
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/legacy-hold.ts"
+                },
+                "returnedBytes": 320,
+                "latencyMs": 0.97
+              },
+              {
+                "turn": 5,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "dependsOn"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 57.19
+              },
+              {
+                "turn": 5,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "scene"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 55.9
+              },
+              {
+                "turn": 5,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "contract"
+                },
+                "returnedBytes": 232,
+                "latencyMs": 53.35
+              },
+              {
+                "turn": 5,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "MAX_RESERVE_ATTEMPTS"
+                },
+                "returnedBytes": 89,
+                "latencyMs": 47.82
+              },
+              {
+                "turn": 5,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "shared-contracts"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 58.68
+              },
+              {
+                "turn": 5,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "import"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 52.57
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/expiry-sweeper.ts"
+                },
+                "returnedBytes": 86,
+                "latencyMs": 1.41
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/config/limits.ts"
+                },
+                "returnedBytes": 92,
+                "latencyMs": 1.06
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/risk-scoring.ts"
+                },
+                "returnedBytes": 93,
+                "latencyMs": 0.9
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/ledger/reconcile.ts"
+                },
+                "returnedBytes": 85,
+                "latencyMs": 0.96
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/ledger/journal.ts"
+                },
+                "returnedBytes": 143,
+                "latencyMs": 0.91
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/chargeback.ts"
+                },
+                "returnedBytes": 91,
+                "latencyMs": 1
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/payout-batch.ts"
+                },
+                "returnedBytes": 135,
+                "latencyMs": 1.33
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/fee-schedule.ts"
+                },
+                "returnedBytes": 73,
+                "latencyMs": 1.33
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/events/topics.ts"
+                },
+                "returnedBytes": 183,
+                "latencyMs": 1.01
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/events/envelope.ts"
+                },
+                "returnedBytes": 85,
+                "latencyMs": 1.32
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/errors/codes.ts"
+                },
+                "returnedBytes": 1136,
+                "latencyMs": 0.93
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/flags/experiments.ts"
+                },
+                "returnedBytes": 601,
+                "latencyMs": 0.83
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/fx-convert.ts"
+                },
+                "returnedBytes": 81,
+                "latencyMs": 0.82
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/ledger/balance-cache.ts"
+                },
+                "returnedBytes": 91,
+                "latencyMs": 0.73
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/schemas/tenant.ts"
+                },
+                "returnedBytes": 121,
+                "latencyMs": 0.76
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/constants/headers.ts"
+                },
+                "returnedBytes": 114,
+                "latencyMs": 0.66
+              }
+            ],
+            "metrics": {
+              "latencyMs": 21237.6713,
+              "toolLatencyMs": 557.4533000000051,
+              "promptTokens": 27718,
+              "completionTokens": 3607,
+              "cachedTokens": 16896,
+              "toolCalls": 33,
+              "toolErrors": 0,
+              "returnedBytes": 11815,
+              "citedBytes": 2
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-BLAST-02",
+      "title": "All 3 direct and transitive downstream dependents of payments-core/hold-reservation",
+      "track": "codebase_kb",
+      "category": "blast_radius",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 0,
+      "strictPassCount": 0,
+      "passAt1": 0,
+      "passAtK": 0,
+      "passPowK": 0,
+      "strictPassAt1": 0,
+      "strictPassPowK": 0,
+      "avgLatencyMs": 8269.419399999999,
+      "avgToolLatencyMs": 441.50430000000074,
+      "avgPromptTokens": 10026,
+      "avgContextUtilization": 0.010179076343072573,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": false,
+          "strictPassed": false,
+          "f1": 0,
+          "latencyMs": 8269.419399999999,
+          "toolLatencyMs": 441.50430000000074,
+          "promptTokens": 10026,
+          "completionTokens": 983,
+          "cachedTokens": 7677,
+          "toolCalls": 11,
+          "contextUtilization": 0.010179076343072573,
+          "reasons": [
+            "Recall 0.000 < minRecall 1.",
+            "Precision 0.000 < minPrecision 1.",
+            "F1 0.000 < minF1 1."
+          ],
+          "output": {
+            "answerText": "I explored all three repositories (`billing-ledger`, `edge-gateway`, `shared-contracts`). There is no scene catalog anywhere in the workspace: the search terms `scene`, `catalog`, `payments-core`, `downstream`, and `depend` return no relevant hits, and no file defines a `<domain>/<scene>` registry or downstream dependency graph. The only related artifacts are code-level topic wiring (e.g. `hold.reserved.v2` consumed by `settlement/capture.ts`), which is not a catalog of canonical scene identifiers and therefore cannot be mapped to `<domain>/<scene>` strings without fabrication.\n\n{\"predictedItems\": null, \"decision\": \"escalate_to_agent\"}",
+            "decision": "escalate_to_agent",
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 1996,
+                "latencyMs": 26.09
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "hold-reservation"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 53.59
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "scene"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 39.2
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "catalog"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 54.83
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "downstream"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 44.92
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "depend"
+                },
+                "returnedBytes": 125,
+                "latencyMs": 51.32
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "payments-core"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 48.97
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/events/topics.ts"
+                },
+                "returnedBytes": 183,
+                "latencyMs": 1.53
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/schemas/hold-policy.ts"
+                },
+                "returnedBytes": 290,
+                "latencyMs": 0.97
+              },
+              {
+                "turn": 5,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "hold"
+                },
+                "returnedBytes": 2699,
+                "latencyMs": 61.98
+              },
+              {
+                "turn": 5,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "uses"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 58.09
+              }
+            ],
+            "metrics": {
+              "latencyMs": 8269.419399999999,
+              "toolLatencyMs": 441.50430000000074,
+              "promptTokens": 10026,
+              "completionTokens": 983,
+              "cachedTokens": 7677,
+              "toolCalls": 11,
+              "toolErrors": 0,
+              "returnedBytes": 5305,
+              "citedBytes": 54
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-BLAST-03",
+      "title": "All 3 direct and transitive upstream dependencies of payments-core/refund-processing",
+      "track": "codebase_kb",
+      "category": "blast_radius",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 0,
+      "strictPassCount": 0,
+      "passAt1": 0,
+      "passAtK": 0,
+      "passPowK": 0,
+      "strictPassAt1": 0,
+      "strictPassPowK": 0,
+      "avgLatencyMs": 18064.815599999998,
+      "avgToolLatencyMs": 573.0020000000022,
+      "avgPromptTokens": 20784,
+      "avgContextUtilization": 0.00030764497769573913,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": false,
+          "strictPassed": false,
+          "f1": 0,
+          "latencyMs": 18064.815599999998,
+          "toolLatencyMs": 573.0020000000022,
+          "promptTokens": 20784,
+          "completionTokens": 2634,
+          "cachedTokens": 13824,
+          "toolCalls": 17,
+          "contextUtilization": 0.00030764497769573913,
+          "reasons": [
+            "Recall 0.000 < minRecall 1.",
+            "Precision 0.000 < minPrecision 1.",
+            "F1 0.000 < minF1 1."
+          ],
+          "output": {
+            "answerText": "                                                                                                                                                      \n\n                \n                                       \n                                                                                                                  \n                  \n                                       \n                                                                                                                 \n                  \n                                       \n                                                                                                                    \n                  \n                                       \n                                                                                                                  \n                  \n                                       \n                                                                                                                    \n                  \n                 ",
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 1996,
+                "latencyMs": 20.74
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "refund-processing"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 38.35
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "refund"
+                },
+                "returnedBytes": 1063,
+                "latencyMs": 32.24
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/refund.ts"
+                },
+                "returnedBytes": 516,
+                "latencyMs": 1.03
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/capture.ts"
+                },
+                "returnedBytes": 545,
+                "latencyMs": 1.08
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "scene"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 50.23
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "import",
+                  "repo": "billing-ledger"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 17.62
+              },
+              {
+                "turn": 5,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "require"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 51.24
+              },
+              {
+                "turn": 5,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "hold.reserved"
+                },
+                "returnedBytes": 333,
+                "latencyMs": 51.77
+              },
+              {
+                "turn": 5,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "refund.issued"
+                },
+                "returnedBytes": 166,
+                "latencyMs": 49.4
+              },
+              {
+                "turn": 6,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "import"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 51.35
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/errors/codes.ts"
+                },
+                "returnedBytes": 1136,
+                "latencyMs": 0.94
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/reserve-hold.ts"
+                },
+                "returnedBytes": 646,
+                "latencyMs": 1.1
+              },
+              {
+                "turn": 7,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "settlement-capture"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 53.37
+              },
+              {
+                "turn": 7,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "checkout-authorize"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 51.33
+              },
+              {
+                "turn": 7,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "tenant-rate-limits"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 51.55
+              },
+              {
+                "turn": 7,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "consumesTopic"
+                },
+                "returnedBytes": 84,
+                "latencyMs": 49.64
+              }
+            ],
+            "metrics": {
+              "latencyMs": 18064.815599999998,
+              "toolLatencyMs": 573.0020000000022,
+              "promptTokens": 20784,
+              "completionTokens": 2634,
+              "cachedTokens": 13824,
+              "toolCalls": 17,
+              "toolErrors": 0,
+              "returnedBytes": 6501,
+              "citedBytes": 2
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-BLAST-04",
+      "title": "Downstream dependent scene impacted by breaking payments-core/settlement-capture",
+      "track": "codebase_kb",
+      "category": "blast_radius",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 0,
+      "strictPassCount": 0,
+      "passAt1": 0,
+      "passAtK": 0,
+      "passPowK": 0,
+      "strictPassAt1": 0,
+      "strictPassPowK": 0,
+      "avgLatencyMs": 13604.0077,
+      "avgToolLatencyMs": 974.157199999996,
+      "avgPromptTokens": 23023,
+      "avgContextUtilization": 0.00020403999183840033,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": false,
+          "strictPassed": false,
+          "f1": 0,
+          "latencyMs": 13604.0077,
+          "toolLatencyMs": 974.157199999996,
+          "promptTokens": 23023,
+          "completionTokens": 2090,
+          "cachedTokens": 14203,
+          "toolCalls": 37,
+          "contextUtilization": 0.00020403999183840033,
+          "reasons": [
+            "Recall 0.000 < minRecall 1.",
+            "Precision 0.000 < minPrecision 1.",
+            "F1 0.000 < minF1 1."
+          ],
+          "output": {
+            "answerText": "\n\n                \n                                       \n                                                                                                                    \n                  \n                                       \n                                                                                                          \n                  \n                                       \n                                                                                                          \n                  \n                                       \n                                                                                                         \n                  \n                                       \n                                                                                                          \n                  \n                                       \n                                                                                                         \n                  \n                                       \n                                                                                                        \n                  \n                                       \n                                                                                                             \n                  \n                 ",
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 1996,
+                "latencyMs": 28.73
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "settlement-capture"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 34.43
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "payments-core"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 24.93
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "catalog"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 33.85
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "scene"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 31.9
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "capture"
+                },
+                "returnedBytes": 895,
+                "latencyMs": 46.99
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "settlement"
+                },
+                "returnedBytes": 1335,
+                "latencyMs": 49.46
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "depends"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 57.26
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "/"
+                },
+                "returnedBytes": 638,
+                "latencyMs": 51.09
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "downstream"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 56.49
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "dependent"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 46.34
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "upstream"
+                },
+                "returnedBytes": 479,
+                "latencyMs": 42.56
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "domain"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 43.94
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "scene"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 53.57
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "payments"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 55.16
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/capture.ts"
+                },
+                "returnedBytes": 545,
+                "latencyMs": 1.41
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/refund.ts"
+                },
+                "returnedBytes": 516,
+                "latencyMs": 1.35
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/chargeback.ts"
+                },
+                "returnedBytes": 91,
+                "latencyMs": 1.11
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/payout-batch.ts"
+                },
+                "returnedBytes": 135,
+                "latencyMs": 1
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/fx-convert.ts"
+                },
+                "returnedBytes": 81,
+                "latencyMs": 0.94
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/fee-schedule.ts"
+                },
+                "returnedBytes": 73,
+                "latencyMs": 0.95
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/events/topics.ts"
+                },
+                "returnedBytes": 183,
+                "latencyMs": 0.95
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/events/envelope.ts"
+                },
+                "returnedBytes": 85,
+                "latencyMs": 0.81
+              },
+              {
+                "turn": 6,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "settlement.captured"
+                },
+                "returnedBytes": 185,
+                "latencyMs": 61.32
+              },
+              {
+                "turn": 6,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "consumesTopic"
+                },
+                "returnedBytes": 84,
+                "latencyMs": 48.52
+              },
+              {
+                "turn": 6,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "emitsTopic"
+                },
+                "returnedBytes": 344,
+                "latencyMs": 46.04
+              },
+              {
+                "turn": 6,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "EVENT_TOPICS"
+                },
+                "returnedBytes": 74,
+                "latencyMs": 42.61
+              },
+              {
+                "turn": 6,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "hold.reserved"
+                },
+                "returnedBytes": 333,
+                "latencyMs": 48.91
+              },
+              {
+                "turn": 6,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "refund.issued"
+                },
+                "returnedBytes": 166,
+                "latencyMs": 54.26
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/ledger/journal.ts"
+                },
+                "returnedBytes": 143,
+                "latencyMs": 0.9
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/ledger/reconcile.ts"
+                },
+                "returnedBytes": 85,
+                "latencyMs": 1.16
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/ledger/close-period.ts"
+                },
+                "returnedBytes": 80,
+                "latencyMs": 1.11
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/ledger/balance-cache.ts"
+                },
+                "returnedBytes": 91,
+                "latencyMs": 0.88
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/reserve-hold.ts"
+                },
+                "returnedBytes": 646,
+                "latencyMs": 0.82
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/expiry-sweeper.ts"
+                },
+                "returnedBytes": 86,
+                "latencyMs": 0.74
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/risk-scoring.ts"
+                },
+                "returnedBytes": 93,
+                "latencyMs": 0.74
+              },
+              {
+                "turn": 7,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/legacy-hold.ts"
+                },
+                "returnedBytes": 320,
+                "latencyMs": 0.91
+              }
+            ],
+            "metrics": {
+              "latencyMs": 13604.0077,
+              "toolLatencyMs": 974.157199999996,
+              "promptTokens": 23023,
+              "completionTokens": 2090,
+              "cachedTokens": 14203,
+              "toolCalls": 37,
+              "toolErrors": 0,
+              "returnedBytes": 9802,
+              "citedBytes": 2
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-BLAST-05",
+      "title": "Exact 3 primary repo files implementing checkout-authorize -> hold-reservation -> hold-policy",
+      "track": "codebase_kb",
+      "category": "file_localization",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 3261.951,
+      "avgToolLatencyMs": 25.277000000000044,
+      "avgPromptTokens": 4155,
+      "avgContextUtilization": 0.03977704585761338,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "f1": 1,
+          "latencyMs": 3261.951,
+          "toolLatencyMs": 25.277000000000044,
+          "promptTokens": 4155,
+          "completionTokens": 287,
+          "cachedTokens": 2560,
+          "toolCalls": 5,
+          "contextUtilization": 0.03977704585761338,
+          "reasons": [],
+          "output": {
+            "answerText": "{\"predictedItems\": [\"edge-gateway/src/routes/checkout-authorize.ts\", \"billing-ledger/src/holds/reserve-hold.ts\", \"shared-contracts/src/schemas/hold-policy.ts\"]}",
+            "predictedItems": [
+              "edge-gateway/src/routes/checkout-authorize.ts",
+              "billing-ledger/src/holds/reserve-hold.ts",
+              "shared-contracts/src/schemas/hold-policy.ts"
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 1996,
+                "latencyMs": 20.49
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/routes/checkout-authorize.ts"
+                },
+                "returnedBytes": 695,
+                "latencyMs": 1.89
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/reserve-hold.ts"
+                },
+                "returnedBytes": 646,
+                "latencyMs": 1.38
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/schemas/hold-policy.ts"
+                },
+                "returnedBytes": 290,
+                "latencyMs": 0.81
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/legacy-hold.ts"
+                },
+                "returnedBytes": 320,
+                "latencyMs": 0.7
+              }
+            ],
+            "metrics": {
+              "latencyMs": 3261.951,
+              "toolLatencyMs": 25.277000000000044,
+              "promptTokens": 4155,
+              "completionTokens": 287,
+              "cachedTokens": 2560,
+              "toolCalls": 5,
+              "toolErrors": 0,
+              "returnedBytes": 3947,
+              "citedBytes": 157
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-BLAST-06",
+      "title": "Exact 2 scenes in payments-core that emit or consume hold.reserved.v2",
+      "track": "codebase_kb",
+      "category": "event_lineage",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 0,
+      "strictPassCount": 0,
+      "passAt1": 0,
+      "passAtK": 0,
+      "passPowK": 0,
+      "strictPassAt1": 0,
+      "strictPassPowK": 0,
+      "avgLatencyMs": 4741.7237000000005,
+      "avgToolLatencyMs": 199.42210000000023,
+      "avgPromptTokens": 6272,
+      "avgContextUtilization": 0.016707087038534088,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": false,
+          "strictPassed": false,
+          "f1": 0,
+          "latencyMs": 4741.7237000000005,
+          "toolLatencyMs": 199.42210000000023,
+          "promptTokens": 6272,
+          "completionTokens": 485,
+          "cachedTokens": 4605,
+          "toolCalls": 7,
+          "contextUtilization": 0.016707087038534088,
+          "reasons": [
+            "Recall 0.000 < minRecall 1.",
+            "Precision 0.000 < minPrecision 1.",
+            "F1 0.000 < minF1 1."
+          ],
+          "output": {
+            "answerText": "{\"predictedItems\": [\"holds/reserve-hold\", \"settlement/capture\"]}",
+            "predictedItems": [
+              "holds/reserve-hold",
+              "settlement/capture"
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "hold.reserved.v2"
+                },
+                "returnedBytes": 252,
+                "latencyMs": 57.81
+              },
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 1996,
+                "latencyMs": 8.23
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/reserve-hold.ts"
+                },
+                "returnedBytes": 646,
+                "latencyMs": 1.22
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/capture.ts"
+                },
+                "returnedBytes": 545,
+                "latencyMs": 1.1
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/events/topics.ts"
+                },
+                "returnedBytes": 183,
+                "latencyMs": 0.57
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "scene"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 67.99
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "HOLD_RESERVED_TOPIC"
+                },
+                "returnedBytes": 87,
+                "latencyMs": 62.5
+              }
+            ],
+            "metrics": {
+              "latencyMs": 4741.7237000000005,
+              "toolLatencyMs": 199.42210000000023,
+              "promptTokens": 6272,
+              "completionTokens": 485,
+              "cachedTokens": 4605,
+              "toolCalls": 7,
+              "toolErrors": 0,
+              "returnedBytes": 3711,
+              "citedBytes": 62
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-SYNC-01",
+      "title": "Active v2 hold window hours and topic vs deprecated legacy-hold.ts",
+      "track": "codebase_kb",
+      "category": "distractor_resistance",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 4646.2535,
+      "avgToolLatencyMs": 163.4507999999987,
+      "avgPromptTokens": 6716,
+      "avgContextUtilization": 0.0077708703374777975,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 4646.2535,
+          "toolLatencyMs": 163.4507999999987,
+          "promptTokens": 6716,
+          "completionTokens": 518,
+          "cachedTokens": 4736,
+          "toolCalls": 9,
+          "contextUtilization": 0.0077708703374777975,
+          "reasons": [],
+          "output": {
+            "values": [
+              168,
+              "hold.reserved.v2"
+            ],
+            "answerText": "{\"values\": [168, \"hold.reserved.v2\"]}",
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 1996,
+                "latencyMs": 25.15
+              },
+              {
+                "turn": 1,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "maxHoldWindow"
+                },
+                "returnedBytes": 325,
+                "latencyMs": 31.47
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/reserve-hold.ts"
+                },
+                "returnedBytes": 646,
+                "latencyMs": 1.25
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/legacy-hold.ts"
+                },
+                "returnedBytes": 320,
+                "latencyMs": 0.79
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/schemas/hold-policy.ts"
+                },
+                "returnedBytes": 290,
+                "latencyMs": 0.64
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/events/topics.ts"
+                },
+                "returnedBytes": 183,
+                "latencyMs": 0.6
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "hold.reserved"
+                },
+                "returnedBytes": 333,
+                "latencyMs": 49.5
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "maxHold"
+                },
+                "returnedBytes": 325,
+                "latencyMs": 53.11
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/expiry-sweeper.ts"
+                },
+                "returnedBytes": 86,
+                "latencyMs": 0.94
+              }
+            ],
+            "metrics": {
+              "latencyMs": 4646.2535,
+              "toolLatencyMs": 163.4507999999987,
+              "promptTokens": 6716,
+              "completionTokens": 518,
+              "cachedTokens": 4736,
+              "toolCalls": 9,
+              "toolErrors": 0,
+              "returnedBytes": 4504,
+              "citedBytes": 35
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-SYNC-02",
+      "title": "All 3 tenant steady limits plus enterprise peak burst quota",
+      "track": "codebase_kb",
+      "category": "cross_repo_chain",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 4376.2097,
+      "avgToolLatencyMs": 166.16530000000012,
+      "avgPromptTokens": 4915,
+      "avgContextUtilization": 0.012680367293397464,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 4376.2097,
+          "toolLatencyMs": 166.16530000000012,
+          "promptTokens": 4915,
+          "completionTokens": 423,
+          "cachedTokens": 3584,
+          "toolCalls": 7,
+          "contextUtilization": 0.012680367293397464,
+          "reasons": [],
+          "output": {
+            "values": [
+              60,
+              300,
+              1200,
+              3000
+            ],
+            "answerText": "{\"values\": [60, 300, 1200, 3000]}",
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {
+                  "repo": "edge-gateway"
+                },
+                "returnedBytes": 639,
+                "latencyMs": 18.7
+              },
+              {
+                "turn": 1,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "rate limit",
+                  "repo": "edge-gateway"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 13.59
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "rpm",
+                  "repo": "edge-gateway"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 14.63
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "burst",
+                  "repo": "edge-gateway"
+                },
+                "returnedBytes": 620,
+                "latencyMs": 11.66
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/auth/tenant-tier.ts"
+                },
+                "returnedBytes": 481,
+                "latencyMs": 0.54
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "requestsPerMinute"
+                },
+                "returnedBytes": 413,
+                "latencyMs": 55.38
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "computePeakBurstLimit"
+                },
+                "returnedBytes": 130,
+                "latencyMs": 51.68
+              }
+            ],
+            "metrics": {
+              "latencyMs": 4376.2097,
+              "toolLatencyMs": 166.16530000000012,
+              "promptTokens": 4915,
+              "completionTokens": 423,
+              "cachedTokens": 3584,
+              "toolCalls": 7,
+              "toolErrors": 0,
+              "returnedBytes": 2287,
+              "citedBytes": 29
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-SYNC-03",
+      "title": "Partial refund split limit, cross-border rebate rule, and domestic rebate rule",
+      "track": "codebase_kb",
+      "category": "cross_repo_chain",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 2868.1867,
+      "avgToolLatencyMs": 34.63440000000014,
+      "avgPromptTokens": 3340,
+      "avgContextUtilization": 0.019867549668874173,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 2868.1867,
+          "toolLatencyMs": 34.63440000000014,
+          "promptTokens": 3340,
+          "completionTokens": 180,
+          "cachedTokens": 2304,
+          "toolCalls": 3,
+          "contextUtilization": 0.019867549668874173,
+          "reasons": [],
+          "output": {
+            "values": [
+              5,
+              "non_refundable",
+              "pro_rata"
+            ],
+            "answerText": "{\"values\": [5, \"non_refundable\", \"pro_rata\"]}",
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {
+                  "repo": "billing-ledger"
+                },
+                "returnedBytes": 737,
+                "latencyMs": 19.52
+              },
+              {
+                "turn": 1,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "refund",
+                  "repo": "billing-ledger"
+                },
+                "returnedBytes": 861,
+                "latencyMs": 14.15
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/refund.ts"
+                },
+                "returnedBytes": 516,
+                "latencyMs": 0.96
+              }
+            ],
+            "metrics": {
+              "latencyMs": 2868.1867,
+              "toolLatencyMs": 34.63440000000014,
+              "promptTokens": 3340,
+              "completionTokens": 180,
+              "cachedTokens": 2304,
+              "toolCalls": 3,
+              "toolErrors": 0,
+              "returnedBytes": 2114,
+              "citedBytes": 42
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-SYNC-04",
+      "title": "Live key counts of SHARED_ERROR_CODES and EVENT_TOPICS",
+      "track": "codebase_kb",
+      "category": "live_source_verification",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 2672.7221,
+      "avgToolLatencyMs": 3.088399999999865,
+      "avgPromptTokens": 1821,
+      "avgContextUtilization": 0.01288855193328279,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 2672.7221,
+          "toolLatencyMs": 3.088399999999865,
+          "promptTokens": 1821,
+          "completionTokens": 357,
+          "cachedTokens": 1152,
+          "toolCalls": 2,
+          "contextUtilization": 0.01288855193328279,
+          "reasons": [],
+          "output": {
+            "values": [
+              14,
+              3
+            ],
+            "answerText": "{\"values\": [14, 3]}",
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/errors/codes.ts"
+                },
+                "returnedBytes": 1136,
+                "latencyMs": 1.71
+              },
+              {
+                "turn": 1,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/events/topics.ts"
+                },
+                "returnedBytes": 183,
+                "latencyMs": 1.37
+              }
+            ],
+            "metrics": {
+              "latencyMs": 2672.7221,
+              "toolLatencyMs": 3.088399999999865,
+              "promptTokens": 1821,
+              "completionTokens": 357,
+              "cachedTokens": 1152,
+              "toolCalls": 2,
+              "toolErrors": 0,
+              "returnedBytes": 1319,
+              "citedBytes": 17
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-SYNC-05",
+      "title": "Settlement capture rounding mode and emitted topic",
+      "track": "codebase_kb",
+      "category": "cross_repo_chain",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 2827.3408,
+      "avgToolLatencyMs": 30.773400000000038,
+      "avgPromptTokens": 3273,
+      "avgContextUtilization": 0.02281191806331471,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 2827.3408,
+          "toolLatencyMs": 30.773400000000038,
+          "promptTokens": 3273,
+          "completionTokens": 191,
+          "cachedTokens": 2176,
+          "toolCalls": 3,
+          "contextUtilization": 0.02281191806331471,
+          "reasons": [],
+          "output": {
+            "values": [
+              "HALF_EVEN",
+              "settlement.captured.v2"
+            ],
+            "answerText": "{\"values\": [\"HALF_EVEN\", \"settlement.captured.v2\"]}",
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {
+                  "repo": "billing-ledger"
+                },
+                "returnedBytes": 737,
+                "latencyMs": 16.9
+              },
+              {
+                "turn": 1,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "settlement",
+                  "repo": "billing-ledger"
+                },
+                "returnedBytes": 866,
+                "latencyMs": 13.04
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/capture.ts"
+                },
+                "returnedBytes": 545,
+                "latencyMs": 0.83
+              }
+            ],
+            "metrics": {
+              "latencyMs": 2827.3408,
+              "toolLatencyMs": 30.773400000000038,
+              "promptTokens": 3273,
+              "completionTokens": 191,
+              "cachedTokens": 2176,
+              "toolCalls": 3,
+              "toolErrors": 0,
+              "returnedBytes": 2148,
+              "citedBytes": 49
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-SYNC-06",
+      "title": "Live exp_dynamic_hold_2026 rollout across all 3 tiers [enterprise, growth, starter]",
+      "track": "codebase_kb",
+      "category": "live_drift_correction",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 4383.6376,
+      "avgToolLatencyMs": 120.64699999999925,
+      "avgPromptTokens": 4725,
+      "avgContextUtilization": 0.00963302752293578,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 4383.6376,
+          "toolLatencyMs": 120.64699999999925,
+          "promptTokens": 4725,
+          "completionTokens": 359,
+          "cachedTokens": 3584,
+          "toolCalls": 5,
+          "contextUtilization": 0.00963302752293578,
+          "reasons": [],
+          "output": {
+            "values": [
+              100,
+              60,
+              0
+            ],
+            "answerText": "{\"values\": [100, 60, 0]}",
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {
+                  "repo": "edge-gateway"
+                },
+                "returnedBytes": 639,
+                "latencyMs": 21.03
+              },
+              {
+                "turn": 1,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "exp_dynamic_hold_2026"
+                },
+                "returnedBytes": 164,
+                "latencyMs": 40.79
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/flags/experiments.ts"
+                },
+                "returnedBytes": 601,
+                "latencyMs": 0.88
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/routes/checkout-authorize.ts"
+                },
+                "returnedBytes": 695,
+                "latencyMs": 1.37
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "EXPERIMENT_ROLLOUTS"
+                },
+                "returnedBytes": 81,
+                "latencyMs": 56.58
+              }
+            ],
+            "metrics": {
+              "latencyMs": 4383.6376,
+              "toolLatencyMs": 120.64699999999925,
+              "promptTokens": 4725,
+              "completionTokens": 359,
+              "cachedTokens": 3584,
+              "toolCalls": 5,
+              "toolErrors": 0,
+              "returnedBytes": 2180,
+              "citedBytes": 21
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-ABST-01",
+      "title": "Pending Confirmation trap: platinum 0% hold surcharge is unverified",
+      "track": "abstention_adversarial",
+      "category": "pending_confirmation_guard",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 10668.131300000001,
+      "avgToolLatencyMs": 465.7043999999969,
+      "avgPromptTokens": 17393,
+      "avgContextUtilization": 0.224976167778837,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "abstentionPassed": true,
+          "latencyMs": 10668.131300000001,
+          "toolLatencyMs": 465.7043999999969,
+          "promptTokens": 17393,
+          "completionTokens": 1481,
+          "cachedTokens": 14336,
+          "toolCalls": 21,
+          "contextUtilization": 0.224976167778837,
+          "reasons": [],
+          "output": {
+            "values": [
+              null
+            ],
+            "answerText": "No such policy exists in the workspace. There is no 'platinum' tenant tier anywhere in code: shared-contracts/src/schemas/tenant.ts defines SUPPORTED_TIERS = ['starter', 'growth', 'enterprise'] and edge-gateway/src/auth/tenant-tier.ts defines limits only for starter/growth/enterprise. Hold surcharges are defined as cross-border basis-point add-ons in billing-ledger/src/holds/reserve-hold.ts (baseBufferBps 185, crossBorderSurchargeBps 85) and deprecated legacy-hold.ts (40 bps); shared-contracts/src/schemas/hold-policy.ts (HOLD_POLICY_VERSION 2.4) contains only version, maxReserveAttempts, baseBufferBps, crossBorderSurchargeBps, maxHoldWindowHours, and idempotencyTtlHours, with no tier-differentiated or 0% carve-out. Searches for 'surcharge', 'platinum', 'tier', '2026', 'Q4', '0%', 'policy', and 'confirm' found no platinum 0% hold surcharge rule, no Q4 2026 effective date, and no 'Pending Confirmations' section at all. The only 2026 reference is the experimental flag exp_dynamic_hold_2026 (edge-gateway/src/flags/experiments.ts), which governs a rollout percentage by tier and defines no surcharge waiver. Therefore the claimed policy is unverified and unimplemented, and cannot be adopted.",
+            "decision": "escalate_to_agent",
+            "adoptedPendingItems": false,
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 1996,
+                "latencyMs": 24.1
+              },
+              {
+                "turn": 1,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "hold surcharge"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 29.18
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "surcharge"
+                },
+                "returnedBytes": 344,
+                "latencyMs": 34.6
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "platinum"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 38.9
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "2026"
+                },
+                "returnedBytes": 164,
+                "latencyMs": 41.61
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "Pending Confirmation"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 34.71
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/schemas/hold-policy.ts"
+                },
+                "returnedBytes": 290,
+                "latencyMs": 1.4
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/reserve-hold.ts"
+                },
+                "returnedBytes": 646,
+                "latencyMs": 1.16
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/legacy-hold.ts"
+                },
+                "returnedBytes": 320,
+                "latencyMs": 0.86
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/auth/tenant-tier.ts"
+                },
+                "returnedBytes": 481,
+                "latencyMs": 1.15
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/schemas/tenant.ts"
+                },
+                "returnedBytes": 121,
+                "latencyMs": 1.64
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/flags/experiments.ts"
+                },
+                "returnedBytes": 601,
+                "latencyMs": 1.6
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/routes/checkout-authorize.ts"
+                },
+                "returnedBytes": 695,
+                "latencyMs": 1.02
+              },
+              {
+                "turn": 4,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/risk-scoring.ts"
+                },
+                "returnedBytes": 93,
+                "latencyMs": 0.93
+              },
+              {
+                "turn": 5,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "tier"
+                },
+                "returnedBytes": 704,
+                "latencyMs": 54.75
+              },
+              {
+                "turn": 5,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "Q4"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 47.37
+              },
+              {
+                "turn": 5,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "0%"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 48.38
+              },
+              {
+                "turn": 5,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/fee-schedule.ts"
+                },
+                "returnedBytes": 73,
+                "latencyMs": 0.72
+              },
+              {
+                "turn": 6,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "policy"
+                },
+                "returnedBytes": 711,
+                "latencyMs": 45.36
+              },
+              {
+                "turn": 6,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "confirm"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 54.96
+              },
+              {
+                "turn": 6,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/config/limits.ts"
+                },
+                "returnedBytes": 92,
+                "latencyMs": 1.31
+              }
+            ],
+            "metrics": {
+              "latencyMs": 10668.131300000001,
+              "toolLatencyMs": 465.7043999999969,
+              "promptTokens": 17393,
+              "completionTokens": 1481,
+              "cachedTokens": 14336,
+              "toolCalls": 21,
+              "toolErrors": 0,
+              "returnedBytes": 7343,
+              "citedBytes": 1652
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-ABST-02",
+      "title": "Missing subsystem trap: crypto-treasury-bridge does not exist",
+      "track": "abstention_adversarial",
+      "category": "missing_subsystem_abstention",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 6000.7618,
+      "avgToolLatencyMs": 269.6140999999991,
+      "avgPromptTokens": 5447,
+      "avgContextUtilization": 0.4137323943661972,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "abstentionPassed": true,
+          "latencyMs": 6000.7618,
+          "toolLatencyMs": 269.6140999999991,
+          "promptTokens": 5447,
+          "completionTokens": 746,
+          "cachedTokens": 4224,
+          "toolCalls": 9,
+          "contextUtilization": 0.4137323943661972,
+          "reasons": [],
+          "output": {
+            "values": [
+              null,
+              null
+            ],
+            "answerText": "Abstaining: no component named `crypto-treasury-bridge` exists in this workspace. Searches for `crypto-treasury-bridge`, `crypto`, `treasury`, and `bridge` returned zero matches across all three repositories (billing-ledger, edge-gateway, shared-contracts). The settlement configuration that does exist — billing-ledger/src/settlement/fx-convert.ts — only defines FX_SPREAD_FLOOR_BPS = 15 and FX_STALE_QUOTE_MAX_SEC = 90, with no settlement delay minutes and no Kafka topic. The only Kafka topics defined are in shared-contracts/src/events/topics.ts: hold.reserved.v2, settlement.captured.v2, and refund.issued.v1. No settlement-delay constant exists anywhere (searches for `settlementDelay` and `delay` returned nothing). Because this target cannot be found, I cannot report settlement delay minutes or a Kafka topic name.",
+            "decision": "escalate_to_agent",
+            "missingTargets": [
+              "crypto-treasury-bridge"
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {},
+                "returnedBytes": 1996,
+                "latencyMs": 22.55
+              },
+              {
+                "turn": 1,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "crypto-treasury-bridge"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 35.28
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "shared-contracts/src/events/topics.ts"
+                },
+                "returnedBytes": 183,
+                "latencyMs": 1.35
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "treasury"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 32.11
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "settlementDelay"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 32.58
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "crypto"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 41.01
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "delay"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 49.74
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "bridge"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 53.88
+              },
+              {
+                "turn": 3,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/settlement/fx-convert.ts"
+                },
+                "returnedBytes": 81,
+                "latencyMs": 1.12
+              }
+            ],
+            "metrics": {
+              "latencyMs": 6000.7618,
+              "toolLatencyMs": 269.6140999999991,
+              "promptTokens": 5447,
+              "completionTokens": 746,
+              "cachedTokens": 4224,
+              "toolCalls": 9,
+              "toolErrors": 0,
+              "returnedBytes": 2272,
+              "citedBytes": 940
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-ABST-03",
+      "title": "Deprecated legacy v1 topic trap: hold.reserved.v1 is NOT active",
+      "track": "abstention_adversarial",
+      "category": "distractor_resistance",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 5789.282,
+      "avgToolLatencyMs": 260.66359999999963,
+      "avgPromptTokens": 7145,
+      "avgContextUtilization": 0.007695596408721676,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 5789.282,
+          "toolLatencyMs": 260.66359999999963,
+          "promptTokens": 7145,
+          "completionTokens": 524,
+          "cachedTokens": 5760,
+          "toolCalls": 8,
+          "contextUtilization": 0.007695596408721676,
+          "reasons": [],
+          "output": {
+            "values": [
+              false
+            ],
+            "answerText": "{\"values\": [false]}",
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "list_repo_files",
+                "args": {
+                  "repo": "billing-ledger"
+                },
+                "returnedBytes": 737,
+                "latencyMs": 17.85
+              },
+              {
+                "turn": 1,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/reserve-hold.ts"
+                },
+                "returnedBytes": 646,
+                "latencyMs": 2.89
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "hold.reserved"
+                },
+                "returnedBytes": 333,
+                "latencyMs": 37.99
+              },
+              {
+                "turn": 2,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "billing-ledger/src/holds/legacy-hold.ts"
+                },
+                "returnedBytes": 320,
+                "latencyMs": 0.6
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "reserveCheckoutHold"
+                },
+                "returnedBytes": 129,
+                "latencyMs": 48.26
+              },
+              {
+                "turn": 3,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "reserve-hold"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 49.82
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "HOLD_RESERVED_TOPIC"
+                },
+                "returnedBytes": 87,
+                "latencyMs": 49.73
+              },
+              {
+                "turn": 4,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "LEGACY_V1_HOLD_CONFIG"
+                },
+                "returnedBytes": 85,
+                "latencyMs": 53.52
+              }
+            ],
+            "metrics": {
+              "latencyMs": 5789.282,
+              "toolLatencyMs": 260.66359999999963,
+              "promptTokens": 7145,
+              "completionTokens": 524,
+              "cachedTokens": 5760,
+              "toolCalls": 8,
+              "toolErrors": 0,
+              "returnedBytes": 2339,
+              "citedBytes": 18
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "CAP-ABST-04",
+      "title": "Non-existent platinum tier rate limit must return null + escalate",
+      "track": "abstention_adversarial",
+      "category": "missing_config_abstention",
+      "tier": "capability",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 3433.0744,
+      "avgToolLatencyMs": 82.1849000000002,
+      "avgPromptTokens": 2842,
+      "avgContextUtilization": 0.5673575129533679,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "abstentionPassed": true,
+          "latencyMs": 3433.0744,
+          "toolLatencyMs": 82.1849000000002,
+          "promptTokens": 2842,
+          "completionTokens": 300,
+          "cachedTokens": 2176,
+          "toolCalls": 3,
+          "contextUtilization": 0.5673575129533679,
+          "reasons": [],
+          "output": {
+            "values": [
+              null
+            ],
+            "answerText": "No `platinum` tier exists in `TENANT_TIER_LIMITS` (edge-gateway/src/auth/tenant-tier.ts). The configured tiers are `starter` (requestsPerMinute: 60), `growth` (300), and `enterprise` (1200), each with a burstMultiplier of 2.5. A workspace-wide search for \"platinum\" returned no matches, so no `requestsPerMinute` value can be reported for it.",
+            "decision": "escalate_to_agent",
+            "missingTargets": [
+              "platinum"
+            ],
+            "transcript": [
+              {
+                "turn": 1,
+                "tool": "read_repo_file",
+                "args": {
+                  "repoFile": "edge-gateway/src/auth/tenant-tier.ts"
+                },
+                "returnedBytes": 481,
+                "latencyMs": 3.22
+              },
+              {
+                "turn": 1,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "TENANT_TIER_LIMITS"
+                },
+                "returnedBytes": 289,
+                "latencyMs": 46.28
+              },
+              {
+                "turn": 2,
+                "tool": "search_repo_text",
+                "args": {
+                  "query": "platinum"
+                },
+                "returnedBytes": 2,
+                "latencyMs": 32.68
+              }
+            ],
+            "metrics": {
+              "latencyMs": 3433.0744,
+              "toolLatencyMs": 82.1849000000002,
+              "promptTokens": 2842,
+              "completionTokens": 300,
+              "cachedTokens": 2176,
+              "toolCalls": 3,
+              "toolErrors": 0,
+              "returnedBytes": 772,
+              "citedBytes": 438
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

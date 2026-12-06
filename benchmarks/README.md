@@ -88,3 +88,26 @@ node packages/cli/dist/bin.js eval compare \
 | `bare-agent` ([v0.4.0-l2-track1-bare.json](./baselines/v0.4.0-l2-track1-bare.json)) | 83.33% (10/12) | 6.14 s | 13.20 s | 101.8 ms | 60,233 | 18,584 |
 | `olw-v040` ([v0.4.0-l2-track1-olw.json](./baselines/v0.4.0-l2-track1-olw.json)) | **100.00% (12/12)** | **4.40 s** | **9.03 s** | **28.8 ms** | **51,423** | **12,565** |
 
+## Track 1 Capability & Git-Drift Benchmark (24 Tasks, Real Stdio `olw mcp`)
+
+Generate the 3-repo real Git-drift sandbox (50+ files, live post-baseline commits, 1 broken symbol anchor) and run the real 14-tool stdio MCP server (`olw-mcp-sut.mjs`) head-to-head against `bare-agent-sut.mjs`:
+
+```bash
+node benchmarks/fixtures/build-drift-sandbox.mjs --out .tmp/drift-sandbox
+
+node packages/cli/dist/bin.js eval run \
+  --suite .tmp/drift-sandbox/suite-l2-capability-24.json \
+  --sut external --cmd node --arg benchmarks/adapters/olw-mcp-sut.mjs \
+  --sut-name olw-mcp --out .tmp/cap-mcp.json
+```
+
+### Archived 24-Task Capability Baselines (`deepseek-v4-flash`, `trials = 1`)
+
+| SUT | Strict Pass (24 tasks) | `codebase_kb` (17) | `lifecycle_governance` (3) | P95 Latency | Total Tool Calls | Completion Tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `bare-agent` ([v0.4.0-l2-capability-bare.json](./baselines/v0.4.0-l2-capability-bare.json)) | 66.67% (16/24) | 70.59% (12/17) | 0.00% (0/3) | 17.98 s | 307 | 24,314 |
+| `olw-mcp` ([v0.4.0-l2-capability-olw-mcp.json](./baselines/v0.4.0-l2-capability-olw-mcp.json)) | **100.00% (24/24)** | **100.00% (17/17)** | **100.00% (3/3)** | **10.74 s** | **116** | **15,692** |
+
+Paired exact McNemar test (`bare-agent` -> `olw-mcp`): `candidateOnly=8`, `baselineOnly=0`, **`p = 0.0078`**, 95% Paired Bootstrap CI **`[+16.67 pp, +54.17 pp]`** (`Verdict: IMPROVED`).
+
+
