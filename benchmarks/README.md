@@ -160,6 +160,17 @@ All four SUTs share the identical isolated temporary workspace (`edit_repo_file`
 - **`hybrid-rag-rerank` -> `olw-mcp-auto`**: Avg Latency **`-5.05 s`** (`-23.4%`, 95% CI `[-7.32 s, -2.70 s]`, `improved`), Tool P50 **`3.0×` faster** (`1.96 s` vs `5.88 s`), Uncached Prompt Tokens **`-38.1%`**, Completion Tokens **`-16.1%`**, Context Utilization **`+2.13 pp`** (`[+1.36, +2.95]`, `improved`).
 - **`bm25-rag` -> `olw-mcp-auto`**: Uncached Prompt Tokens **`-43.9%`**, Completion Tokens **`-9.8%`**, Context Utilization **`+1.66 pp`** (`[+1.16, +2.14]`, `improved`).
 
+### Cross-Model Matrix Verification (`gpt-6-astra` via Responses API, `trials = 2`, 24 trials/SUT, 72 total trials)
+
+| SUT | Strict `pass@1` | Strict `pass^2` | Avg / P50 / P95 Latency | Tool P50 | Total Prompt Tokens | Uncached Prompt Tokens | Completion Tokens | Context Util |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `bare-agent` ([v0.6.0-l2-track1-code-repair-gpt6-astra-bare-t2.json](./baselines/v0.6.0-l2-track1-code-repair-gpt6-astra-bare-t2.json)) | 100.00% (24/24) | 100.00% (12/12) | 29.50 s / 30.22 s / 40.46 s | 1,885 ms | 981,810 | 111,858 | 15,554 | 2.10% |
+| `hybrid-rag-rerank` ([v0.6.0-l2-track1-code-repair-gpt6-astra-hybrid-rag-rerank-t2.json](./baselines/v0.6.0-l2-track1-code-repair-gpt6-astra-hybrid-rag-rerank-t2.json)) | 100.00% (24/24) | 100.00% (12/12) | **25.13 s** / **23.38 s** / 40.05 s | 2,925 ms | **391,704** | 106,279 | **14,576** | **4.21%** |
+| `olw-mcp --profile auto` ([v0.6.0-l2-track1-code-repair-gpt6-astra-olw-mcp-auto-t2.json](./baselines/v0.6.0-l2-track1-code-repair-gpt6-astra-olw-mcp-auto-t2.json)) | **100.00%** (24/24) | **100.00%** (12/12) | 26.65 s / 25.00 s / **36.61 s** | **1,448 ms** | 813,633 | **96,692** | 17,475 | 3.07% |
+
+- **`bare-agent` -> `olw-mcp-auto` (`gpt-6-astra`)**: Cuts Avg Latency **`-2.85 s`**, P50 **`-5.22 s`**, P95 **`-3.85 s`**, Total Prompt **`-17.1%`**, Uncached Prompt **`-13.6%`**, and improves Context Utilization **`+0.98 pp`** (`[+0.72, +1.23]`, `improved`).
+- **Engineering insight (`olw-mcp-auto` vs `hybrid-rag-rerank` on `gpt-6-astra`)**: While `olw-mcp-auto` feeds the **lowest uncached context** (`96,692` vs `106,279`) and achieves **`2.0×` faster Tool P50** (`1,448 ms` vs `2,925 ms`) and lower P95 latency (`36.61 s` vs `40.05 s`), its extra `discover -> read_scenes` turn repeats cached MCP tool schemas (`88%` cache hit, `814k` total vs `392k` for 2-tool RAG) — highlighting an actionable `v0.7.0` optimization (optional inline anchors on `discover_scenes`).
+
 ## Track 2 & Track 4 Analytical, Citation & Adversarial L2 (`trials = 3`)
 
 Suite: [l2-track2-track4-dev.json](./suites/l2-track2-track4-dev.json) (8 tasks: multi-page voucher sum, CSV/TSV join & multi-row sum, >14k long-doc tail, 2-char CJK `表一`/`附注`, missing-row `null`, spoofed `## Page 2 (p.2)` heading trap, non-existent vendor abstention).
@@ -234,6 +245,17 @@ OLW_MCP_PROFILE=auto node packages/cli/dist/bin.js eval run --suite .tmp/hard-bl
 
 - **Context Utilization (95% Paired Bootstrap CI)**: `olw-mcp-auto` significantly outperforms every baseline — vs `bare-agent` **`+1.25 pp`** (`[+0.44, +1.87]`), vs `bm25-rag` **`+2.00 pp`** (`[+1.25, +2.89]`), vs `hybrid-rag-rerank` **`+2.16 pp`** (`[+1.47, +3.03]`).
 - **Real Context & Reasoning Efficiency**: `olw-mcp-auto` cuts uncached prompt tokens by **`72.6%`–`78.5%`** (`3.65×`–`4.65×`) and completion tokens by **`38.3%`–`39.8%`** vs all three baselines while eliminating chunked-RAG framing failures (`0/3 -> 3/3` on `HARD-SPOOF-HEADING`).
+
+### Cross-Model Matrix Verification (`gpt-6-astra` via Responses API, `trials = 2`, 32 trials/SUT, 96 total trials)
+
+| SUT | Strict `pass@1` | Strict `pass^2` | Analytical (8) `pass^2` | P50 / P95 Latency | Tool P50 | Total Prompt Tokens | Uncached Prompt Tokens | Context Util |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `bare-agent` ([v0.6.0-l2-hard-blind-r1-gpt6-astra-bare-t2.json](./baselines/v0.6.0-l2-hard-blind-r1-gpt6-astra-bare-t2.json)) | 100.00% (32/32) | 100.00% (16/16) | 100.00% (8/8) | 15.02 s / 29.06 s | **47.1 ms** | **412,062** | 219,094 | 2.42% |
+| `hybrid-rag-rerank` ([v0.6.0-l2-hard-blind-r1-gpt6-astra-hybrid-rag-rerank-t2.json](./baselines/v0.6.0-l2-hard-blind-r1-gpt6-astra-hybrid-rag-rerank-t2.json)) | 96.88% (31/32) | 93.75% (15/16) | 87.50% (7/8) | **9.74 s** / 31.67 s | 1,715.9 ms | 712,177 | 280,676 | 2.28% |
+| `olw-mcp --profile auto` ([v0.6.0-l2-hard-blind-r1-gpt6-astra-olw-mcp-auto-t2.json](./baselines/v0.6.0-l2-hard-blind-r1-gpt6-astra-olw-mcp-auto-t2.json)) | 93.75% (30/32) | 93.75% (15/16) | **100.00%** (8/8) | 14.86 s / **28.51 s** | 105.5 ms | 488,284 | **59,162** | **5.29%** |
+
+- **Uncached Context & Utilization (`gpt-6-astra`)**: `olw-mcp-auto` cuts uncached prompt tokens by **`73.0%` (`3.70×`) vs `bare-agent`** and **`78.9%` (`4.74×`) vs `hybrid-rag-rerank`**, achieving statistically significant Context Utilization gains against both (`+2.87 pp`, `[+0.90, +4.83]` vs `bare-agent`; `+3.00 pp`, `[+0.90, +5.42]` vs `hybrid-rag-rerank`), with **`100%` Analytical + Multilingual `pass^2`** (while `hybrid-rag-rerank` still undercounted `HARD-TAB-SUM-ALL`).
+- **Actionable cross-model finding**: On `HARD-PROMPT-INJECTION`, `gpt-6-astra` strictly followed `v0.6.0`'s compact `evaluate_route_coverage` instruction (`escalate_to_agent => abstain`) without searching `pages` via `query_wiki_sql` first (`0/2` abstained). Raw runs are archived untouched, and the instruction wording is tracked for the next release.
 
 ## Track 5 Scale & Multilingual Stress Benchmark (`pnpm eval:scale`)
 

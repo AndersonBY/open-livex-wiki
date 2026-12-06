@@ -43,12 +43,83 @@ export function resolveApiConfig(requestedModel) {
     process.env.OPENAI_MODEL ||
     ""
   ).trim();
+  const apiMode = (process.env.OLW_EVAL_API_MODE || "chat").trim().toLowerCase();
+  if (apiMode !== "chat" && apiMode !== "responses") {
+    throw new Error(`Invalid OLW_EVAL_API_MODE="${apiMode}". Expected "chat" or "responses".`);
+  }
+  const reasoningEffort = (process.env.OLW_EVAL_REASONING_EFFORT || "low").trim().toLowerCase();
   if (!apiBase || !apiKey || !model) {
     throw new Error(
       "Missing LLM API config. Set OLW_EVAL_API_BASE (or OPENAI_BASE_URL), OLW_EVAL_API_KEY (or OPENAI_API_KEY), and OLW_EVAL_MODEL (or --model).",
     );
   }
-  return { apiBase: apiBase.replace(/\/+$/, ""), apiKey, model };
+  return { apiBase: apiBase.replace(/\/+$/, ""), apiKey, model, apiMode, reasoningEffort };
+}
+
+async function fetchJsonWithRetry(url, headers, body) {
+  let lastError;
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(90_000),
+      });
+      if (res.status === 429 || res.status >= 500) {
+        const retryAfterRaw = res.headers.get("retry-after");
+        const retryAfterSec = retryAfterRaw ? Number(retryAfterRaw) : Number.NaN;
+        const waitMs = Number.isFinite(retryAfterSec)
+          ? Math.min(35_000, Math.max(1500, retryAfterSec * 1000))
+          : Math.min(30_000, 2000 * attempt * attempt);
+        const detail = (await res.text()).slice(0, 300);
+        lastError = new Error(`HTTP ${res.status}: ${detail}`);
+        if (attempt < 5) {
+          await new Promise((r) => setTimeout(r, waitMs));
+          continue;
+        }
+        throw lastError;
+      }
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      }
+      return await res.json();
+    } catch (err) {
+      lastError = err;
+      if (attempt < 5) {
+        await new Promise((r) => setTimeout(r, 1500 * attempt));
+      }
+    }
+  }
+  throw lastError ?? new Error("LLM request failed");
+}
+
+function toResponsesTools(chatTools) {
+  return (chatTools ?? []).map((t) => {
+    if (t?.type === "function" && t.function) {
+      return {
+        type: "function",
+        name: t.function.name,
+        description: t.function.description ?? "",
+        parameters: t.function.parameters ?? { type: "object", properties: {} },
+      };
+    }
+    return t;
+  });
+}
+
+function extractResponsesText(outputItems) {
+  const parts = [];
+  for (const item of outputItems ?? []) {
+    if (item?.type === "message" && Array.isArray(item.content)) {
+      for (const block of item.content) {
+        if (typeof block?.text === "string") {
+          parts.push(block.text);
+        }
+      }
+    }
+  }
+  return parts.join("\n").trim();
 }
 
 export async function runAgentLoop({
@@ -59,14 +130,8 @@ export async function runAgentLoop({
   model: requestedModel,
   maxTurns = 10,
 }) {
-  const { apiBase, apiKey, model } = resolveApiConfig(requestedModel);
-  const url = `${apiBase}/chat/completions`;
+  const { apiBase, apiKey, model, apiMode, reasoningEffort } = resolveApiConfig(requestedModel);
   const sessionHeader = process.env.OLW_EVAL_SESSION_HEADER?.trim();
-
-  const messages = [
-    { role: "system", content: systemPrompt },
-    { role: "user", content: userPrompt },
-  ];
 
   let promptTokens = 0;
   let completionTokens = 0;
@@ -79,119 +144,208 @@ export async function runAgentLoop({
   const transcript = [];
   const t0 = performance.now();
 
-  for (let turn = 1; turn <= maxTurns; turn++) {
-    const forceFinal = turn === maxTurns;
-    if (forceFinal) {
-      messages.push({
-        role: "user",
-        content:
-          "Tool budget reached. Based strictly on the verified evidence already retrieved above, output ONLY the final valid JSON object requested (no markdown fences, no commentary).",
-      });
-    }
-    const headers = {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    };
-    if (sessionHeader) {
-      headers[sessionHeader] = crypto.randomUUID();
-    }
+  if (apiMode === "responses") {
+    const url = `${apiBase}/responses`;
+    const responsesTools = toResponsesTools(tools);
+    const input = [{ role: "user", content: userPrompt }];
 
-    const body = {
-      model,
-      messages,
-      temperature: 0,
-      max_tokens: 4096,
-      stream: false,
-      ...(forceFinal ? {} : { tools, tool_choice: "auto" }),
-    };
-
-    let data;
-    let lastError;
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      try {
-        const res = await fetch(url, {
-          method: "POST",
-          headers,
-          body: JSON.stringify(body),
-          signal: AbortSignal.timeout(90_000),
+    for (let turn = 1; turn <= maxTurns; turn++) {
+      const forceFinal = turn === maxTurns;
+      if (forceFinal) {
+        input.push({
+          role: "user",
+          content:
+            "Tool budget reached. Based strictly on the verified evidence already retrieved above, output ONLY the final valid JSON object requested (no markdown fences, no commentary).",
         });
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
-        }
-        data = await res.json();
+      }
+
+      const headers = {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+        "api-key": apiKey,
+      };
+      if (sessionHeader) {
+        headers[sessionHeader] = crypto.randomUUID();
+      }
+
+      const body = {
+        model,
+        instructions: systemPrompt,
+        input,
+        max_output_tokens: 4096,
+        ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
+        ...(forceFinal ? {} : { tools: responsesTools, tool_choice: "auto" }),
+      };
+
+      const data = await fetchJsonWithRetry(url, headers, body);
+
+      const usage = data.usage ?? {};
+      promptTokens += Number(usage.input_tokens ?? usage.prompt_tokens ?? 0);
+      completionTokens += Number(usage.output_tokens ?? usage.completion_tokens ?? 0);
+      cachedTokens += Number(
+        usage.input_tokens_details?.cached_tokens ??
+          usage.prompt_tokens_details?.cached_tokens ??
+          0,
+      );
+
+      const outputItems = Array.isArray(data.output) ? data.output : [];
+      const fcalls = outputItems.filter((item) => item?.type === "function_call");
+
+      if (fcalls.length === 0 || forceFinal) {
+        finalText =
+          typeof data.output_text === "string" && data.output_text.trim()
+            ? data.output_text
+            : extractResponsesText(outputItems);
         break;
-      } catch (err) {
-        lastError = err;
-        await new Promise((r) => setTimeout(r, 1200 * attempt));
       }
-    }
-    if (!data) {
-      throw lastError ?? new Error("LLM request failed");
-    }
 
-    const usage = data.usage ?? {};
-    promptTokens += Number(usage.prompt_tokens ?? 0);
-    completionTokens += Number(usage.completion_tokens ?? 0);
-    cachedTokens += Number(
-      usage.prompt_cache_hit_tokens ?? usage.prompt_tokens_details?.cached_tokens ?? 0,
-    );
-
-    const msg = data.choices?.[0]?.message ?? {};
-    const tcalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
-
-    if (tcalls.length === 0 || forceFinal) {
-      finalText = typeof msg.content === "string" ? msg.content : "";
-      break;
-    }
-
-    const assistantMsg = {
-      role: "assistant",
-      content: typeof msg.content === "string" ? msg.content : "",
-      tool_calls: tcalls,
-      ...(msg.reasoning_content !== undefined ? { reasoning_content: msg.reasoning_content } : {}),
-    };
-    messages.push(assistantMsg);
-
-    for (const call of tcalls) {
-      toolCalls += 1;
-      const fnName = call.function?.name ?? "";
-      let parsedArgs = {};
-      try {
-        parsedArgs = call.function?.arguments ? JSON.parse(call.function.arguments) : {};
-      } catch {
-        parsedArgs = {};
+      for (const item of outputItems) {
+        input.push(item);
       }
-      const tt0 = performance.now();
-      let toolOut;
-      let isError = false;
-      try {
-        toolOut = await executeTool(fnName, parsedArgs);
-      } catch (err) {
-        isError = true;
-        toolErrors += 1;
-        toolOut = JSON.stringify({
-          error: err instanceof Error ? err.message : String(err),
+
+      for (const call of fcalls) {
+        toolCalls += 1;
+        const fnName = call.name ?? "";
+        let parsedArgs = {};
+        try {
+          parsedArgs = call.arguments ? JSON.parse(call.arguments) : {};
+        } catch {
+          parsedArgs = {};
+        }
+        const tt0 = performance.now();
+        let toolOut;
+        let isError = false;
+        try {
+          toolOut = await executeTool(fnName, parsedArgs);
+        } catch (err) {
+          isError = true;
+          toolErrors += 1;
+          toolOut = JSON.stringify({
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+        const callMs = performance.now() - tt0;
+        toolLatencyMs += callMs;
+        const strOut = typeof toolOut === "string" ? toolOut : JSON.stringify(toolOut);
+        const bounded =
+          strOut.length > 12_000 ? `${strOut.slice(0, 12_000)}\n...[truncated]` : strOut;
+        const bytes = Buffer.byteLength(bounded, "utf8");
+        returnedBytes += bytes;
+        transcript.push({
+          turn,
+          tool: fnName,
+          args: parsedArgs,
+          returnedBytes: bytes,
+          latencyMs: Math.round(callMs * 100) / 100,
+          ...(isError ? { isError: true } : {}),
+        });
+        input.push({
+          type: "function_call_output",
+          call_id: call.call_id,
+          output: bounded,
         });
       }
-      const callMs = performance.now() - tt0;
-      toolLatencyMs += callMs;
-      const strOut = typeof toolOut === "string" ? toolOut : JSON.stringify(toolOut);
-      const bounded = strOut.length > 12_000 ? `${strOut.slice(0, 12_000)}\n...[truncated]` : strOut;
-      const bytes = Buffer.byteLength(bounded, "utf8");
-      returnedBytes += bytes;
-      transcript.push({
-        turn,
-        tool: fnName,
-        args: parsedArgs,
-        returnedBytes: bytes,
-        latencyMs: Math.round(callMs * 100) / 100,
-        ...(isError ? { isError: true } : {}),
-      });
-      messages.push({
-        role: "tool",
-        tool_call_id: call.id,
-        content: bounded,
-      });
+    }
+  } else {
+    const url = `${apiBase}/chat/completions`;
+    const messages = [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userPrompt },
+    ];
+
+    for (let turn = 1; turn <= maxTurns; turn++) {
+      const forceFinal = turn === maxTurns;
+      if (forceFinal) {
+        messages.push({
+          role: "user",
+          content:
+            "Tool budget reached. Based strictly on the verified evidence already retrieved above, output ONLY the final valid JSON object requested (no markdown fences, no commentary).",
+        });
+      }
+      const headers = {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      };
+      if (sessionHeader) {
+        headers[sessionHeader] = crypto.randomUUID();
+      }
+
+      const body = {
+        model,
+        messages,
+        temperature: 0,
+        max_tokens: 4096,
+        stream: false,
+        ...(forceFinal ? {} : { tools, tool_choice: "auto" }),
+      };
+
+      const data = await fetchJsonWithRetry(url, headers, body);
+
+      const usage = data.usage ?? {};
+      promptTokens += Number(usage.prompt_tokens ?? 0);
+      completionTokens += Number(usage.completion_tokens ?? 0);
+      cachedTokens += Number(
+        usage.prompt_cache_hit_tokens ?? usage.prompt_tokens_details?.cached_tokens ?? 0,
+      );
+
+      const msg = data.choices?.[0]?.message ?? {};
+      const tcalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+
+      if (tcalls.length === 0 || forceFinal) {
+        finalText = typeof msg.content === "string" ? msg.content : "";
+        break;
+      }
+
+      const assistantMsg = {
+        role: "assistant",
+        content: typeof msg.content === "string" ? msg.content : "",
+        tool_calls: tcalls,
+        ...(msg.reasoning_content !== undefined ? { reasoning_content: msg.reasoning_content } : {}),
+      };
+      messages.push(assistantMsg);
+
+      for (const call of tcalls) {
+        toolCalls += 1;
+        const fnName = call.function?.name ?? "";
+        let parsedArgs = {};
+        try {
+          parsedArgs = call.function?.arguments ? JSON.parse(call.function.arguments) : {};
+        } catch {
+          parsedArgs = {};
+        }
+        const tt0 = performance.now();
+        let toolOut;
+        let isError = false;
+        try {
+          toolOut = await executeTool(fnName, parsedArgs);
+        } catch (err) {
+          isError = true;
+          toolErrors += 1;
+          toolOut = JSON.stringify({
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+        const callMs = performance.now() - tt0;
+        toolLatencyMs += callMs;
+        const strOut = typeof toolOut === "string" ? toolOut : JSON.stringify(toolOut);
+        const bounded =
+          strOut.length > 12_000 ? `${strOut.slice(0, 12_000)}\n...[truncated]` : strOut;
+        const bytes = Buffer.byteLength(bounded, "utf8");
+        returnedBytes += bytes;
+        transcript.push({
+          turn,
+          tool: fnName,
+          args: parsedArgs,
+          returnedBytes: bytes,
+          latencyMs: Math.round(callMs * 100) / 100,
+          ...(isError ? { isError: true } : {}),
+        });
+        messages.push({
+          role: "tool",
+          tool_call_id: call.id,
+          content: bounded,
+        });
+      }
     }
   }
 

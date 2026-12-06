@@ -503,6 +503,24 @@ startup_timeout_sec = 60
 
 ---
 
+## 公开实证评测（`v0.6.0` 双模型矩阵）
+
+所有评测套件、标准协议适配器（`bare-agent`、`bm25-rag`、`hybrid-rag-rerank`、`olw-mcp --profile auto`）、随机语料生成器及原始归档快照均公开于 [`benchmarks/`](./benchmarks/README.md)，并统一附带配对 McNemar 检验与 10,000 次配对 Bootstrap 95% 置信区间：
+
+- **Track 1 多仓真实代码修复（4 仓 / 470 个 TypeScript 文件，12 道跨仓改代码 + 隐藏单测验收题）**：
+  - **`deepseek-flash`（`trials=3`，144 次试验）**：`olw-mcp-auto` 达成 **100.00% `pass^3`**（对比 `bare-agent` **75.00%**），平均耗时显著缩短 **`25.6%`**（`22.28 s -> 16.56 s`），Uncached 上下文下降 **`43.3%`**（`465k -> 264k`）；对比 `hybrid-rag-rerank`（本地 768 维向量 + 神经重排），平均耗时显著快 **`5.05 s`**、工具 P50 快 **`3.0 倍`**、Uncached 少 **`38.1%`**、上下文利用率显著高 **`1.88 倍`**（`4.54%` vs `2.41%`）。
+  - **`gpt-6-astra`（`trials=2`，72 次试验）**：`olw-mcp-auto` 保持 **100.00% `pass^2`**，同时取得**最低 Uncached 上下文（`96.7k`）**、最低 P95 延迟（**`36.61 s`**）、比 `hybrid-rag-rerank` 快 **`2.0 倍`** 的工具 P50，上下文利用率对比 `bare-agent` 显著提升 **`+0.98 pp`**。
+- **Track 2 & Track 4 企业级盲测分析与对抗集（`v0.6.0-blind-hard-r1`，183 KB：96 页凭证、1,298 行 CSV/TSV、32k 长文、中英跨语、伪造页眉、待确认项隔离）**：
+  - **`deepseek-flash`（`trials=3`，192 次试验）**：`olw-mcp-auto` 达成 **97.92% `pass@1` / 93.75% `pass^3`**（已完成 47/47 全过，1/48 上游超时），显著领先 `bare-agent`（**75.00%**）、`bm25-rag`（**87.50%**，伪造页眉 `0/3`）与 `hybrid-rag-rerank`（**81.25%**，伪造页眉 `0/3`）；Uncached 上下文比三方少 **`72.6%`–`78.5%`（`3.65×`–`4.65×`）**，输出 Token 少 **`38.3%`–`39.8%`**。
+  - **`gpt-6-astra`（`trials=2`，96 次试验）**：`olw-mcp-auto` 在全部 10 道分析与多语言题上达成 **100.00% `pass^2`**（总分 `93.75%`），Uncached 上下文比 `bare-agent` 少 **`3.70 倍`**、比 `hybrid-rag-rerank` 少 **`4.74 倍`**（`59.2k` vs `219.1k` / `280.7k`），上下文利用率达 **`5.29%`**（高出 **`2.2×`–`2.3×`**）。
+- **Track 5 规模与多语言确定性门禁（`pnpm eval:scale`，已接入 CI）**：
+  - **3,000 页中英日韩语料（1.39 MB）**：冷建库 `150.9 ms`、热打开 `8.5 ms`、FTS5 P95 `2.03 ms`（`100%` 召回）、2 字中文 `LIKE` P95 `9.69 ms`（`100%` 召回）、伪造页眉 `BLOCKED`。
+  - **500 场景依赖图**：3 跳反向依赖 P95 `1.38 ms`（`getRelations`）/ `2.59 ms`（SQL `WITH RECURSIVE`），`100%` 召回。
+
+完整对比表、配对统计置信区间、复现命令与原始基线快照详见 [`benchmarks/README.md`](./benchmarks/README.md)。
+
+---
+
 ## 交互式知识图谱可视化（`@open-livex-wiki/graph-ui`）
 
 运行 `olw graph serve --wiki ./my-team-wiki`（或通过 `olw graph build` 构建静态站点），即可直观探索整个业务知识网络：

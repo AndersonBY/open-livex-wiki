@@ -531,6 +531,24 @@ In v0.2.0, `olw eval route` also reports:
 
 ---
 
+## Empirical Benchmarks (`v0.6.0` Dual-Model Evaluation)
+
+All benchmark suites, adapters (`bare-agent`, `bm25-rag`, `hybrid-rag-rerank`, `olw-mcp --profile auto`), seeded corpus generators, and raw archived baselines live in [`benchmarks/`](./benchmarks/README.md) with paired McNemar & 10,000-resample Paired Bootstrap 95% CI reporting:
+
+- **Track 1 Multi-Repo Code Repair (4 repos / 470 TypeScript files, 12 cross-repo edit + hidden-test tasks)**:
+  - **`deepseek-flash` (`trials=3`, 144 trials)**: `olw-mcp-auto` achieves **100.00% `pass^3`** (vs `bare-agent` **75.00%**), cutting avg latency **`-25.6%`** (`22.28 s -> 16.56 s`), uncached prompt tokens **`-43.3%`** (`465k -> 264k`), and outperforming `hybrid-rag-rerank` in avg latency (**`-5.05 s`**, 95% CI `[-7.32, -2.70]`), tool P50 (**`3.0×` faster**), uncached context (**`-38.1%`**), and Context Utilization (**`4.54%` vs `2.41%`**).
+  - **`gpt-6-astra` (`trials=2`, 72 trials)**: `olw-mcp-auto` matches **100.00% `pass^2`** with the **lowest uncached prompt tokens (`96.7k`)**, lowest P95 latency (**`36.61 s`**), **`2.0×` faster tool P50** than `hybrid-rag-rerank`, and statistically significant Context Utilization gain over `bare-agent` (**`+0.98 pp`**).
+- **Track 2 & Track 4 Enterprise Analytical & Adversarial Blind Suite (`v0.6.0-blind-hard-r1`, 183 KB: 96-page register, 1,298 CSV/TSV rows, 32k manual, CN→EN clauses, spoofed headings, pending isolation)**:
+  - **`deepseek-flash` (`trials=3`, 192 trials)**: `olw-mcp-auto` reaches **97.92% `pass@1` / 93.75% `pass^3`** (47/47 completed trials passed; 1/48 API timeout) vs `bare-agent` **75.00%**, `bm25-rag` **87.50%** (spoof `0/3`), `hybrid-rag-rerank` **81.25%** (spoof `0/3`) — cutting **uncached prompt tokens by `72.6%`–`78.5%` (`3.65×`–`4.65×`)** and completion tokens by **`38.3%`–`39.8%`**.
+  - **`gpt-6-astra` (`trials=2`, 96 trials)**: `olw-mcp-auto` reaches **100.00% `pass^2`** on all Analytical & Multilingual tasks (`93.75%` overall) while cutting **uncached prompt tokens by `3.70×` vs `bare-agent` and `4.74×` vs `hybrid-rag-rerank`** (`59.2k` vs `219.1k` / `280.7k`) with **`5.29%` Context Utilization** (`2.2×`–`2.3×` higher).
+- **Track 5 Deterministic Scale & Multilingual Gate (`pnpm eval:scale`, enforced in CI)**:
+  - **3,000-page Latin+ZH+JA+KO corpus (1.39 MB)**: Cold SQL build `150.9 ms`, Warm open `8.5 ms`, FTS5 trigram P95 `2.03 ms` (`100%` recall), 2-char CJK `LIKE` P95 `9.69 ms` (`100%` recall), spoofed heading guard `BLOCKED`.
+  - **500-scene dependency graph**: 3-hop reverse traversal P95 `1.38 ms` (`getRelations`) / `2.59 ms` (SQL `WITH RECURSIVE`), `100%` recall.
+
+See [`benchmarks/README.md`](./benchmarks/README.md) for full tables, statistical CIs, reproduction commands, and archived JSON snapshots.
+
+---
+
 ## Interactive Knowledge Graph Viewer (`@open-livex-wiki/graph-ui`)
 
 Run `olw graph serve --wiki ./my-team-wiki` (or build a static site via `olw graph build`) to explore your knowledge base visually:
