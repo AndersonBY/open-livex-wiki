@@ -132,7 +132,7 @@ async function main() {
       userPrompt: req.task.prompt ?? req.task.title ?? req.task.id,
       tools: allTools,
       model: req.model,
-      maxTurns: 8,
+      maxTurns: 10,
       executeTool: async (name, args) => {
         if (hasRepos && name === "read_repo_file") {
           const target = resolveContainedRepoFile(reposRoot, args.repoFile);

@@ -57,7 +57,7 @@ export async function runAgentLoop({
   tools,
   executeTool,
   model: requestedModel,
-  maxTurns = 8,
+  maxTurns = 10,
 }) {
   const { apiBase, apiKey, model } = resolveApiConfig(requestedModel);
   const url = `${apiBase}/chat/completions`;
@@ -81,6 +81,13 @@ export async function runAgentLoop({
 
   for (let turn = 1; turn <= maxTurns; turn++) {
     const forceFinal = turn === maxTurns;
+    if (forceFinal) {
+      messages.push({
+        role: "user",
+        content:
+          "Tool budget reached. Based strictly on the verified evidence already retrieved above, output ONLY the final valid JSON object requested (no markdown fences, no commentary).",
+      });
+    }
     const headers = {
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`,
@@ -93,11 +100,9 @@ export async function runAgentLoop({
       model,
       messages,
       temperature: 0,
-      max_tokens: 2048,
+      max_tokens: 4096,
       stream: false,
-      ...(forceFinal
-        ? { response_format: { type: "json_object" } }
-        : { tools, tool_choice: "auto" }),
+      ...(forceFinal ? {} : { tools, tool_choice: "auto" }),
     };
 
     let data;

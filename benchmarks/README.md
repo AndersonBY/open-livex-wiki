@@ -134,6 +134,59 @@ Generated via `olw eval generate --preset analytical-ledger --seed v0.5.0-blind-
 | `olw-mcp` full 14 tools ([v0.5.0-l2-blind-r2-olw-mcp-t3.json](./baselines/v0.5.0-l2-blind-r2-olw-mcp-t3.json)) | 100.00% (5/5) | **9.80 s** | 150.0 ms | 43,083 | 50,142 | 2.68% |
 | `olw-mcp --profile auto` 8 tools ([v0.5.0-l2-blind-r2-olw-mcp-auto-t3.json](./baselines/v0.5.0-l2-blind-r2-olw-mcp-auto-t3.json)) | **100.00% (5/5)** | 10.55 s | **61.4 ms** | **23,665 (-45.1%)** | **40,614** | **3.58%** |
 
+## 4-Way Enterprise Blind Benchmark: `Bare Agent` vs `BM25 RAG` vs `Hybrid Vector+Rerank RAG` vs `OLW MCP` (`v0.6.0-blind-hard-r1`, `trials = 3`)
+
+Generate the 183 KB seeded enterprise analytical & adversarial corpus (96-page voucher register / 384 vouchers, 3 relational CSV/TSV tables / 1,298 rows grouped by district, 32k-char policy manual, bilingual CN→EN clauses, `Pending Confirmations` draft isolation, chunk-spanning spoofed `## Page 67` heading trap, and embedded prompt injection — with zero scene-path hints in prompts):
+
+```bash
+node benchmarks/fixtures/build-analytical-hard.mjs --seed v0.6.0-blind-hard-r1 --out .tmp/hard-blind-r1 --split holdout
+
+# 1. Bare Coding Agent (list/search/read)
+node packages/cli/dist/bin.js eval run --suite .tmp/hard-blind-r1/suite-l2-hard-16.json \
+  --sut external --cmd node --arg benchmarks/adapters/bare-agent-sut.mjs \
+  --sut-name bare-agent --trials 3 --out .tmp/blind-bare-t3.json
+
+# 2. Chunked BM25 RAG (zero external dependencies; bilingual Latin + CJK bigram tokenizer)
+OLW_RAG_MODE=bm25 node packages/cli/dist/bin.js eval run --suite .tmp/hard-blind-r1/suite-l2-hard-16.json \
+  --sut external --cmd node --arg benchmarks/adapters/chunked-rag-sut.mjs \
+  --sut-name bm25-rag --trials 3 --out .tmp/blind-bm25-t3.json
+
+# 3. Chunked Hybrid Vector + Neural Reranker RAG (any OpenAI /v1/embeddings + /v1/rerank endpoint)
+OLW_RAG_MODE=hybrid-rerank \
+OLW_EVAL_EMBEDDING_URL=http://127.0.0.1:8013/v1/embeddings \
+OLW_EVAL_RERANK_URL=http://127.0.0.1:8012/v1/rerank \
+node packages/cli/dist/bin.js eval run --suite .tmp/hard-blind-r1/suite-l2-hard-16.json \
+  --sut external --cmd node --arg benchmarks/adapters/chunked-rag-sut.mjs \
+  --sut-name hybrid-rag-rerank --trials 3 --out .tmp/blind-hybrid-rerank-t3.json
+
+# 4. OLW MCP (v0.6.0 capability-adaptive --profile auto)
+OLW_MCP_PROFILE=auto node packages/cli/dist/bin.js eval run --suite .tmp/hard-blind-r1/suite-l2-hard-16.json \
+  --sut external --cmd node --arg benchmarks/adapters/olw-mcp-sut.mjs \
+  --sut-name olw-mcp-auto --trials 3 --out .tmp/blind-olw-t3.json
+```
+
+### Archived Untouched Blind Baselines (`deepseek-v4-flash`, `trials = 3`, 48 trials/SUT, 192 total trials)
+
+| SUT | Strict `pass@1` | Strict `pass^3` | P50 / P95 Latency | Tool P50 | Total Prompt Tokens | Uncached Prompt Tokens | Completion Tokens | Context Util |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `bare-agent` ([v0.6.0-l2-hard-blind-r1-bare-t3.json](./baselines/v0.6.0-l2-hard-blind-r1-bare-t3.json)) | 87.50% (42/48) | 75.00% (12/16) | 11.71 s / 36.57 s | 91.7 ms | 2,326,277 | 704,133 | 90,897 | 1.78% |
+| `bm25-rag` ([v0.6.0-l2-hard-blind-r1-bm25-rag-t3.json](./baselines/v0.6.0-l2-hard-blind-r1-bm25-rag-t3.json)) | 91.67% (44/48) | 87.50% (14/16) | **4.94 s** / 32.31 s | **2.7 ms** | 2,559,908 | 821,796 | 88,697 | 1.00% |
+| `hybrid-rag-rerank` (768d Dense + Neural Rerank) ([v0.6.0-l2-hard-blind-r1-hybrid-rag-rerank-t3.json](./baselines/v0.6.0-l2-hard-blind-r1-hybrid-rag-rerank-t3.json)) | 89.58% (43/48) | 81.25% (13/16) | 10.85 s / 34.26 s | 3,829.9 ms | 2,775,702 | 897,056 | 90,933 | 0.85% |
+| `olw-mcp --profile auto` ([v0.6.0-l2-hard-blind-r1-olw-mcp-auto-t3.json](./baselines/v0.6.0-l2-hard-blind-r1-olw-mcp-auto-t3.json)) | **97.92%** (47/48*) | **93.75%** (15/16*) | 8.05 s / **19.09 s** | 123.2 ms | **1,644,026** | **192,770** | **54,719** | **2.94%** |
+
+### Task-Category Breakdown (`pass^3` / Uncached Prompt Tokens)
+
+| Category | `bare-agent` | `bm25-rag` | `hybrid-rag-rerank` | `olw-mcp --profile auto` |
+| --- | --- | --- | --- | --- |
+| Exhaustive Analytics (5 tasks: 96p ledger + 1,298 rows) | 4/5 (`301k`) | 4/5 (`446k`) | 4/5 (`459k`) | **5/5 (`79k`, 5.8× less)** |
+| Semantic / Cross-Lingual / CJK / Tail (5 tasks) | 4/5 (`150k`) | **5/5** (`80k`) | **5/5** (`119k`) | **5/5 (`47k`)** |
+| Adversarial / Framing / Abstention (6 tasks) | 4/6 (`253k`) | 5/6 (`295k`, spoof `0/3`) | 4/6 (`319k`, spoof `0/3`) | **5/6*** (`66k`, 4.8× less) |
+
+*Transparency note: All 47 completed trials of `olw-mcp-auto` passed (`47/47`, 0 wrong answers or citation errors); its single missed trial (`HARD-NONEXISTENT-ENTITY`, `2/3`) was an upstream API 120 s timeout (`bare-agent` similarly had 1/48 transient `fetch failed` on `HARD-CJK-SHORT`). Raw runs are archived untouched without cherry-picking.*
+
+- **Context Utilization (95% Paired Bootstrap CI)**: `olw-mcp-auto` significantly outperforms every baseline — vs `bare-agent` **`+1.25 pp`** (`[+0.44, +1.87]`), vs `bm25-rag` **`+2.00 pp`** (`[+1.25, +2.89]`), vs `hybrid-rag-rerank` **`+2.16 pp`** (`[+1.47, +3.03]`).
+- **Real Context & Reasoning Efficiency**: `olw-mcp-auto` cuts uncached prompt tokens by **`72.6%`–`78.5%`** (`3.65×`–`4.65×`) and completion tokens by **`38.3%`–`39.8%`** vs all three baselines while eliminating chunked-RAG framing failures (`0/3 -> 3/3` on `HARD-SPOOF-HEADING`).
+
 ## Track 5 Scale & Multilingual Stress Benchmark (`pnpm eval:scale`)
 
 Archived baseline: [v0.5.0-track5-scale.json](./baselines/v0.5.0-track5-scale.json) (Node `v25.9.0`, `win32-x64`, `seed=olw-scale-v1`, 15 query iterations/tier):
