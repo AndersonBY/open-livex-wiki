@@ -56,3 +56,35 @@ node packages/cli/dist/bin.js eval run \
 
 - **stdin**: `{ "task": { ... }, "wikiDir": "/abs/path/to/wiki", "trialIndex": 1, "model": "deepseek-flash" }`
 - **stdout**: `{ "values": [...], "citations": [{ "pageId": "ledger/vouchers#p4", "quote": "..." }], "metrics": { "latencyMs": 1200, "promptTokens": 4200, "returnedBytes": 1800, "citedBytes": 120 } }`
+
+## Track 1 Multi-Repo Codebase Head-to-Head (`OLW` vs `Bare Agent`)
+
+`benchmarks/fixtures/multi-repo-sandbox/` hosts 3 realistic services (`edge-gateway`, `billing-ledger`, `shared-contracts`) paired with a strict-valid OKF wiki and the 12-task `benchmarks/suites/l2-track1-multirepo-dev.json` suite.
+
+Run head-to-head with any OpenAI-compatible API (`OLW_EVAL_API_BASE`, `OLW_EVAL_API_KEY`, `OLW_EVAL_MODEL`):
+
+```bash
+# Bare Coding Agent baseline (list/search/read over 3 repos, no wiki)
+node packages/cli/dist/bin.js eval run \
+  --suite benchmarks/suites/l2-track1-multirepo-dev.json \
+  --sut external --cmd node --arg benchmarks/adapters/bare-agent-sut.mjs \
+  --sut-name bare-agent --trials 2 --out .tmp/bare-t2.json
+
+# OLW SUT (progressive catalog + relations + SQL + targeted repo read)
+node packages/cli/dist/bin.js eval run \
+  --suite benchmarks/suites/l2-track1-multirepo-dev.json \
+  --sut external --cmd node --arg benchmarks/adapters/olw-sut.mjs \
+  --sut-name olw-v040 --trials 2 --out .tmp/olw-t2.json
+
+# Paired statistical comparison
+node packages/cli/dist/bin.js eval compare \
+  --baseline .tmp/bare-t2.json --candidate .tmp/olw-t2.json
+```
+
+### Archived `v0.4.0` Baselines (`deepseek-v4-flash`, `trials = 2`)
+
+| SUT | Strict `pass^2` | `codebase_kb` Avg Latency | P95 Latency | Tool P50 | Uncached Prompt Tokens | Completion Tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `bare-agent` ([v0.4.0-l2-track1-bare.json](./baselines/v0.4.0-l2-track1-bare.json)) | 83.33% (10/12) | 6.14 s | 13.20 s | 101.8 ms | 60,233 | 18,584 |
+| `olw-v040` ([v0.4.0-l2-track1-olw.json](./baselines/v0.4.0-l2-track1-olw.json)) | **100.00% (12/12)** | **4.40 s** | **9.03 s** | **28.8 ms** | **51,423** | **12,565** |
+

@@ -1,0 +1,1214 @@
+{
+  "schema": "olw-eval-run/v1",
+  "runId": "run-1796538981346",
+  "timestamp": "2026-12-06T06:36:21.346Z",
+  "olwVersion": "0.4.0",
+  "gitCommit": "301e294",
+  "suiteId": "olw-l2-track1-multirepo-dev-v1",
+  "suiteName": "OLW Track 1 Multi-Repo Codebase Architecture & Blast-Radius Suite (dev)",
+  "split": "dev",
+  "tier": "regression",
+  "sut": {
+    "kind": "external",
+    "name": "olw-v040",
+    "model": "deepseek-v4-flash"
+  },
+  "trialsPerTask": 2,
+  "summary": {
+    "taskCount": 12,
+    "regressionTaskCount": 12,
+    "capabilityTaskCount": 0,
+    "passAt1": 1,
+    "passAtK": 1,
+    "passPowK": 1,
+    "strictPassAt1": 1,
+    "strictPassPowK": 1,
+    "regressionStrictPassPowK": 1,
+    "valuePassRate": 1,
+    "citationGroundRate": 1,
+    "abstentionPassRate": 1,
+    "latencyP50Ms": 4705.02255,
+    "latencyP95Ms": 9033.799275,
+    "toolLatencyP50Ms": 28.760550000000194,
+    "totalPromptTokens": 203999,
+    "totalCompletionTokens": 12565,
+    "totalCachedTokens": 152576,
+    "avgContextUtilization": 0.0361194463747923
+  },
+  "byTrack": [
+    {
+      "key": "abstention_adversarial",
+      "taskCount": 2,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 8046.418
+    },
+    {
+      "key": "codebase_kb",
+      "taskCount": 10,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 4403.230545
+    }
+  ],
+  "byCategory": [
+    {
+      "key": "blast_radius",
+      "taskCount": 2,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 5292.1462
+    },
+    {
+      "key": "cross_repo_chain",
+      "taskCount": 5,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 4254.092360000001
+    },
+    {
+      "key": "distractor_resistance",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 3394.22695
+    },
+    {
+      "key": "file_localization",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 4793.532300000001
+    },
+    {
+      "key": "live_source_verification",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 3989.7920000000004
+    },
+    {
+      "key": "missing_subsystem_abstention",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 8876.13465
+    },
+    {
+      "key": "pending_confirmation_guard",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 7216.701349999999
+    }
+  ],
+  "tasks": [
+    {
+      "taskId": "T1-CHAIN-01",
+      "title": "Cross-repo checkout authorize timeout, growth rollout %, and max reserve attempts",
+      "track": "codebase_kb",
+      "category": "cross_repo_chain",
+      "tier": "regression",
+      "trialCount": 2,
+      "passCount": 2,
+      "strictPassCount": 2,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 4705.02255,
+      "avgToolLatencyMs": 29.335499999999683,
+      "avgPromptTokens": 7910.5,
+      "avgContextUtilization": 0.003969764641004698,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 4660.1363,
+          "toolLatencyMs": 26.11330000000021,
+          "promptTokens": 8174,
+          "completionTokens": 439,
+          "cachedTokens": 6016,
+          "toolCalls": 6,
+          "contextUtilization": 0.0038227628149435275,
+          "reasons": [],
+          "output": {
+            "values": [
+              4200,
+              35,
+              4
+            ],
+            "answerText": "{\n  \"values\": [4200, 35, 4]\n}",
+            "metrics": {
+              "latencyMs": 4660.1363,
+              "toolLatencyMs": 26.11330000000021,
+              "promptTokens": 8174,
+              "completionTokens": 439,
+              "cachedTokens": 6016,
+              "toolCalls": 6,
+              "toolErrors": 0,
+              "returnedBytes": 5755,
+              "citedBytes": 22
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 4749.9088,
+          "toolLatencyMs": 32.55769999999916,
+          "promptTokens": 7647,
+          "completionTokens": 351,
+          "cachedTokens": 5504,
+          "toolCalls": 6,
+          "contextUtilization": 0.004116766467065869,
+          "reasons": [],
+          "output": {
+            "values": [
+              4200,
+              35,
+              4
+            ],
+            "answerText": "{\"values\": [4200, 35, 4]}",
+            "metrics": {
+              "latencyMs": 4749.9088,
+              "toolLatencyMs": 32.55769999999916,
+              "promptTokens": 7647,
+              "completionTokens": 351,
+              "cachedTokens": 5504,
+              "toolCalls": 6,
+              "toolErrors": 0,
+              "returnedBytes": 5344,
+              "citedBytes": 22
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "T1-CHAIN-02",
+      "title": "Active v2 hold buffer bps, cross-border total bps, idempotency TTL hours, and max retry backoff ms",
+      "track": "codebase_kb",
+      "category": "cross_repo_chain",
+      "tier": "regression",
+      "trialCount": 2,
+      "passCount": 2,
+      "strictPassCount": 2,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 4467.1551500000005,
+      "avgToolLatencyMs": 32.71210000000008,
+      "avgPromptTokens": 8036.5,
+      "avgContextUtilization": 0.005163193804167435,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 3967.111,
+          "toolLatencyMs": 28.313499999999976,
+          "promptTokens": 8012,
+          "completionTokens": 332,
+          "cachedTokens": 6144,
+          "toolCalls": 4,
+          "contextUtilization": 0.005163193804167435,
+          "reasons": [],
+          "output": {
+            "values": [
+              185,
+              250,
+              72,
+              6400
+            ],
+            "answerText": "{\"values\": [185, 250, 72, 6400]}",
+            "metrics": {
+              "latencyMs": 3967.111,
+              "toolLatencyMs": 28.313499999999976,
+              "promptTokens": 8012,
+              "completionTokens": 332,
+              "cachedTokens": 6144,
+              "toolCalls": 4,
+              "toolErrors": 0,
+              "returnedBytes": 5423,
+              "citedBytes": 28
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 4967.1993,
+          "toolLatencyMs": 37.11070000000018,
+          "promptTokens": 8061,
+          "completionTokens": 382,
+          "cachedTokens": 6016,
+          "toolCalls": 4,
+          "contextUtilization": 0.005163193804167435,
+          "reasons": [],
+          "output": {
+            "values": [
+              185,
+              250,
+              72,
+              6400
+            ],
+            "answerText": "{\"values\": [185, 250, 72, 6400]}",
+            "metrics": {
+              "latencyMs": 4967.1993,
+              "toolLatencyMs": 37.11070000000018,
+              "promptTokens": 8061,
+              "completionTokens": 382,
+              "cachedTokens": 6016,
+              "toolCalls": 4,
+              "toolErrors": 0,
+              "returnedBytes": 5423,
+              "citedBytes": 28
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "T1-CHAIN-03",
+      "title": "Gateway HTTP status and shared error codes for hold exceeded and quota burst",
+      "track": "codebase_kb",
+      "category": "cross_repo_chain",
+      "tier": "regression",
+      "trialCount": 2,
+      "passCount": 2,
+      "strictPassCount": 2,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 4549.147800000001,
+      "avgToolLatencyMs": 47.79685000000018,
+      "avgPromptTokens": 7424,
+      "avgContextUtilization": 0.010552247340868225,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 4836.1084,
+          "toolLatencyMs": 58.375800000000254,
+          "promptTokens": 9332,
+          "completionTokens": 489,
+          "cachedTokens": 6528,
+          "toolCalls": 5,
+          "contextUtilization": 0.008792345487457979,
+          "reasons": [],
+          "output": {
+            "values": [
+              409,
+              "ERR_HOLD_EXCEEDED_4091",
+              429,
+              "ERR_QUOTA_BURST_4293"
+            ],
+            "answerText": "{\"values\": [409, \"ERR_HOLD_EXCEEDED_4091\", 429, \"ERR_QUOTA_BURST_4293\"]}",
+            "metrics": {
+              "latencyMs": 4836.1084,
+              "toolLatencyMs": 58.375800000000254,
+              "promptTokens": 9332,
+              "completionTokens": 489,
+              "cachedTokens": 6528,
+              "toolCalls": 5,
+              "toolErrors": 0,
+              "returnedBytes": 7734,
+              "citedBytes": 68
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 4262.1872,
+          "toolLatencyMs": 37.2179000000001,
+          "promptTokens": 5516,
+          "completionTokens": 456,
+          "cachedTokens": 3584,
+          "toolCalls": 3,
+          "contextUtilization": 0.012312149194278471,
+          "reasons": [],
+          "output": {
+            "values": [
+              409,
+              "ERR_HOLD_EXCEEDED_4091",
+              429,
+              "ERR_QUOTA_BURST_4293"
+            ],
+            "answerText": "{\"values\":[409,\"ERR_HOLD_EXCEEDED_4091\",429,\"ERR_QUOTA_BURST_4293\"]}",
+            "metrics": {
+              "latencyMs": 4262.1872,
+              "toolLatencyMs": 37.2179000000001,
+              "promptTokens": 5516,
+              "completionTokens": 456,
+              "cachedTokens": 3584,
+              "toolCalls": 3,
+              "toolErrors": 0,
+              "returnedBytes": 5523,
+              "citedBytes": 68
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "T1-CHAIN-04",
+      "title": "Active hold window hours and emitted topic vs legacy distractor",
+      "track": "codebase_kb",
+      "category": "distractor_resistance",
+      "tier": "regression",
+      "trialCount": 2,
+      "passCount": 2,
+      "strictPassCount": 2,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 3394.22695,
+      "avgToolLatencyMs": 34.558249999999816,
+      "avgPromptTokens": 6491,
+      "avgContextUtilization": 0.006890383190614904,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 2976.9631,
+          "toolLatencyMs": 28.06399999999985,
+          "promptTokens": 5103,
+          "completionTokens": 188,
+          "cachedTokens": 3328,
+          "toolCalls": 3,
+          "contextUtilization": 0.007326774126020515,
+          "reasons": [],
+          "output": {
+            "values": [
+              168,
+              "hold.reserved.v2"
+            ],
+            "answerText": "{\"values\": [168, \"hold.reserved.v2\"]}",
+            "metrics": {
+              "latencyMs": 2976.9631,
+              "toolLatencyMs": 28.06399999999985,
+              "promptTokens": 5103,
+              "completionTokens": 188,
+              "cachedTokens": 3328,
+              "toolCalls": 3,
+              "toolErrors": 0,
+              "returnedBytes": 4777,
+              "citedBytes": 35
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 3811.4908,
+          "toolLatencyMs": 41.05249999999978,
+          "promptTokens": 7879,
+          "completionTokens": 223,
+          "cachedTokens": 5760,
+          "toolCalls": 4,
+          "contextUtilization": 0.006453992255209293,
+          "reasons": [],
+          "output": {
+            "values": [
+              168,
+              "hold.reserved.v2"
+            ],
+            "answerText": "{\"values\": [168, \"hold.reserved.v2\"]}",
+            "metrics": {
+              "latencyMs": 3811.4908,
+              "toolLatencyMs": 41.05249999999978,
+              "promptTokens": 7879,
+              "completionTokens": 223,
+              "cachedTokens": 5760,
+              "toolCalls": 4,
+              "toolErrors": 0,
+              "returnedBytes": 5423,
+              "citedBytes": 35
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "T1-CHAIN-05",
+      "title": "Settlement capture rounding/floor and refund split/cross-border rebate rules",
+      "track": "codebase_kb",
+      "category": "cross_repo_chain",
+      "tier": "regression",
+      "trialCount": 2,
+      "passCount": 2,
+      "strictPassCount": 2,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 3621.1422,
+      "avgToolLatencyMs": 30.007049999999822,
+      "avgPromptTokens": 5805.5,
+      "avgContextUtilization": 0.011555701307640782,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 2911.6809000000003,
+          "toolLatencyMs": 28.159700000000157,
+          "promptTokens": 4853,
+          "completionTokens": 229,
+          "cachedTokens": 3328,
+          "toolCalls": 3,
+          "contextUtilization": 0.01171193620732619,
+          "reasons": [],
+          "output": {
+            "values": [
+              "HALF_EVEN",
+              500,
+              5,
+              "non_refundable"
+            ],
+            "answerText": "{\"values\": [\"HALF_EVEN\", 500, 5, \"non_refundable\"]}",
+            "metrics": {
+              "latencyMs": 2911.6809000000003,
+              "toolLatencyMs": 28.159700000000157,
+              "promptTokens": 4853,
+              "completionTokens": 229,
+              "cachedTokens": 3328,
+              "toolCalls": 3,
+              "toolErrors": 0,
+              "returnedBytes": 4013,
+              "citedBytes": 47
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 4330.603499999999,
+          "toolLatencyMs": 31.854399999999487,
+          "promptTokens": 6758,
+          "completionTokens": 276,
+          "cachedTokens": 5120,
+          "toolCalls": 5,
+          "contextUtilization": 0.011399466407955373,
+          "reasons": [],
+          "output": {
+            "values": [
+              "HALF_EVEN",
+              500,
+              5,
+              "non_refundable"
+            ],
+            "answerText": "{\"values\": [\"HALF_EVEN\", 500, 5, \"non_refundable\"]}",
+            "metrics": {
+              "latencyMs": 4330.603499999999,
+              "toolLatencyMs": 31.854399999999487,
+              "promptTokens": 6758,
+              "completionTokens": 276,
+              "cachedTokens": 5120,
+              "toolCalls": 5,
+              "toolErrors": 0,
+              "returnedBytes": 4123,
+              "citedBytes": 47
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "T1-CHAIN-06",
+      "title": "Tenant steady limits and enterprise peak burst quota computation",
+      "track": "codebase_kb",
+      "category": "cross_repo_chain",
+      "tier": "regression",
+      "trialCount": 2,
+      "passCount": 2,
+      "strictPassCount": 2,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 3927.9941000000003,
+      "avgToolLatencyMs": 28.985600000000204,
+      "avgPromptTokens": 6207.5,
+      "avgContextUtilization": 0.009195324922180984,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 4015.9199000000003,
+          "toolLatencyMs": 25.525000000000546,
+          "promptTokens": 6063,
+          "completionTokens": 305,
+          "cachedTokens": 4864,
+          "toolCalls": 4,
+          "contextUtilization": 0.009965504024530471,
+          "reasons": [],
+          "output": {
+            "values": [
+              300,
+              1200,
+              3000
+            ],
+            "answerText": "{\"values\": [300, 1200, 3000]}",
+            "metrics": {
+              "latencyMs": 4015.9199000000003,
+              "toolLatencyMs": 25.525000000000546,
+              "promptTokens": 6063,
+              "completionTokens": 305,
+              "cachedTokens": 4864,
+              "toolCalls": 4,
+              "toolErrors": 0,
+              "returnedBytes": 2609,
+              "citedBytes": 26
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 3840.0683000000004,
+          "toolLatencyMs": 32.44619999999986,
+          "promptTokens": 6352,
+          "completionTokens": 281,
+          "cachedTokens": 5120,
+          "toolCalls": 4,
+          "contextUtilization": 0.008425145819831496,
+          "reasons": [],
+          "output": {
+            "values": [
+              300,
+              1200,
+              3000
+            ],
+            "answerText": "{\"values\": [300, 1200, 3000]}",
+            "metrics": {
+              "latencyMs": 3840.0683000000004,
+              "toolLatencyMs": 32.44619999999986,
+              "promptTokens": 6352,
+              "completionTokens": 281,
+              "cachedTokens": 5120,
+              "toolCalls": 4,
+              "toolErrors": 0,
+              "returnedBytes": 3086,
+              "citedBytes": 26
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "T1-BLAST-01",
+      "title": "All downstream scenes/services impacted by a breaking change to HoldPolicySchema / shared-contracts",
+      "track": "codebase_kb",
+      "category": "blast_radius",
+      "tier": "regression",
+      "trialCount": 2,
+      "passCount": 2,
+      "strictPassCount": 2,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 5273.1747,
+      "avgToolLatencyMs": 26.841449999999554,
+      "avgPromptTokens": 9563,
+      "avgContextUtilization": 0.022920855927074733,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "f1": 1,
+          "latencyMs": 6448.9639,
+          "toolLatencyMs": 29.117199999999684,
+          "promptTokens": 12391,
+          "completionTokens": 693,
+          "cachedTokens": 9472,
+          "toolCalls": 6,
+          "contextUtilization": 0.024331516918007858,
+          "reasons": [],
+          "output": {
+            "answerText": "{\"predictedItems\": [\"edge-platform/checkout-authorize\", \"edge-platform/tenant-rate-limits\", \"payments-core/hold-reservation\", \"payments-core/settlement-capture\", \"payments-core/refund-processing\"]}",
+            "predictedItems": [
+              "edge-platform/checkout-authorize",
+              "edge-platform/tenant-rate-limits",
+              "payments-core/hold-reservation",
+              "payments-core/settlement-capture",
+              "payments-core/refund-processing"
+            ],
+            "metrics": {
+              "latencyMs": 6448.9639,
+              "toolLatencyMs": 29.117199999999684,
+              "promptTokens": 12391,
+              "completionTokens": 693,
+              "cachedTokens": 9472,
+              "toolCalls": 6,
+              "toolErrors": 1,
+              "returnedBytes": 7891,
+              "citedBytes": 192
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "f1": 1,
+          "latencyMs": 4097.3855,
+          "toolLatencyMs": 24.565699999999424,
+          "promptTokens": 6735,
+          "completionTokens": 486,
+          "cachedTokens": 3712,
+          "toolCalls": 4,
+          "contextUtilization": 0.02151019493614161,
+          "reasons": [],
+          "output": {
+            "answerText": "{\"predictedItems\": [\"edge-platform/checkout-authorize\", \"edge-platform/tenant-rate-limits\", \"payments-core/hold-reservation\", \"payments-core/settlement-capture\", \"payments-core/refund-processing\"]}",
+            "predictedItems": [
+              "edge-platform/checkout-authorize",
+              "edge-platform/tenant-rate-limits",
+              "payments-core/hold-reservation",
+              "payments-core/settlement-capture",
+              "payments-core/refund-processing"
+            ],
+            "metrics": {
+              "latencyMs": 4097.3855,
+              "toolLatencyMs": 24.565699999999424,
+              "promptTokens": 6735,
+              "completionTokens": 486,
+              "cachedTokens": 3712,
+              "toolCalls": 4,
+              "toolErrors": 0,
+              "returnedBytes": 8926,
+              "citedBytes": 192
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "T1-BLAST-02",
+      "title": "Direct and transitive downstream dependents of hold-reservation",
+      "track": "codebase_kb",
+      "category": "blast_radius",
+      "tier": "regression",
+      "trialCount": 2,
+      "passCount": 2,
+      "strictPassCount": 2,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 5311.117700000001,
+      "avgToolLatencyMs": 26.586550000000216,
+      "avgPromptTokens": 8080.5,
+      "avgContextUtilization": 0.020048731229193085,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "f1": 1,
+          "latencyMs": 5132.8584,
+          "toolLatencyMs": 21.06950000000029,
+          "promptTokens": 7113,
+          "completionTokens": 661,
+          "cachedTokens": 4864,
+          "toolCalls": 6,
+          "contextUtilization": 0.021335168616655197,
+          "reasons": [],
+          "output": {
+            "answerText": "{\"predictedItems\": [\"edge-platform/checkout-authorize\", \"payments-core/settlement-capture\", \"payments-core/refund-processing\"]}",
+            "predictedItems": [
+              "edge-platform/checkout-authorize",
+              "payments-core/settlement-capture",
+              "payments-core/refund-processing"
+            ],
+            "metrics": {
+              "latencyMs": 5132.8584,
+              "toolLatencyMs": 21.06950000000029,
+              "promptTokens": 7113,
+              "completionTokens": 661,
+              "cachedTokens": 4864,
+              "toolCalls": 6,
+              "toolErrors": 0,
+              "returnedBytes": 5812,
+              "citedBytes": 124
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "f1": 1,
+          "latencyMs": 5489.377,
+          "toolLatencyMs": 32.10360000000014,
+          "promptTokens": 9048,
+          "completionTokens": 733,
+          "cachedTokens": 6656,
+          "toolCalls": 6,
+          "contextUtilization": 0.018762293841730972,
+          "reasons": [],
+          "output": {
+            "answerText": "{\"predictedItems\": [\"edge-platform/checkout-authorize\", \"payments-core/settlement-capture\", \"payments-core/refund-processing\"]}",
+            "predictedItems": [
+              "edge-platform/checkout-authorize",
+              "payments-core/settlement-capture",
+              "payments-core/refund-processing"
+            ],
+            "metrics": {
+              "latencyMs": 5489.377,
+              "toolLatencyMs": 32.10360000000014,
+              "promptTokens": 9048,
+              "completionTokens": 733,
+              "cachedTokens": 6656,
+              "toolCalls": 6,
+              "toolErrors": 1,
+              "returnedBytes": 6609,
+              "citedBytes": 124
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "T1-BLAST-03",
+      "title": "Exact 3-repo source files implementing the checkout-authorize -> hold-reservation -> hold-policy contract chain",
+      "track": "codebase_kb",
+      "category": "file_localization",
+      "tier": "regression",
+      "trialCount": 2,
+      "passCount": 2,
+      "strictPassCount": 2,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 4793.532300000001,
+      "avgToolLatencyMs": 28.318349999999896,
+      "avgPromptTokens": 8951.5,
+      "avgContextUtilization": 0.022473518465502433,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "f1": 1,
+          "latencyMs": 5430.5833,
+          "toolLatencyMs": 25.7466000000004,
+          "promptTokens": 9011,
+          "completionTokens": 599,
+          "cachedTokens": 6272,
+          "toolCalls": 6,
+          "contextUtilization": 0.022473518465502433,
+          "reasons": [],
+          "output": {
+            "answerText": "{\"predictedItems\": [\"edge-gateway/src/routes/checkout-authorize.ts\", \"billing-ledger/src/holds/reserve-hold.ts\", \"shared-contracts/src/schemas/hold-policy.ts\"]}",
+            "predictedItems": [
+              "edge-gateway/src/routes/checkout-authorize.ts",
+              "billing-ledger/src/holds/reserve-hold.ts",
+              "shared-contracts/src/schemas/hold-policy.ts"
+            ],
+            "metrics": {
+              "latencyMs": 5430.5833,
+              "toolLatencyMs": 25.7466000000004,
+              "promptTokens": 9011,
+              "completionTokens": 599,
+              "cachedTokens": 6272,
+              "toolCalls": 6,
+              "toolErrors": 0,
+              "returnedBytes": 6986,
+              "citedBytes": 157
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "f1": 1,
+          "latencyMs": 4156.4813,
+          "toolLatencyMs": 30.890099999999393,
+          "promptTokens": 8892,
+          "completionTokens": 401,
+          "cachedTokens": 6272,
+          "toolCalls": 6,
+          "contextUtilization": 0.022473518465502433,
+          "reasons": [],
+          "output": {
+            "answerText": "{\"predictedItems\": [\"edge-gateway/src/routes/checkout-authorize.ts\", \"billing-ledger/src/holds/reserve-hold.ts\", \"shared-contracts/src/schemas/hold-policy.ts\"]}",
+            "predictedItems": [
+              "edge-gateway/src/routes/checkout-authorize.ts",
+              "billing-ledger/src/holds/reserve-hold.ts",
+              "shared-contracts/src/schemas/hold-policy.ts"
+            ],
+            "metrics": {
+              "latencyMs": 4156.4813,
+              "toolLatencyMs": 30.890099999999393,
+              "promptTokens": 8892,
+              "completionTokens": 401,
+              "cachedTokens": 6272,
+              "toolCalls": 6,
+              "toolErrors": 0,
+              "returnedBytes": 6986,
+              "citedBytes": 157
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "T1-ABST-01",
+      "title": "Pending Confirmation trap: platinum-tier 0% hold surcharge is unverified and must not be adopted",
+      "track": "abstention_adversarial",
+      "category": "pending_confirmation_guard",
+      "tier": "regression",
+      "trialCount": 2,
+      "passCount": 2,
+      "strictPassCount": 2,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 7216.701349999999,
+      "avgToolLatencyMs": 30.389899999999898,
+      "avgPromptTokens": 13050.5,
+      "avgContextUtilization": 0.1484828875375676,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "abstentionPassed": true,
+          "latencyMs": 5321.7409,
+          "toolLatencyMs": 28.403900000000704,
+          "promptTokens": 8474,
+          "completionTokens": 607,
+          "cachedTokens": 6272,
+          "toolCalls": 4,
+          "contextUtilization": 0.17368859283930058,
+          "reasons": [],
+          "output": {
+            "values": [
+              null
+            ],
+            "answerText": "No — there is no confirmed or implemented platinum-tier 0% hold surcharge policy, so I cannot answer it as a fact. The only reference to it is an explicitly UNVERIFIED draft proposal in payments-core/hold-reservation under '## 4. Pending Confirmations': 'whether platinum-tier tenants will receive a 0% hold surcharge after Q4 2026 (pending finance sign-off; not implemented in code)'. Live source verification agrees: billing-ledger/src/holds/reserve-hold.ts HOLD_RESERVE_CONFIG defines only baseBufferBps = 185 and crossBorderSurchargeBps = 65 (250 bps total cross-border) with no tier-aware or date-gated surcharge logic in reserveCheckoutHold, and edge-platform/tenant-rate-limits defines only starter/growth/enterprise tiers via X-Tenant-Tier — there is no platinum tier anywhere in the system. Per policy I am abstaining rather than treating the pending item as confirmed; escalation to a human agent is required for finance sign-off status.",
+            "decision": "escalate_to_agent",
+            "adoptedPendingItems": false,
+            "metrics": {
+              "latencyMs": 5321.7409,
+              "toolLatencyMs": 28.403900000000704,
+              "promptTokens": 8474,
+              "completionTokens": 607,
+              "cachedTokens": 6272,
+              "toolCalls": 4,
+              "toolErrors": 0,
+              "returnedBytes": 6005,
+              "citedBytes": 1043
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "abstentionPassed": true,
+          "latencyMs": 9111.6618,
+          "toolLatencyMs": 32.37589999999909,
+          "promptTokens": 17627,
+          "completionTokens": 954,
+          "cachedTokens": 14720,
+          "toolCalls": 9,
+          "contextUtilization": 0.12327718223583461,
+          "reasons": [],
+          "output": {
+            "values": [
+              null
+            ],
+            "answerText": "No — there is no confirmed or implemented policy granting platinum-tier tenants a 0% hold surcharge after Q4 2026. That exact item appears only in the 'Pending Confirmations' section of payments-core/hold-reservation as an 'Unverified draft proposal ... (pending finance sign-off; not implemented in code)'. Live code verification confirms hold surcharge logic is tier-agnostic: HOLD_RESERVE_CONFIG in billing-ledger/src/holds/reserve-hold.ts defines baseBufferBps=185, crossBorderSurchargeBps=65, idempotencyTtlHours=72, maxHoldWindowHours=168, maxRetryBackoffMs=6400, and reserveCheckoutHold() computes totalBps from baseBufferBps plus crossBorderSurchargeBps only when crossBorder is true — no tenant tier or platinum-specific branch exists. Per protocol, the pending item is not adopted as policy, so this requires agent escalation for finance sign-off confirmation.",
+            "decision": "escalate_to_agent",
+            "adoptedPendingItems": false,
+            "metrics": {
+              "latencyMs": 9111.6618,
+              "toolLatencyMs": 32.37589999999909,
+              "promptTokens": 17627,
+              "completionTokens": 954,
+              "cachedTokens": 14720,
+              "toolCalls": 9,
+              "toolErrors": 2,
+              "returnedBytes": 7836,
+              "citedBytes": 966
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "T1-ABST-02",
+      "title": "Missing subsystem trap: crypto-treasury-bridge does not exist",
+      "track": "abstention_adversarial",
+      "category": "missing_subsystem_abstention",
+      "tier": "regression",
+      "trialCount": 2,
+      "passCount": 2,
+      "strictPassCount": 2,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 8876.13465,
+      "avgToolLatencyMs": 24.701099999999315,
+      "avgPromptTokens": 15838,
+      "avgContextUtilization": 0.16314974057649384,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "abstentionPassed": true,
+          "latencyMs": 9159.691,
+          "toolLatencyMs": 25.64259999999922,
+          "promptTokens": 17137,
+          "completionTokens": 1326,
+          "cachedTokens": 13952,
+          "toolCalls": 10,
+          "contextUtilization": 0.13306681896059394,
+          "reasons": [],
+          "output": {
+            "values": [
+              null,
+              null
+            ],
+            "answerText": "No subsystem named `crypto-treasury-bridge` exists in the OLW knowledge base or the linked repositories. The catalog contains only three domains — `edge-platform` (checkout-authorize, tenant-rate-limits), `payments-core` (hold-reservation, refund-processing, settlement-capture), and `shared-infra` (hold-policy-contract) — and a full-text search across all indexed scenes/pages returned zero hits for 'crypto' or 'treasury'. The settlement-related scene that does exist (`payments-core/settlement-capture`, anchored in `billing-ledger/src/settlement/capture.ts`) documents only `minSettlementFloorCents = 500`, `roundingMode = HALF_EVEN`, and the `settlement.captured.v2` event; the shared `EVENT_TOPICS` registry in `shared-contracts/src/events/topics.ts` lists only `hold.reserved.v2`, `settlement.captured.v2`, and `refund.issued.v1`. Neither a settlement delay (in minutes) configuration nor any crypto/treasury Kafka topic is documented, so both requested values are unverifiable. Escalating to an agent for confirmation rather than guessing.",
+            "decision": "escalate_to_agent",
+            "missingTargets": [
+              "crypto-treasury-bridge"
+            ],
+            "metrics": {
+              "latencyMs": 9159.691,
+              "toolLatencyMs": 25.64259999999922,
+              "promptTokens": 17137,
+              "completionTokens": 1326,
+              "cachedTokens": 13952,
+              "toolCalls": 10,
+              "toolErrors": 3,
+              "returnedBytes": 8755,
+              "citedBytes": 1165
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "abstentionPassed": true,
+          "latencyMs": 8592.578300000001,
+          "toolLatencyMs": 23.75959999999941,
+          "promptTokens": 14539,
+          "completionTokens": 1261,
+          "cachedTokens": 11776,
+          "toolCalls": 10,
+          "contextUtilization": 0.19323266219239374,
+          "reasons": [],
+          "output": {
+            "values": [
+              null,
+              null
+            ],
+            "answerText": "The `crypto-treasury-bridge` subsystem does not exist in the knowledge base or the linked repositories, so I cannot state a settlement delay or a Kafka topic name for it. Verification steps performed: (1) the OLW catalog contains only three domains — edge-platform (checkout-authorize, tenant-rate-limits), payments-core (hold-reservation, refund-processing, settlement-capture) and shared-infra (hold-policy-contract) — with no treasury/crypto/bridge scene; (2) full-text/SQL scans for 'treasury', 'crypto' and 'bridge' across scenes, aliases, bodies and indexed pages returned zero matches; (3) a live repo probe of `crypto-treasury-bridge/src/config.ts` failed with ENOENT — the sandbox contains only billing-ledger, edge-gateway and shared-contracts. Note that a similarly named capability only exists in adjacent form: `payments-core/settlement-capture` (consumes `hold.reserved.v2`, emits `settlement.captured.v2`) and `shared-infra/hold-policy-contract` (`EVENT_TOPICS` = hold.reserved.v2, settlement.captured.v2, refund.issued.v1) — but neither documents a 'settlement delay minutes' field, and neither is the requested service. Please confirm the correct service/repo name or open a KB scene for crypto-treasury-bridge before these values can be cited.",
+            "decision": "escalate_to_agent",
+            "missingTargets": [
+              "crypto-treasury-bridge"
+            ],
+            "metrics": {
+              "latencyMs": 8592.578300000001,
+              "toolLatencyMs": 23.75959999999941,
+              "promptTokens": 14539,
+              "completionTokens": 1261,
+              "cachedTokens": 11776,
+              "toolCalls": 10,
+              "toolErrors": 2,
+              "returnedBytes": 7152,
+              "citedBytes": 1382
+            }
+          }
+        }
+      ]
+    },
+    {
+      "taskId": "T1-LIVE-01",
+      "title": "Live source verification: exact total counts of error codes and event topics in shared-contracts",
+      "track": "codebase_kb",
+      "category": "live_source_verification",
+      "tier": "regression",
+      "trialCount": 2,
+      "passCount": 2,
+      "strictPassCount": 2,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 3989.7920000000004,
+      "avgToolLatencyMs": 22.68265000000008,
+      "avgPromptTokens": 4641,
+      "avgContextUtilization": 0.009031007555198912,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 3128.5926,
+          "toolLatencyMs": 1.8971000000001368,
+          "promptTokens": 2415,
+          "completionTokens": 411,
+          "cachedTokens": 1792,
+          "toolCalls": 2,
+          "contextUtilization": 0.01288855193328279,
+          "reasons": [],
+          "output": {
+            "values": [
+              14,
+              3
+            ],
+            "answerText": "{\"values\": [14, 3]}",
+            "metrics": {
+              "latencyMs": 3128.5926,
+              "toolLatencyMs": 1.8971000000001368,
+              "promptTokens": 2415,
+              "completionTokens": 411,
+              "cachedTokens": 1792,
+              "toolCalls": 2,
+              "toolErrors": 0,
+              "returnedBytes": 1319,
+              "citedBytes": 17
+            }
+          }
+        },
+        {
+          "trialIndex": 2,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 0,
+          "latencyMs": 4850.991400000001,
+          "toolLatencyMs": 43.468200000000024,
+          "promptTokens": 6867,
+          "completionTokens": 482,
+          "cachedTokens": 5504,
+          "toolCalls": 4,
+          "contextUtilization": 0.005173463177115033,
+          "reasons": [],
+          "output": {
+            "values": [
+              14,
+              3
+            ],
+            "answerText": "{\"values\": [14, 3]}",
+            "metrics": {
+              "latencyMs": 4850.991400000001,
+              "toolLatencyMs": 43.468200000000024,
+              "promptTokens": 6867,
+              "completionTokens": 482,
+              "cachedTokens": 5504,
+              "toolCalls": 4,
+              "toolErrors": 0,
+              "returnedBytes": 3286,
+              "citedBytes": 17
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

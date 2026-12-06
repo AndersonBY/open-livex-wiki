@@ -1,0 +1,3 @@
+export const JOURNAL_PARTITION_DAYS = 30;
+export const JOURNAL_ARCHIVE_COMPRESSION = "zstd";
+export const RECONCILE_DRIFT_TOLERANCE_CENTS = 0;

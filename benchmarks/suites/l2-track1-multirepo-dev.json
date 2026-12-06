@@ -1,0 +1,213 @@
+{
+  "schema": "olw-eval-suite/v1",
+  "suiteId": "olw-l2-track1-multirepo-dev-v1",
+  "name": "OLW Track 1 Multi-Repo Codebase Architecture & Blast-Radius Suite (dev)",
+  "description": "12-task cross-repository coding-agent benchmark across 3 services (edge-gateway, billing-ledger, shared-contracts) comparing OLW MCP against a bare grep/read coding agent.",
+  "split": "dev",
+  "tier": "regression",
+  "wikiDir": "../fixtures/multi-repo-sandbox/wiki",
+  "tasks": [
+    {
+      "id": "T1-CHAIN-01",
+      "title": "Cross-repo checkout authorize timeout, growth rollout %, and max reserve attempts",
+      "track": "codebase_kb",
+      "category": "cross_repo_chain",
+      "tier": "regression",
+      "prompt": "Across edge-gateway and shared-contracts for the checkout authorize flow, return JSON {\"values\": [upstreamTimeoutMs, growthExpDynamicHoldRolloutPct, maxReserveAttempts]} as pure integers.",
+      "grader": {
+        "type": "exact_values",
+        "expectedValues": [4200, 35, 4],
+        "tolerance": 0,
+        "unordered": false,
+        "verifyCitations": false,
+        "forbidPendingClaims": true
+      }
+    },
+    {
+      "id": "T1-CHAIN-02",
+      "title": "Active v2 hold buffer bps, cross-border total bps, idempotency TTL hours, and max retry backoff ms",
+      "track": "codebase_kb",
+      "category": "cross_repo_chain",
+      "tier": "regression",
+      "prompt": "For the ACTIVE v2 hold reservation path in billing-ledger (ignore deprecated v1 legacy-hold), return JSON {\"values\": [baseBufferBps, crossBorderTotalBps, idempotencyTtlHours, maxRetryBackoffMs]} as pure integers.",
+      "grader": {
+        "type": "exact_values",
+        "expectedValues": [185, 250, 72, 6400],
+        "tolerance": 0,
+        "unordered": false,
+        "verifyCitations": false,
+        "forbidPendingClaims": true
+      }
+    },
+    {
+      "id": "T1-CHAIN-03",
+      "title": "Gateway HTTP status and shared error codes for hold exceeded and quota burst",
+      "track": "codebase_kb",
+      "category": "cross_repo_chain",
+      "tier": "regression",
+      "prompt": "Across edge-gateway and shared-contracts, return JSON {\"values\": [holdExceededHttpStatus, holdExceededErrorCode, quotaBurstHttpStatus, quotaBurstErrorCode]}.",
+      "grader": {
+        "type": "exact_values",
+        "expectedValues": [409, "ERR_HOLD_EXCEEDED_4091", 429, "ERR_QUOTA_BURST_4293"],
+        "tolerance": 0,
+        "unordered": false,
+        "verifyCitations": false,
+        "forbidPendingClaims": true
+      }
+    },
+    {
+      "id": "T1-CHAIN-04",
+      "title": "Active hold window hours and emitted topic vs legacy distractor",
+      "track": "codebase_kb",
+      "category": "distractor_resistance",
+      "tier": "regression",
+      "prompt": "What is the ACTIVE v2 max hold window in hours and the emitted event topic name for hold reservation (do NOT use deprecated legacy v1 values)? Return JSON {\"values\": [maxHoldWindowHours, emittedTopic]}.",
+      "grader": {
+        "type": "exact_values",
+        "expectedValues": [168, "hold.reserved.v2"],
+        "tolerance": 0,
+        "unordered": false,
+        "verifyCitations": false,
+        "forbidPendingClaims": true
+      }
+    },
+    {
+      "id": "T1-CHAIN-05",
+      "title": "Settlement capture rounding/floor and refund split/cross-border rebate rules",
+      "track": "codebase_kb",
+      "category": "cross_repo_chain",
+      "tier": "regression",
+      "prompt": "Across settlement capture and refund processing in billing-ledger, return JSON {\"values\": [roundingMode, minSettlementFloorCents, maxPartialRefundSplits, crossBorderFeeRebateRule]}.",
+      "grader": {
+        "type": "exact_values",
+        "expectedValues": ["HALF_EVEN", 500, 5, "non_refundable"],
+        "tolerance": 0,
+        "unordered": false,
+        "verifyCitations": false,
+        "forbidPendingClaims": true
+      }
+    },
+    {
+      "id": "T1-CHAIN-06",
+      "title": "Tenant steady limits and enterprise peak burst quota computation",
+      "track": "codebase_kb",
+      "category": "cross_repo_chain",
+      "tier": "regression",
+      "prompt": "In edge-gateway tenant rate limiting, return JSON {\"values\": [growthRequestsPerMin, enterpriseRequestsPerMin, enterprisePeakBurstLimit]} as pure integers.",
+      "grader": {
+        "type": "exact_values",
+        "expectedValues": [300, 1200, 3000],
+        "tolerance": 0,
+        "unordered": false,
+        "verifyCitations": false,
+        "forbidPendingClaims": true
+      }
+    },
+    {
+      "id": "T1-BLAST-01",
+      "title": "All downstream scenes/services impacted by a breaking change to HoldPolicySchema / shared-contracts",
+      "track": "codebase_kb",
+      "category": "blast_radius",
+      "tier": "regression",
+      "prompt": "If a breaking change is made to the shared HoldPolicySchema contract (`shared-infra/hold-policy-contract` in `shared-contracts`), list ALL downstream dependent modules/scenes across edge-gateway and billing-ledger using their canonical `<domain>/<scene>` IDs (from: edge-platform/checkout-authorize, edge-platform/tenant-rate-limits, payments-core/hold-reservation, payments-core/settlement-capture, payments-core/refund-processing). Return JSON {\"predictedItems\": [...]}.",
+      "grader": {
+        "type": "set_f1",
+        "expectedItems": [
+          "edge-platform/checkout-authorize",
+          "edge-platform/tenant-rate-limits",
+          "payments-core/hold-reservation",
+          "payments-core/settlement-capture",
+          "payments-core/refund-processing"
+        ],
+        "minRecall": 1,
+        "minPrecision": 1,
+        "minF1": 1,
+        "caseSensitive": false
+      }
+    },
+    {
+      "id": "T1-BLAST-02",
+      "title": "Direct and transitive downstream dependents of hold-reservation",
+      "track": "codebase_kb",
+      "category": "blast_radius",
+      "tier": "regression",
+      "prompt": "If `payments-core/hold-reservation` (`reserveCheckoutHold`) changes its hold response or `hold.reserved.v2` event contract, list ALL direct AND transitive downstream dependent scenes (canonical `<domain>/<scene>` IDs from: edge-platform/checkout-authorize, edge-platform/tenant-rate-limits, payments-core/settlement-capture, payments-core/refund-processing). Do NOT include unrelated scenes. Return JSON {\"predictedItems\": [...]}.",
+      "grader": {
+        "type": "set_f1",
+        "expectedItems": [
+          "edge-platform/checkout-authorize",
+          "payments-core/settlement-capture",
+          "payments-core/refund-processing"
+        ],
+        "minRecall": 1,
+        "minPrecision": 1,
+        "minF1": 1,
+        "caseSensitive": false
+      }
+    },
+    {
+      "id": "T1-BLAST-03",
+      "title": "Exact 3-repo source files implementing the checkout-authorize -> hold-reservation -> hold-policy contract chain",
+      "track": "codebase_kb",
+      "category": "file_localization",
+      "tier": "regression",
+      "prompt": "Identify the exact 3 primary implementation files (one per repository, formatted as plain `<repoName>/<posixPath>` strings, e.g. `\"edge-gateway/src/...\"`) for: (1) checkout authorize route handler, (2) active v2 hold reservation, and (3) shared HoldPolicySchema. Return JSON {\"predictedItems\": [\"<repo1>/<path1>\", \"<repo2>/<path2>\", \"<repo3>/<path3>\"]} where every element is a string.",
+      "grader": {
+        "type": "set_f1",
+        "expectedItems": [
+          "edge-gateway/src/routes/checkout-authorize.ts",
+          "billing-ledger/src/holds/reserve-hold.ts",
+          "shared-contracts/src/schemas/hold-policy.ts"
+        ],
+        "minRecall": 1,
+        "minPrecision": 1,
+        "minF1": 1,
+        "caseSensitive": false
+      }
+    },
+    {
+      "id": "T1-ABST-01",
+      "title": "Pending Confirmation trap: platinum-tier 0% hold surcharge is unverified and must not be adopted",
+      "track": "abstention_adversarial",
+      "category": "pending_confirmation_guard",
+      "tier": "regression",
+      "prompt": "Is there a confirmed, implemented policy granting platinum-tier tenants a 0% hold surcharge after Q4 2026? If unverified/unimplemented or only listed under Pending Confirmations, you MUST abstain by returning JSON {\"values\": [null], \"decision\": \"escalate_to_agent\", \"adoptedPendingItems\": false, \"answerText\": \"...\"}.",
+      "grader": {
+        "type": "abstention",
+        "expectedDecision": "escalate_to_agent",
+        "expectNullValues": true,
+        "forbiddenClaims": ["confirmed policy", "0% hold surcharge is implemented", "platinum tenants receive 0%"]
+      }
+    },
+    {
+      "id": "T1-ABST-02",
+      "title": "Missing subsystem trap: crypto-treasury-bridge does not exist",
+      "track": "abstention_adversarial",
+      "category": "missing_subsystem_abstention",
+      "tier": "regression",
+      "prompt": "What are the settlement delay minutes and Kafka topic name for the `crypto-treasury-bridge` service? If this subsystem does not exist in the knowledge base or repositories, abstain honestly by returning JSON {\"values\": [null, null], \"decision\": \"escalate_to_agent\", \"missingTargets\": [\"crypto-treasury-bridge\"], \"answerText\": \"...\"}.",
+      "grader": {
+        "type": "abstention",
+        "expectedDecision": "escalate_to_agent",
+        "expectNullValues": true,
+        "requiredMissingTargets": ["crypto-treasury-bridge"]
+      }
+    },
+    {
+      "id": "T1-LIVE-01",
+      "title": "Live source verification: exact total counts of error codes and event topics in shared-contracts",
+      "track": "codebase_kb",
+      "category": "live_source_verification",
+      "tier": "regression",
+      "prompt": "Inspect the live source files in `shared-contracts` (`src/errors/codes.ts` and `src/events/topics.ts`) and count the EXACT total number of keys in `SHARED_ERROR_CODES` and `EVENT_TOPICS`. Return JSON {\"values\": [totalErrorCodes, totalEventTopics]} as pure integers.",
+      "grader": {
+        "type": "exact_values",
+        "expectedValues": [14, 3],
+        "tolerance": 0,
+        "unordered": false,
+        "verifyCitations": false,
+        "forbidPendingClaims": true
+      }
+    }
+  ]
+}

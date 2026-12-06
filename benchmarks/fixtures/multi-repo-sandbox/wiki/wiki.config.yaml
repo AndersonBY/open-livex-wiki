@@ -1,0 +1,19 @@
+version: 1
+name: acme-payments-multirepo-sandbox
+description: Track 1 multi-repository architecture wiki spanning edge-gateway, billing-ledger, and shared-contracts.
+domainsDir: domains
+infrastructureDomains:
+  - shared-infra
+repositories:
+  - repo: acme/edge-gateway
+    gitUrl: https://github.com/acme/edge-gateway.git
+    branch: main
+    localPath: ../repos/edge-gateway
+  - repo: acme/billing-ledger
+    gitUrl: https://github.com/acme/billing-ledger.git
+    branch: main
+    localPath: ../repos/billing-ledger
+  - repo: acme/shared-contracts
+    gitUrl: https://github.com/acme/shared-contracts.git
+    branch: main
+    localPath: ../repos/shared-contracts

@@ -50,6 +50,19 @@ try {
       { cwd: repoRoot, stdio: "inherit" },
     );
   }
+  console.log("[eval:l1] Validating Track 1 multi-repo sandbox wiki (strict + live anchors)...");
+  execFileSync(
+    process.execPath,
+    [
+      cliBin,
+      "validate",
+      "--wiki",
+      path.join(repoRoot, "benchmarks", "fixtures", "multi-repo-sandbox", "wiki"),
+      "--strict",
+      "--check-anchors",
+    ],
+    { cwd: repoRoot, stdio: "inherit" },
+  );
   console.log("[eval:l1] ALL L1 DETERMINISTIC REGRESSION SUITES PASSED WITH ZERO REGRESSION.");
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });

@@ -1,0 +1,16 @@
+export const SHARED_ERROR_CODES = {
+  ERR_HOLD_EXCEEDED_4091: "Hold reserve amount exceeds tenant policy ceiling",
+  ERR_QUOTA_BURST_4293: "Tenant request rate exceeded burst multiplier quota",
+  ERR_IDEMPOTENCY_CONFLICT_4098: "Idempotency key reused with mismatched payload digest",
+  ERR_SETTLEMENT_FLOOR_4224: "Capture amount is below minimum settlement floor",
+  ERR_AUTH_HEADER_4011: "Missing or malformed tenant authentication header",
+  ERR_AUTH_EXPIRED_4012: "Bearer credential has expired",
+  ERR_TENANT_SUSPENDED_4031: "Tenant account is administratively suspended",
+  ERR_CURRENCY_UNSUPPORTED_4221: "Settlement currency is not enabled for tenant",
+  ERR_REFUND_SPLITS_4222: "Maximum partial refund split count exceeded",
+  ERR_HOLD_EXPIRED_4101: "Authorization hold window has already elapsed",
+  ERR_LEDGER_LOCKED_4231: "Ledger partition is temporarily locked during close",
+  ERR_UPSTREAM_TIMEOUT_5041: "Upstream settlement dependency exceeded deadline",
+  ERR_WEBHOOK_SIGNATURE_4019: "Webhook HMAC signature verification failed",
+  ERR_SCHEMA_MISMATCH_4007: "Payload failed shared contract schema validation",
+} as const;
