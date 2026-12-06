@@ -6,7 +6,7 @@ aliases:
   - publish-pipeline
   - version-bump
   - pack-verify
-summary: Seven-gate verification pipeline (including self-hosted docs/wiki anchor check), 6-manifest + 3-constant version sync, standalone tarball smoke check, and topological 5-package npm release.
+summary: Eight-gate verification pipeline (including self-hosted docs/wiki anchor check and L1 benchmark regression gate), 6-manifest + 3-constant version sync, standalone tarball smoke check, and topological 5-package npm release.
 maintainers:
   - AndersonBY
 confidence: 0.95
@@ -60,7 +60,7 @@ anchors:
 ## 3. Chain Details
 
 ### Chain 1: Mandatory Pre-Release Verification & Version Synchronization
-- Every release candidate must pass: `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm test`, `pnpm demo:verify`, `pnpm pack:verify`, and `olw validate --wiki docs/wiki --strict --check-anchors`.
+- Every release candidate must pass: `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm test`, `pnpm demo:verify`, `pnpm wiki:validate`, `pnpm eval:l1`, and `pnpm pack:verify`.
 - `pnpm version:bump <semver>` (`scripts/bump-version.mjs`) updates all 6 `package.json` manifests (`PACKAGE_JSON_PATHS`) plus the 3 hardcoded runtime version constants (`CLI_VERSION`, `MCP_PACKAGE_VERSION`, `EVAL_PACKAGE_VERSION`).
 
 ### Chain 2: Topological Tag-Triggered npm Release

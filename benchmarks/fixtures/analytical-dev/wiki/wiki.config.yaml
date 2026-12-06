@@ -1,0 +1,4 @@
+version: 1
+name: procedural-ledger-olw-dev-v1
+description: Procedurally generated anti-contamination eval wiki (seed=olw-dev-v1).
+domainsDir: domains

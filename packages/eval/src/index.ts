@@ -65,3 +65,97 @@ export type {
   ConsumptionTelemetrySummary,
   MismatchedSceneSummary,
 } from "./telemetry.js";
+
+export {
+  AbstentionGraderSchema,
+  CitationAssertionGraderSchema,
+  CoverageAssertionGraderSchema,
+  EVAL_RUN_SCHEMA_VERSION,
+  EVAL_SUITE_SCHEMA_VERSION,
+  EVAL_TRACKS,
+  EvalCitationInputSchema,
+  EvalGraderSchema,
+  EvalPredictionRecordSchema,
+  EvalPredictionsFileSchema,
+  EvalRouteRequestSchema,
+  EvalRunReportSchema,
+  EvalRunSummarySchema,
+  EvalScalarSchema,
+  EvalSliceSummarySchema,
+  EvalSplitSchema,
+  EvalSqlParamSchema,
+  EvalSuiteSchema,
+  EvalTaskSchema,
+  EvalTaskSummarySchema,
+  EvalTierSchema,
+  EvalTrackSchema,
+  EvalTrialMetricsSchema,
+  EvalTrialOutputSchema,
+  EvalTrialResultSchema,
+  ExactValuesGraderSchema,
+  parseEvalRunReport,
+  parseEvalSuite,
+  SetF1GraderSchema,
+  SqlAssertionGraderSchema,
+  ValidateAssertionGraderSchema,
+} from "./suite-schemas.js";
+export type {
+  EvalCitationInput,
+  EvalGrader,
+  EvalPredictionRecord,
+  EvalPredictionsFile,
+  EvalRouteRequest,
+  EvalRunReport,
+  EvalRunSummary,
+  EvalScalar,
+  EvalSliceSummary,
+  EvalSplit,
+  EvalSqlParam,
+  EvalSuite,
+  EvalTask,
+  EvalTaskSummary,
+  EvalTier,
+  EvalTrack,
+  EvalTrialMetrics,
+  EvalTrialOutput,
+  EvalTrialResult,
+} from "./suite-schemas.js";
+
+export { gradeEvalTask, type GraderRuntimeContext } from "./graders.js";
+
+export {
+  compareEvalRuns,
+  computeMcNemarTest,
+  computePairedBootstrapCI,
+  computePercentile,
+  formatEvalCompareMarkdown,
+} from "./stats.js";
+export type {
+  CompareEvalRunsOptions,
+  EvalComparisonReport,
+  EvalTaskDelta,
+  McNemarResult,
+  PairedBootstrapResult,
+} from "./stats.js";
+
+export {
+  createDeterministicSutAdapter,
+  createExternalCommandSutAdapter,
+  createPredictionsSutAdapter,
+  formatEvalRunMarkdown,
+  loadEvalSuiteFile,
+  runEvalSuite,
+} from "./runner.js";
+export type {
+  EvalSutAdapter,
+  EvalSutTrialContext,
+  ExternalCommandSutOptions,
+  RunEvalSuiteOptions,
+} from "./runner.js";
+
+export {
+  generateProceduralEvalSuite,
+  type GenerateProceduralSuiteOptions,
+  type GenerateProceduralSuiteResult,
+  type ProceduralPreset,
+} from "./generator.js";

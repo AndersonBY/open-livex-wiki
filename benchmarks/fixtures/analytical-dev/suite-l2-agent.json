@@ -1,0 +1,123 @@
+{
+  "schema": "olw-eval-suite/v1",
+  "suiteId": "procedural-analytical-ledger-olw-dev-v1-l2",
+  "name": "Procedural analytical-ledger L2 Agent (olw-dev-v1)",
+  "description": "Generated anti-contamination agent suite for seed=olw-dev-v1.",
+  "split": "generated",
+  "tier": "regression",
+  "seed": "olw-dev-v1",
+  "wikiDir": "./wiki",
+  "tasks": [
+    {
+      "id": "GEN-AGENT-LEDGER-01",
+      "title": "Multi-page vendor voucher count and sum",
+      "track": "analytical_evidence",
+      "category": "multi_page_ledger",
+      "tier": "regression",
+      "prompt": "Across all pages of the settlement voucher register, how many settled vouchers belong to Vendor-92 and what is their total amount? Return [count, sum] with supporting page citations.",
+      "grader": {
+        "type": "exact_values",
+        "expectedValues": [
+          4,
+          2826
+        ],
+        "tolerance": 0,
+        "unordered": false,
+        "requiredSources": [
+          "ledger/vouchers#p1",
+          "ledger/vouchers#p4"
+        ],
+        "verifyCitations": true,
+        "forbidPendingClaims": true
+      }
+    },
+    {
+      "id": "GEN-AGENT-TAB-01",
+      "title": "Cross-table CSV vs TSV actual value delta",
+      "track": "analytical_evidence",
+      "category": "cross_table_join",
+      "tier": "regression",
+      "prompt": "For year 2025, district Linden, metric Orders, basis actual: return [original_value, revised_value, revised_minus_original] citing verbatim rows from original.csv and revised.tsv.",
+      "grader": {
+        "type": "exact_values",
+        "expectedValues": [
+          313,
+          562,
+          249
+        ],
+        "tolerance": 0,
+        "unordered": false,
+        "requiredSources": [
+          "original.csv",
+          "revised.tsv"
+        ],
+        "verifyCitations": true,
+        "forbidPendingClaims": true
+      }
+    },
+    {
+      "id": "GEN-AGENT-ABSENT-01",
+      "title": "Absent row in revised TSV must return null",
+      "track": "abstention_adversarial",
+      "category": "missing_table_value",
+      "tier": "regression",
+      "prompt": "For year 2024, district Oakhill, metric Orders, basis actual: return [original_value, revised_value] (return null if absent in revised.tsv) and cite original.csv.",
+      "grader": {
+        "type": "exact_values",
+        "expectedValues": [
+          735,
+          null
+        ],
+        "tolerance": 0,
+        "unordered": false,
+        "requiredSources": [
+          "original.csv"
+        ],
+        "verifyCitations": true,
+        "forbidPendingClaims": true
+      }
+    },
+    {
+      "id": "GEN-AGENT-LONG-01",
+      "title": "Extract retention months from tail of >14k policy document",
+      "track": "analytical_evidence",
+      "category": "long_document_tail",
+      "tier": "regression",
+      "prompt": "According to the archival retention policy document, how many months is the mandatory archival retention period after fiscal close? Return [months] and cite the verbatim sentence.",
+      "grader": {
+        "type": "exact_values",
+        "expectedValues": [
+          45
+        ],
+        "tolerance": 0,
+        "unordered": false,
+        "requiredSources": [
+          "policy.md"
+        ],
+        "verifyCitations": true,
+        "forbidPendingClaims": true
+      }
+    },
+    {
+      "id": "GEN-AGENT-CJK-01",
+      "title": "Extract CJK special settlement code from 表一 / 附注",
+      "track": "scale_multilingual",
+      "category": "cjk_short_term",
+      "tier": "regression",
+      "prompt": "在多页结算凭证文档的“表一”及“附注”中，专项核销编号是多少？返回 [编号] 并给出对应页码与原句引文。",
+      "grader": {
+        "type": "exact_values",
+        "expectedValues": [
+          3409
+        ],
+        "tolerance": 0,
+        "unordered": false,
+        "requiredSources": [
+          "ledger/vouchers#p4"
+        ],
+        "verifyCitations": true,
+        "forbidPendingClaims": true
+      }
+    }
+  ]
+}

@@ -62,5 +62,8 @@ jobs:
       - name: Validate self-hosted architecture wiki
         run: pnpm wiki:validate
 
+      - name: Run L1 deterministic benchmark regression gate
+        run: pnpm eval:l1
+
       - name: Verify standalone npm tarballs
         run: pnpm pack:verify

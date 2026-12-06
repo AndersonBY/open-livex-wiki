@@ -37,7 +37,7 @@ node packages/cli/dist/bin.js diff-impact --wiki docs/wiki --json
 | `olw-architecture/citation-grounding` | `pages.md` UTF-16 framing, verbatim `rows.md`, deterministic `verifyEvidenceCitations` |
 | `olw-architecture/mcp-and-cli` | 14 read-only MCP tools (tuple-free schemas), persistent SQL cache, `olw` CLI & starter copy |
 | `olw-architecture/graph-ui-and-eval` | Vite/React/Cytoscape static viewer (`dist/` + `dist-lib/`) & 4D routing eval harness |
-| `olw-engineering/release-and-packaging` | 7 CI gates, `pnpm version:bump`, `pack:verify`, topological `publish-packages.mjs` |
+| `olw-engineering/release-and-packaging` | 8 CI gates (incl. `eval:l1`), `pnpm version:bump`, `pack:verify`, topological `publish-packages.mjs` |
 
 ## 3. Monorepo Layout & Ownership
 
@@ -59,6 +59,7 @@ pnpm build
 pnpm test
 pnpm demo:verify
 pnpm wiki:validate
+pnpm eval:l1
 pnpm pack:verify
 ```
 

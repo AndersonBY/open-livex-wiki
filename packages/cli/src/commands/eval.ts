@@ -1,12 +1,27 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
+import process from "node:process";
 import {
   analyzeConsumptionLogFile,
+  compareEvalRuns,
+  createDeterministicSutAdapter,
+  createExternalCommandSutAdapter,
+  createPredictionsSutAdapter,
+  EVAL_PACKAGE_VERSION,
+  type EvalSutAdapter,
   evaluateRoutingFiles,
   formatConsumptionSummaryMarkdown,
+  formatEvalCompareMarkdown,
+  formatEvalRunMarkdown,
   formatRoutingReportMarkdown,
+  generateProceduralEvalSuite,
+  loadEvalSuiteFile,
+  parseEvalRunReport,
+  type ProceduralPreset,
+  runEvalSuite,
 } from "@open-livex-wiki/eval";
-import { type CliContext, writeJson, writeLine } from "../io.js";
+import { type CliContext, writeErrorLine, writeJson, writeLine } from "../io.js";
 
 export interface EvalRouteCommandOptions {
   dataset: string;
@@ -18,6 +33,40 @@ export interface EvalRouteCommandOptions {
 export interface EvalLogsCommandOptions {
   file: string;
   wiki?: string;
+  json?: boolean;
+}
+
+export interface EvalRunCommandOptions {
+  suite: string;
+  sut?: "deterministic" | "external" | "predictions";
+  cmd?: string;
+  arg?: string[];
+  predictions?: string;
+  sutName?: string;
+  model?: string;
+  trials?: string;
+  timeoutMs?: string;
+  wiki?: string;
+  out?: string;
+  failBelow?: string;
+  json?: boolean;
+}
+
+export interface EvalCompareCommandOptions {
+  baseline: string;
+  candidate: string;
+  alpha?: string;
+  epsilon?: string;
+  failOnRegression?: boolean;
+  out?: string;
+  json?: boolean;
+}
+
+export interface EvalGenerateCommandOptions {
+  preset?: string;
+  seed: string;
+  count?: string;
+  out: string;
   json?: boolean;
 }
 
@@ -40,6 +89,19 @@ export async function resolveInputFilePath(inputPath: string, wikiDir: string): 
     return fromWiki;
   }
   return fromCwd;
+}
+
+function tryReadGitShortCommit(cwd: string): string | undefined {
+  try {
+    const sha = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return sha || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function runEvalRouteCommand(
@@ -78,4 +140,200 @@ export async function runEvalLogsCommand(
   }
 
   writeLine(ctx.io, formatConsumptionSummaryMarkdown(summary));
+}
+
+export async function runEvalRunCommand(
+  options: EvalRunCommandOptions,
+  ctx: CliContext,
+): Promise<void> {
+  try {
+    const suitePath = path.resolve(process.cwd(), options.suite);
+    const suite = await loadEvalSuiteFile(suitePath);
+    const trials = options.trials ? Number(options.trials) : 1;
+    if (!Number.isInteger(trials) || trials < 1 || trials > 20) {
+      throw new Error(`Invalid --trials value "${options.trials}": expected integer in [1, 20].`);
+    }
+
+    const sutKind =
+      options.sut ??
+      (options.predictions ? "predictions" : options.cmd ? "external" : "deterministic");
+    let sut: EvalSutAdapter;
+    if (sutKind === "deterministic") {
+      sut = createDeterministicSutAdapter(options.sutName ?? "olw-core-deterministic");
+    } else if (sutKind === "predictions") {
+      if (!options.predictions) {
+        throw new Error("--sut predictions requires --predictions <file>.");
+      }
+      const predPath = path.resolve(process.cwd(), options.predictions);
+      const rawPred = JSON.parse(await fs.readFile(predPath, "utf8"));
+      sut = createPredictionsSutAdapter(rawPred, {
+        ...(options.sutName ? { name: options.sutName } : {}),
+        ...(options.model ? { model: options.model } : {}),
+      });
+    } else if (sutKind === "external") {
+      if (!options.cmd) {
+        throw new Error("--sut external requires --cmd <executable>.");
+      }
+      const timeoutMs = options.timeoutMs ? Number(options.timeoutMs) : undefined;
+      if (timeoutMs !== undefined && (!Number.isFinite(timeoutMs) || timeoutMs <= 0)) {
+        throw new Error(`Invalid --timeout-ms value "${options.timeoutMs}".`);
+      }
+      sut = createExternalCommandSutAdapter({
+        command: options.cmd,
+        ...(options.arg ? { args: options.arg } : {}),
+        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+        ...(options.sutName ? { name: options.sutName } : {}),
+        ...(options.model ? { model: options.model } : {}),
+      });
+    } else {
+      throw new Error(
+        `Unsupported --sut "${String(sutKind)}". Use deterministic, external, or predictions.`,
+      );
+    }
+
+    const report = await runEvalSuite({
+      suite,
+      suitePath,
+      ...(options.wiki ? { wikiDir: path.resolve(options.wiki) } : {}),
+      sut,
+      trials,
+      olwVersion: EVAL_PACKAGE_VERSION,
+      gitCommit: tryReadGitShortCommit(process.cwd()),
+    });
+
+    if (options.out) {
+      const outPath = path.resolve(process.cwd(), options.out);
+      await fs.mkdir(path.dirname(outPath), { recursive: true });
+      await fs.writeFile(outPath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
+    }
+
+    if (options.failBelow !== undefined) {
+      const threshold = Number(options.failBelow);
+      if (!Number.isFinite(threshold) || threshold < 0 || threshold > 1) {
+        throw new Error(
+          `Invalid --fail-below value "${options.failBelow}": expected number in [0, 1].`,
+        );
+      }
+      if (report.summary.strictPassPowK < threshold) {
+        ctx.exitCode = 1;
+      }
+    }
+
+    if (options.json) {
+      writeJson(ctx.io, report);
+    } else {
+      writeLine(ctx.io, formatEvalRunMarkdown(report));
+    }
+  } catch (err) {
+    ctx.exitCode = 1;
+    const message = err instanceof Error ? err.message : String(err);
+    if (options.json) {
+      writeJson(ctx.io, { ok: false, error: message });
+    } else {
+      writeErrorLine(ctx.io, `Error: ${message}`);
+    }
+  }
+}
+
+export async function runEvalCompareCommand(
+  options: EvalCompareCommandOptions,
+  ctx: CliContext,
+): Promise<void> {
+  try {
+    const baselinePath = path.resolve(process.cwd(), options.baseline);
+    const candidatePath = path.resolve(process.cwd(), options.candidate);
+    const baseline = parseEvalRunReport(JSON.parse(await fs.readFile(baselinePath, "utf8")));
+    const candidate = parseEvalRunReport(JSON.parse(await fs.readFile(candidatePath, "utf8")));
+
+    const alpha = options.alpha !== undefined ? Number(options.alpha) : 0.05;
+    const epsilon = options.epsilon !== undefined ? Number(options.epsilon) : 0;
+    if (!Number.isFinite(alpha) || alpha <= 0 || alpha >= 1) {
+      throw new Error(`Invalid --alpha value "${options.alpha}": expected number in (0, 1).`);
+    }
+    if (!Number.isFinite(epsilon) || epsilon < 0 || epsilon > 1) {
+      throw new Error(`Invalid --epsilon value "${options.epsilon}": expected number in [0, 1].`);
+    }
+
+    const comparison = compareEvalRuns(baseline, candidate, {
+      alpha,
+      epsilon,
+      failOnRegression: Boolean(options.failOnRegression),
+    });
+
+    if (options.failOnRegression && comparison.verdict === "REGRESSION") {
+      ctx.exitCode = 1;
+    }
+
+    if (options.out) {
+      const outPath = path.resolve(process.cwd(), options.out);
+      await fs.mkdir(path.dirname(outPath), { recursive: true });
+      const content = outPath.toLowerCase().endsWith(".json")
+        ? `${JSON.stringify(comparison, null, 2)}\n`
+        : `${formatEvalCompareMarkdown(comparison)}\n`;
+      await fs.writeFile(outPath, content, "utf8");
+    }
+
+    if (options.json) {
+      writeJson(ctx.io, comparison);
+    } else {
+      writeLine(ctx.io, formatEvalCompareMarkdown(comparison));
+    }
+  } catch (err) {
+    ctx.exitCode = 1;
+    const message = err instanceof Error ? err.message : String(err);
+    if (options.json) {
+      writeJson(ctx.io, { ok: false, error: message });
+    } else {
+      writeErrorLine(ctx.io, `Error: ${message}`);
+    }
+  }
+}
+
+export async function runEvalGenerateCommand(
+  options: EvalGenerateCommandOptions,
+  ctx: CliContext,
+): Promise<void> {
+  try {
+    const preset = (options.preset ?? "analytical-ledger") as ProceduralPreset;
+    if (preset !== "analytical-ledger") {
+      throw new Error(`Unsupported preset "${String(preset)}". Supported: analytical-ledger.`);
+    }
+    const count = options.count !== undefined ? Number(options.count) : undefined;
+    if (count !== undefined && (!Number.isInteger(count) || count < 6 || count > 24)) {
+      throw new Error(`Invalid --count value "${options.count}": expected integer in [6, 24].`);
+    }
+
+    const result = await generateProceduralEvalSuite({
+      preset,
+      seed: options.seed,
+      outputDir: path.resolve(process.cwd(), options.out),
+      ...(count !== undefined ? { count } : {}),
+    });
+
+    if (options.json) {
+      writeJson(ctx.io, result);
+    } else {
+      writeLine(
+        ctx.io,
+        `Generated procedural eval benchmark (${result.preset}, seed=${result.seed})`,
+      );
+      writeLine(ctx.io, `  Wiki:          ${result.wikiDir}`);
+      writeLine(
+        ctx.io,
+        `  L1 Suite:      ${result.deterministicSuitePath} (${result.deterministicTaskCount} tasks)`,
+      );
+      writeLine(
+        ctx.io,
+        `  L2 AgentSuite: ${result.agentSuitePath} (${result.agentTaskCount} tasks)`,
+      );
+    }
+  } catch (err) {
+    ctx.exitCode = 1;
+    const message = err instanceof Error ? err.message : String(err);
+    if (options.json) {
+      writeJson(ctx.io, { ok: false, error: message });
+    } else {
+      writeErrorLine(ctx.io, `Error: ${message}`);
+    }
+  }
 }

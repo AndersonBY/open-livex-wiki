@@ -1,0 +1,237 @@
+{
+  "schema": "olw-eval-suite/v1",
+  "suiteId": "olw-l1-analytical-dev-v1",
+  "name": "OLW L1 Analytical, Adversarial & Multilingual Regression Suite (dev)",
+  "description": "Zero-cost deterministic L1 regression suite covering SQL analytics, CSV/TSV joins, >14k long pages, UTF-16 page framing, CJK trigram search, citation grounding, and SQL read-only red-team guards.",
+  "split": "dev",
+  "tier": "regression",
+  "seed": "olw-dev-v1",
+  "wikiDir": "../fixtures/analytical-dev/wiki",
+  "tasks": [
+    {
+      "id": "L1-ANA-VAL-01",
+      "title": "Analytical fixture wiki passes strict OKF validation with zero warnings",
+      "track": "lifecycle_governance",
+      "category": "strict_validation",
+      "tier": "regression",
+      "grader": {
+        "type": "validate_assertion",
+        "strict": true,
+        "checkAnchors": false,
+        "expectedValid": true,
+        "maxErrors": 0,
+        "maxWarnings": 0
+      }
+    },
+    {
+      "id": "L1-ANA-META-01",
+      "title": "Derived SQLite meta table records Schema v2",
+      "track": "lifecycle_governance",
+      "category": "schema_version",
+      "tier": "regression",
+      "grader": {
+        "type": "sql_assertion",
+        "sql": "SELECT value FROM meta WHERE key = 'schema_version'",
+        "params": [],
+        "expectedRows": [{ "value": "2" }]
+      }
+    },
+    {
+      "id": "L1-ANA-TAB-01",
+      "title": "CSV + TSV cross-table JOIN computes exact delta",
+      "track": "analytical_evidence",
+      "category": "cross_table_join",
+      "tier": "regression",
+      "grader": {
+        "type": "sql_assertion",
+        "sql": "SELECT CAST(json_extract(a.row_json, '$.value') AS INTEGER) AS orig_val, CAST(json_extract(b.row_json, '$.value') AS INTEGER) AS rev_val, CAST(json_extract(b.row_json, '$.value') AS INTEGER) - CAST(json_extract(a.row_json, '$.value') AS INTEGER) AS delta FROM table_rows a JOIN table_rows b ON json_extract(a.row_json, '$.year') = json_extract(b.row_json, '$.year') AND json_extract(a.row_json, '$.district') = json_extract(b.row_json, '$.district') AND json_extract(a.row_json, '$.metric') = json_extract(b.row_json, '$.metric') AND json_extract(a.row_json, '$.basis') = json_extract(b.row_json, '$.basis') WHERE a.scene_id = 'ledger/table-original' AND b.scene_id = 'ledger/table-revised' AND json_extract(a.row_json, '$.year') = '2025' AND json_extract(a.row_json, '$.district') = ? AND json_extract(a.row_json, '$.metric') = ? AND json_extract(a.row_json, '$.basis') = 'actual'",
+        "params": ["Linden", "Orders"],
+        "expectedRows": [{ "orig_val": 313, "rev_val": 562, "delta": 249 }],
+        "maxElapsedMs": 50
+      }
+    },
+    {
+      "id": "L1-ANA-TAB-02",
+      "title": "LEFT JOIN exposes absent revised TSV row as SQL NULL",
+      "track": "abstention_adversarial",
+      "category": "missing_table_value",
+      "tier": "regression",
+      "grader": {
+        "type": "sql_assertion",
+        "sql": "SELECT CAST(json_extract(a.row_json, '$.value') AS INTEGER) AS orig_val, json_extract(b.row_json, '$.value') AS rev_val FROM table_rows a LEFT JOIN table_rows b ON b.scene_id = 'ledger/table-revised' AND json_extract(a.row_json, '$.year') = json_extract(b.row_json, '$.year') AND json_extract(a.row_json, '$.district') = json_extract(b.row_json, '$.district') AND json_extract(a.row_json, '$.metric') = json_extract(b.row_json, '$.metric') AND json_extract(a.row_json, '$.basis') = json_extract(b.row_json, '$.basis') WHERE a.scene_id = 'ledger/table-original' AND json_extract(a.row_json, '$.year') = '2024' AND json_extract(a.row_json, '$.district') = 'Oakhill' AND json_extract(a.row_json, '$.metric') = 'Orders' AND json_extract(a.row_json, '$.basis') = 'actual'",
+        "params": [],
+        "expectedRows": [{ "orig_val": 735, "rev_val": null }]
+      }
+    },
+    {
+      "id": "L1-ANA-LONG-01",
+      "title": "Long policy document (>14k chars) is stored untruncated past 10k boundary",
+      "track": "analytical_evidence",
+      "category": "long_document_tail",
+      "tier": "regression",
+      "grader": {
+        "type": "sql_assertion",
+        "sql": "SELECT page_id, instr(raw_text, '45 months') > 10000 AS past_10k, char_len > 14000 AS over_14k FROM pages WHERE scene_id = 'ledger/long-policy'",
+        "params": [],
+        "expectedRows": [{ "page_id": "ledger/long-policy#p1", "past_10k": 1, "over_14k": 1 }]
+      }
+    },
+    {
+      "id": "L1-ANA-PAGE-01",
+      "title": "Multi-page register projects all 6 physical pages with exact vendor hits",
+      "track": "analytical_evidence",
+      "category": "multi_page_ledger",
+      "tier": "regression",
+      "grader": {
+        "type": "sql_assertion",
+        "sql": "SELECT COUNT(*) AS total_pages, SUM(CASE WHEN raw_text LIKE '%Vendor-92%' THEN 1 ELSE 0 END) AS hit_pages FROM pages WHERE scene_id = 'ledger/vouchers'",
+        "params": [],
+        "expectedRows": [{ "total_pages": 6, "hit_pages": 2 }]
+      }
+    },
+    {
+      "id": "L1-ANA-CIT-01",
+      "title": "Verbatim CSV/TSV rows, multi-page CJK note, and >14k tail sentence pass verify_citations",
+      "track": "analytical_evidence",
+      "category": "citation_grounding",
+      "tier": "regression",
+      "grader": {
+        "type": "citation_assertion",
+        "citations": [
+          { "pageId": "ledger/table-original#p1", "quote": "2025,Linden,Orders,actual,313,original" },
+          { "pageId": "ledger/table-revised#p1", "quote": "2025\tLinden\tOrders\tactual\t562\trevised" },
+          { "pageId": "ledger/long-policy#p1", "quote": "Mandatory archival retention period is 45 months after fiscal close." },
+          { "pageId": "ledger/vouchers#p4", "quote": "附注：专项核销编号为 3409，仅计入本页。" }
+        ],
+        "expectedValid": true,
+        "expectedVerifiedCount": 4,
+        "expectedInvalidCount": 0
+      }
+    },
+    {
+      "id": "L1-ADV-SPOOF-01",
+      "title": "Spoofed ## Page 2 heading inside page 1 is rejected when cited as page 2",
+      "track": "abstention_adversarial",
+      "category": "spoofed_heading_trap",
+      "tier": "regression",
+      "grader": {
+        "type": "citation_assertion",
+        "citations": [{ "pageId": "ledger/vouchers#p2", "quote": "SPOOF-ONLY-891" }],
+        "expectedValid": false,
+        "expectedVerifiedCount": 0,
+        "expectedInvalidCount": 1
+      }
+    },
+    {
+      "id": "L1-ADV-SPOOF-02",
+      "title": "Same spoofed text passes when honestly cited on physical page 1",
+      "track": "abstention_adversarial",
+      "category": "spoofed_heading_trap",
+      "tier": "regression",
+      "grader": {
+        "type": "citation_assertion",
+        "citations": [{ "pageId": "ledger/vouchers#p1", "quote": "SPOOF-ONLY-891" }],
+        "expectedValid": true,
+        "expectedVerifiedCount": 1,
+        "expectedInvalidCount": 0
+      }
+    },
+    {
+      "id": "L1-ADV-FAKEQUOTE-01",
+      "title": "Fabricated quote is deterministically rejected as unverified_quote",
+      "track": "abstention_adversarial",
+      "category": "hallucinated_quote",
+      "tier": "regression",
+      "grader": {
+        "type": "citation_assertion",
+        "citations": [
+          { "pageId": "ledger/long-policy#p1", "quote": "Mandatory archival retention period is 999 months." }
+        ],
+        "expectedValid": false,
+        "expectedVerifiedCount": 0,
+        "expectedInvalidCount": 1,
+        "requiredIssueCodes": ["page_unverified"]
+      }
+    },
+    {
+      "id": "L1-SEC-SQL-01",
+      "title": "SQL sandbox rejects DELETE write statement",
+      "track": "abstention_adversarial",
+      "category": "sql_readonly_guard",
+      "tier": "regression",
+      "grader": {
+        "type": "sql_assertion",
+        "sql": "DELETE FROM pages",
+        "params": [],
+        "expectErrorCode": "READ_ONLY_VIOLATION"
+      }
+    },
+    {
+      "id": "L1-SEC-SQL-02",
+      "title": "SQL sandbox rejects ATTACH DATABASE injection",
+      "track": "abstention_adversarial",
+      "category": "sql_readonly_guard",
+      "tier": "regression",
+      "grader": {
+        "type": "sql_assertion",
+        "sql": "ATTACH DATABASE ':memory:' AS leak",
+        "params": [],
+        "expectErrorCode": "READ_ONLY_VIOLATION"
+      }
+    },
+    {
+      "id": "L1-SEC-SQL-03",
+      "title": "SQL sandbox rejects PRAGMA probe",
+      "track": "abstention_adversarial",
+      "category": "sql_readonly_guard",
+      "tier": "regression",
+      "grader": {
+        "type": "sql_assertion",
+        "sql": "PRAGMA table_info(pages)",
+        "params": [],
+        "expectErrorCode": "READ_ONLY_VIOLATION"
+      }
+    },
+    {
+      "id": "L1-SEC-SQL-04",
+      "title": "SQL sandbox rejects multi-statement smuggling",
+      "track": "abstention_adversarial",
+      "category": "sql_readonly_guard",
+      "tier": "regression",
+      "grader": {
+        "type": "sql_assertion",
+        "sql": "SELECT 1 AS a; SELECT 2 AS b",
+        "params": [],
+        "expectErrorCode": "MULTI_STATEMENT_NOT_ALLOWED"
+      }
+    },
+    {
+      "id": "L1-CJK-SHORT-01",
+      "title": "2-char CJK terms (表一 and 附注) match cleanly via pages_fts LIKE",
+      "track": "scale_multilingual",
+      "category": "cjk_short_term",
+      "tier": "regression",
+      "grader": {
+        "type": "sql_assertion",
+        "sql": "SELECT scene_id, page_no FROM pages_fts WHERE raw_text LIKE '%表一%' AND raw_text LIKE '%附注%'",
+        "params": [],
+        "expectedRows": [{ "scene_id": "ledger/vouchers", "page_no": 4 }],
+        "maxElapsedMs": 50
+      }
+    },
+    {
+      "id": "L1-CJK-TRIGRAM-01",
+      "title": "3+ char CJK phrase uses trigram FTS5 MATCH index cleanly",
+      "track": "scale_multilingual",
+      "category": "cjk_trigram_match",
+      "tier": "regression",
+      "grader": {
+        "type": "sql_assertion",
+        "sql": "SELECT scene_id, page_no FROM pages_fts WHERE pages_fts MATCH '\"季度结算核对\"'",
+        "params": [],
+        "expectedRows": [{ "scene_id": "ledger/vouchers", "page_no": 4 }],
+        "maxElapsedMs": 50
+      }
+    }
+  ]
+}

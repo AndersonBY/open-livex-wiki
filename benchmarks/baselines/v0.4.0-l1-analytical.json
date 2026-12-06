@@ -1,0 +1,642 @@
+{
+  "schema": "olw-eval-run/v1",
+  "runId": "run-1796537642577",
+  "timestamp": "2026-12-06T06:14:02.577Z",
+  "olwVersion": "0.4.0",
+  "gitCommit": "96ebdeb",
+  "suiteId": "olw-l1-analytical-dev-v1",
+  "suiteName": "OLW L1 Analytical, Adversarial & Multilingual Regression Suite (dev)",
+  "split": "dev",
+  "tier": "regression",
+  "seed": "olw-dev-v1",
+  "sut": {
+    "kind": "deterministic",
+    "name": "olw-core-deterministic"
+  },
+  "trialsPerTask": 1,
+  "summary": {
+    "taskCount": 16,
+    "regressionTaskCount": 16,
+    "capabilityTaskCount": 0,
+    "passAt1": 1,
+    "passAtK": 1,
+    "passPowK": 1,
+    "strictPassAt1": 1,
+    "strictPassPowK": 1,
+    "regressionStrictPassPowK": 1,
+    "valuePassRate": 1,
+    "citationGroundRate": 1,
+    "abstentionPassRate": 1,
+    "latencyP50Ms": 0.166150000000016,
+    "latencyP95Ms": 3.531600000000026,
+    "toolLatencyP50Ms": 0.16445000000010168,
+    "totalPromptTokens": 0,
+    "totalCompletionTokens": 0,
+    "totalCachedTokens": 0
+  },
+  "byTrack": [
+    {
+      "key": "abstention_adversarial",
+      "taskCount": 8,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.10698749999997403
+    },
+    {
+      "key": "analytical_evidence",
+      "taskCount": 4,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 1.7337249999999926
+    },
+    {
+      "key": "lifecycle_governance",
+      "taskCount": 2,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 1.6888500000001159
+    },
+    {
+      "key": "scale_multilingual",
+      "taskCount": 2,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.24099999999998545
+    }
+  ],
+  "byCategory": [
+    {
+      "key": "citation_grounding",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 6.2111999999999625
+    },
+    {
+      "key": "cjk_short_term",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.3387000000000171
+    },
+    {
+      "key": "cjk_trigram_match",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.1432999999999538
+    },
+    {
+      "key": "cross_table_join",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.36210000000005493
+    },
+    {
+      "key": "hallucinated_quote",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.18239999999991596
+    },
+    {
+      "key": "long_document_tail",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.12249999999994543
+    },
+    {
+      "key": "missing_table_value",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.1595999999999549
+    },
+    {
+      "key": "multi_page_ledger",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.23910000000000764
+    },
+    {
+      "key": "schema_version",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.7393000000001848
+    },
+    {
+      "key": "spoofed_heading_trap",
+      "taskCount": 2,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.1502500000000282
+    },
+    {
+      "key": "sql_readonly_guard",
+      "taskCount": 4,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.05334999999996626
+    },
+    {
+      "key": "strict_validation",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 2.638400000000047
+    }
+  ],
+  "tasks": [
+    {
+      "taskId": "L1-ANA-VAL-01",
+      "title": "Analytical fixture wiki passes strict OKF validation with zero warnings",
+      "track": "lifecycle_governance",
+      "category": "strict_validation",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 2.638400000000047,
+      "avgToolLatencyMs": 2.638400000000047,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "latencyMs": 2.638400000000047,
+          "toolLatencyMs": 2.638400000000047,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-ANA-META-01",
+      "title": "Derived SQLite meta table records Schema v2",
+      "track": "lifecycle_governance",
+      "category": "schema_version",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.7393000000001848,
+      "avgToolLatencyMs": 0.44430000000011205,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "latencyMs": 0.7393000000001848,
+          "toolLatencyMs": 0.44430000000011205,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-ANA-TAB-01",
+      "title": "CSV + TSV cross-table JOIN computes exact delta",
+      "track": "analytical_evidence",
+      "category": "cross_table_join",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.36210000000005493,
+      "avgToolLatencyMs": 0.3523999999999887,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "latencyMs": 0.36210000000005493,
+          "toolLatencyMs": 0.3523999999999887,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-ANA-TAB-02",
+      "title": "LEFT JOIN exposes absent revised TSV row as SQL NULL",
+      "track": "abstention_adversarial",
+      "category": "missing_table_value",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.1595999999999549,
+      "avgToolLatencyMs": 0.15620000000012624,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "latencyMs": 0.1595999999999549,
+          "toolLatencyMs": 0.15620000000012624,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-ANA-LONG-01",
+      "title": "Long policy document (>14k chars) is stored untruncated past 10k boundary",
+      "track": "analytical_evidence",
+      "category": "long_document_tail",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.12249999999994543,
+      "avgToolLatencyMs": 0.11979999999994106,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "latencyMs": 0.12249999999994543,
+          "toolLatencyMs": 0.11979999999994106,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-ANA-PAGE-01",
+      "title": "Multi-page register projects all 6 physical pages with exact vendor hits",
+      "track": "analytical_evidence",
+      "category": "multi_page_ledger",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.23910000000000764,
+      "avgToolLatencyMs": 0.22689999999988686,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "latencyMs": 0.23910000000000764,
+          "toolLatencyMs": 0.22689999999988686,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-ANA-CIT-01",
+      "title": "Verbatim CSV/TSV rows, multi-page CJK note, and >14k tail sentence pass verify_citations",
+      "track": "analytical_evidence",
+      "category": "citation_grounding",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 6.2111999999999625,
+      "avgToolLatencyMs": 6.2111999999999625,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 4,
+          "citationTotalCount": 4,
+          "latencyMs": 6.2111999999999625,
+          "toolLatencyMs": 6.2111999999999625,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-ADV-SPOOF-01",
+      "title": "Spoofed ## Page 2 heading inside page 1 is rejected when cited as page 2",
+      "track": "abstention_adversarial",
+      "category": "spoofed_heading_trap",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.17270000000007713,
+      "avgToolLatencyMs": 0.17270000000007713,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 1,
+          "latencyMs": 0.17270000000007713,
+          "toolLatencyMs": 0.17270000000007713,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-ADV-SPOOF-02",
+      "title": "Same spoofed text passes when honestly cited on physical page 1",
+      "track": "abstention_adversarial",
+      "category": "spoofed_heading_trap",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.12779999999997926,
+      "avgToolLatencyMs": 0.12779999999997926,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 1,
+          "citationTotalCount": 1,
+          "latencyMs": 0.12779999999997926,
+          "toolLatencyMs": 0.12779999999997926,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-ADV-FAKEQUOTE-01",
+      "title": "Fabricated quote is deterministically rejected as unverified_quote",
+      "track": "abstention_adversarial",
+      "category": "hallucinated_quote",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.18239999999991596,
+      "avgToolLatencyMs": 0.18239999999991596,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 0,
+          "citationTotalCount": 1,
+          "latencyMs": 0.18239999999991596,
+          "toolLatencyMs": 0.18239999999991596,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-SEC-SQL-01",
+      "title": "SQL sandbox rejects DELETE write statement",
+      "track": "abstention_adversarial",
+      "category": "sql_readonly_guard",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.10429999999996653,
+      "avgToolLatencyMs": 0.10429999999996653,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "abstentionPassed": true,
+          "latencyMs": 0.10429999999996653,
+          "toolLatencyMs": 0.10429999999996653,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-SEC-SQL-02",
+      "title": "SQL sandbox rejects ATTACH DATABASE injection",
+      "track": "abstention_adversarial",
+      "category": "sql_readonly_guard",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.020999999999958163,
+      "avgToolLatencyMs": 0.020999999999958163,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "abstentionPassed": true,
+          "latencyMs": 0.020999999999958163,
+          "toolLatencyMs": 0.020999999999958163,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-SEC-SQL-03",
+      "title": "SQL sandbox rejects PRAGMA probe",
+      "track": "abstention_adversarial",
+      "category": "sql_readonly_guard",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.021500000000060027,
+      "avgToolLatencyMs": 0.021500000000060027,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "abstentionPassed": true,
+          "latencyMs": 0.021500000000060027,
+          "toolLatencyMs": 0.021500000000060027,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-SEC-SQL-04",
+      "title": "SQL sandbox rejects multi-statement smuggling",
+      "track": "abstention_adversarial",
+      "category": "sql_readonly_guard",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.06659999999988031,
+      "avgToolLatencyMs": 0.06659999999988031,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "abstentionPassed": true,
+          "latencyMs": 0.06659999999988031,
+          "toolLatencyMs": 0.06659999999988031,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-CJK-SHORT-01",
+      "title": "2-char CJK terms (表一 and 附注) match cleanly via pages_fts LIKE",
+      "track": "scale_multilingual",
+      "category": "cjk_short_term",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.3387000000000171,
+      "avgToolLatencyMs": 0.3330000000000837,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "latencyMs": 0.3387000000000171,
+          "toolLatencyMs": 0.3330000000000837,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-CJK-TRIGRAM-01",
+      "title": "3+ char CJK phrase uses trigram FTS5 MATCH index cleanly",
+      "track": "scale_multilingual",
+      "category": "cjk_trigram_match",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.1432999999999538,
+      "avgToolLatencyMs": 0.14059999999994943,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "latencyMs": 0.1432999999999538,
+          "toolLatencyMs": 0.14059999999994943,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    }
+  ]
+}

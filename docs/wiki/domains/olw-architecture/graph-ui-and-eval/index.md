@@ -42,6 +42,18 @@ anchors:
     file: packages/eval/src/index.ts
     symbol: analyzeConsumptionLogs
     kind: function
+  - repo: AndersonBY/open-livex-wiki
+    file: packages/eval/src/index.ts
+    symbol: runEvalSuite
+    kind: function
+  - repo: AndersonBY/open-livex-wiki
+    file: packages/eval/src/index.ts
+    symbol: compareEvalRuns
+    kind: function
+  - repo: AndersonBY/open-livex-wiki
+    file: packages/eval/src/index.ts
+    symbol: generateProceduralEvalSuite
+    kind: function
 ---
 
 ## 1. Business Background
@@ -58,9 +70,10 @@ anchors:
 - `packages/graph-ui` builds both the static Vite SPA (`dist/`) and the Node helper entry (`dist-lib/index.js` exporting `getGraphUiDistDir`) consumed by `packages/cli` (`olw graph build` / `olw graph serve`).
 - All browser code in `graph-ui` MUST import core types and helpers solely via `@open-livex-wiki/core/browser`, keeping the production Vite bundle completely free of Node built-ins.
 
-### Chain 2: 4D Routing Evaluation & Consumption Telemetry
-- `evaluateRouting` scores predictions across `domain`, `scene`, `repo`, and `chain` dimensions, partitioning tasks against the live wiki catalog into `fully_covered` vs `partially_uncovered` slices.
-- `analyzeConsumptionLogs` aggregates hit rates, adoption rates, and mismatch breakdowns into Markdown and JSON reports.
+### Chain 2: 4D Routing Evaluation, V2 Multi-Track Harness & Statistical Gating
+- `evaluateRouting` scores predictions across `domain`, `scene`, `repo`, and `chain` dimensions, partitioning tasks against the live wiki catalog into `fully_covered` vs `partially_uncovered` slices; `analyzeConsumptionLogs` aggregates telemetry.
+- `runEvalSuite` executes `olw-eval-suite/v1` benchmarks across 5 tracks using deterministic core graders, pre-recorded predictions, or agent-agnostic `external-cmd` stdin/stdout SUT adapters, computing `pass@1`, `pass@k`, `pass^k`, latency P50/P95, and context utilization.
+- `compareEvalRuns` runs exact/continuity-corrected paired McNemar tests and seeded paired bootstrap 95% confidence intervals against versioned baseline snapshots (`benchmarks/baselines/`), blocking CI on regressions (`pnpm eval:l1`); `generateProceduralEvalSuite` produces fresh anti-contamination seeded wikis and L1/L2 tasks.
 
 ## 4. Pending Confirmations
 

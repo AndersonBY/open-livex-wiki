@@ -1,0 +1,127 @@
+{
+  "schema": "olw-eval-suite/v1",
+  "suiteId": "olw-l1-codebase-selfhost-v1",
+  "name": "OLW L1 Self-Hosted Codebase KB Regression Suite (dev)",
+  "description": "Deterministic L1 regression suite executed directly against OLW's own self-hosted docs/wiki (live code anchors, recursive dependency graph, route coverage fast_path/escalate_to_agent, and SQL guardrails).",
+  "split": "dev",
+  "tier": "regression",
+  "wikiDir": "../../docs/wiki",
+  "tasks": [
+    {
+      "id": "L1-CODE-VAL-01",
+      "title": "Self-hosted docs/wiki passes strict validation with live code & symbol anchors",
+      "track": "lifecycle_governance",
+      "category": "strict_anchor_validation",
+      "tier": "regression",
+      "grader": {
+        "type": "validate_assertion",
+        "strict": true,
+        "checkAnchors": true,
+        "expectedValid": true,
+        "maxErrors": 0,
+        "maxWarnings": 0
+      }
+    },
+    {
+      "id": "L1-CODE-GRAPH-01",
+      "title": "WITH RECURSIVE traverses full dependency closure from release-and-packaging to core-contracts",
+      "track": "codebase_kb",
+      "category": "recursive_dependency_graph",
+      "tier": "regression",
+      "grader": {
+        "type": "sql_assertion",
+        "sql": "WITH RECURSIVE deps(id) AS (SELECT 'olw-engineering/release-and-packaging' UNION SELECT r.to_scene FROM relations r JOIN deps d ON r.from_scene = d.id WHERE r.edge_type = 'depends_on') SELECT COUNT(*) AS closure_size, SUM(CASE WHEN id = 'olw-architecture/core-contracts' THEN 1 ELSE 0 END) AS hits_core FROM deps",
+        "params": [],
+        "expectedRows": [{ "closure_size": 6, "hits_core": 1 }],
+        "maxElapsedMs": 50
+      }
+    },
+    {
+      "id": "L1-CODE-INFRA-01",
+      "title": "Shared core-contracts is indexed with protected infrastructure-index/v1 schema",
+      "track": "codebase_kb",
+      "category": "infrastructure_contract",
+      "tier": "regression",
+      "grader": {
+        "type": "sql_assertion",
+        "sql": "SELECT scene_id, schema_type FROM scenes WHERE schema_type = 'infrastructure-index/v1' ORDER BY scene_id",
+        "params": [],
+        "expectedRows": [
+          { "scene_id": "olw-architecture/core-contracts", "schema_type": "infrastructure-index/v1" }
+        ]
+      }
+    },
+    {
+      "id": "L1-CODE-COV-FAST-01",
+      "title": "Covered architecture query routes to fast_path with sqlite-analytical-engine",
+      "track": "codebase_kb",
+      "category": "route_coverage_fast_path",
+      "tier": "regression",
+      "grader": {
+        "type": "coverage_assertion",
+        "query": "trigram-fts5 setAuthorizer",
+        "expectedDecision": "fast_path",
+        "requiredScenes": ["olw-architecture/sqlite-analytical-engine"]
+      }
+    },
+    {
+      "id": "L1-CODE-COV-ESC-01",
+      "title": "Explicitly missing file request escalates honestly to agent (zero false fast_path)",
+      "track": "abstention_adversarial",
+      "category": "route_coverage_abstention",
+      "tier": "regression",
+      "grader": {
+        "type": "coverage_assertion",
+        "requests": [{ "source": "nonexistent-billing-module-999.ts" }],
+        "expectedDecision": "escalate_to_agent",
+        "requiredMissingTargets": ["nonexistent-billing-module-999.ts"]
+      }
+    },
+    {
+      "id": "L1-CODE-CIT-01",
+      "title": "Verbatim architectural invariant quote from core-contracts passes verify_citations",
+      "track": "codebase_kb",
+      "category": "citation_grounding",
+      "tier": "regression",
+      "grader": {
+        "type": "citation_assertion",
+        "citations": [
+          {
+            "sceneId": "olw-architecture/core-contracts",
+            "quote": "Browser Entry Purity (`packages/core/src/browser.ts`)"
+          }
+        ],
+        "expectedValid": true,
+        "expectedVerifiedCount": 1,
+        "expectedInvalidCount": 0
+      }
+    },
+    {
+      "id": "L1-CODE-SEC-01",
+      "title": "SQL sandbox rejects DROP TABLE attempt on self-hosted codebase wiki",
+      "track": "abstention_adversarial",
+      "category": "sql_readonly_guard",
+      "tier": "regression",
+      "grader": {
+        "type": "sql_assertion",
+        "sql": "DROP TABLE scenes",
+        "params": [],
+        "expectErrorCode": "READ_ONLY_VIOLATION"
+      }
+    },
+    {
+      "id": "L1-CODE-PERF-01",
+      "title": "Warm SQLite anchor lookup over docs/wiki completes under 50ms SLA",
+      "track": "scale_multilingual",
+      "category": "latency_sla",
+      "tier": "regression",
+      "grader": {
+        "type": "sql_assertion",
+        "sql": "SELECT COUNT(*) AS anchor_count FROM assets",
+        "params": [],
+        "minRowCount": 1,
+        "maxElapsedMs": 50
+      }
+    }
+  ]
+}

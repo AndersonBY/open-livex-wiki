@@ -5,7 +5,13 @@ import pc from "picocolors";
 import { runCoverageCommand } from "./commands/coverage.js";
 import { runDiffImpactCommand } from "./commands/diff-impact.js";
 import { runDiscoverCommand } from "./commands/discover.js";
-import { runEvalLogsCommand, runEvalRouteCommand } from "./commands/eval.js";
+import {
+  runEvalCompareCommand,
+  runEvalGenerateCommand,
+  runEvalLogsCommand,
+  runEvalRouteCommand,
+  runEvalRunCommand,
+} from "./commands/eval.js";
 import { runGateCommand } from "./commands/gate.js";
 import {
   buildGraphBundle,
@@ -544,6 +550,58 @@ export function createProgram(ctx?: CliContext): Command {
     .option("--json", "Output machine-readable JSON", false)
     .action(async (opts) => {
       await runEvalLogsCommand(opts, context);
+    });
+
+  evalCmd
+    .command("run")
+    .description(
+      "Execute an olw-eval-suite/v1 benchmark suite with deterministic or external SUT grading",
+    )
+    .requiredOption("--suite <file>", "Path to olw-eval-suite/v1 JSON manifest")
+    .option("--sut <kind>", "SUT mode: deterministic, external, or predictions")
+    .option("--cmd <executable>", "External SUT executable (stdin/stdout JSON protocol)")
+    .option("--arg <value>", "Argument passed to --cmd (repeatable)", collectRepeatable, [])
+    .option("--predictions <file>", "Path to recorded trial outputs JSON for predictions SUT mode")
+    .option("--sut-name <name>", "Display label for the system under test")
+    .option("--model <name>", "Model identifier recorded in the run artifact")
+    .option("--trials <k>", "Independent trials per task for pass@k and pass^k", "1")
+    .option("--timeout-ms <ms>", "Per-trial timeout for external SUT commands")
+    .option("--wiki <dir>", "Override wiki directory declared in suite manifest")
+    .option("--out <file>", "Write olw-eval-run/v1 JSON report to file")
+    .option("--fail-below <rate>", "Exit non-zero if strict pass^k is below threshold in [0, 1]")
+    .option("--json", "Output machine-readable JSON", false)
+    .action(async (opts) => {
+      await runEvalRunCommand(opts, context);
+    });
+
+  evalCmd
+    .command("compare")
+    .description(
+      "Compare baseline vs candidate olw-eval-run/v1 reports with McNemar and paired bootstrap CI",
+    )
+    .requiredOption("--baseline <file>", "Path to baseline olw-eval-run/v1 JSON")
+    .requiredOption("--candidate <file>", "Path to candidate olw-eval-run/v1 JSON")
+    .option("--alpha <n>", "Significance level for McNemar test", "0.05")
+    .option("--epsilon <n>", "Minimum pass^k delta threshold before flagging regression", "0")
+    .option("--fail-on-regression", "Exit non-zero when verdict is REGRESSION", false)
+    .option("--out <file>", "Write Markdown (.md) or JSON (.json) diff report")
+    .option("--json", "Output machine-readable JSON", false)
+    .action(async (opts) => {
+      await runEvalCompareCommand(opts, context);
+    });
+
+  evalCmd
+    .command("generate")
+    .description(
+      "Generate a seeded procedural anti-contamination OKF wiki and paired L1/L2 eval suites",
+    )
+    .option("--preset <name>", "Generator preset (analytical-ledger)", "analytical-ledger")
+    .requiredOption("--seed <seed>", "Deterministic PRNG seed (e.g. v0.5.0)")
+    .option("--count <n>", "Voucher item count in [6, 24]")
+    .requiredOption("--out <dir>", "Output directory for generated wiki and suite JSON files")
+    .option("--json", "Output machine-readable JSON", false)
+    .action(async (opts) => {
+      await runEvalGenerateCommand(opts, context);
     });
 
   program

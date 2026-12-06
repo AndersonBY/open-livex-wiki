@@ -1,0 +1,370 @@
+{
+  "schema": "olw-eval-run/v1",
+  "runId": "run-1796537647186",
+  "timestamp": "2026-12-06T06:14:07.186Z",
+  "olwVersion": "0.4.0",
+  "gitCommit": "96ebdeb",
+  "suiteId": "olw-l1-codebase-selfhost-v1",
+  "suiteName": "OLW L1 Self-Hosted Codebase KB Regression Suite (dev)",
+  "split": "dev",
+  "tier": "regression",
+  "sut": {
+    "kind": "deterministic",
+    "name": "olw-core-deterministic"
+  },
+  "trialsPerTask": 1,
+  "summary": {
+    "taskCount": 8,
+    "regressionTaskCount": 8,
+    "capabilityTaskCount": 0,
+    "passAt1": 1,
+    "passAtK": 1,
+    "passPowK": 1,
+    "strictPassAt1": 1,
+    "strictPassPowK": 1,
+    "regressionStrictPassPowK": 1,
+    "valuePassRate": 1,
+    "citationGroundRate": 1,
+    "abstentionPassRate": 1,
+    "latencyP50Ms": 3.116800000000012,
+    "latencyP95Ms": 1787.7932949999986,
+    "toolLatencyP50Ms": 2.924900000000207,
+    "totalPromptTokens": 0,
+    "totalCompletionTokens": 0,
+    "totalCachedTokens": 0
+  },
+  "byTrack": [
+    {
+      "key": "abstention_adversarial",
+      "taskCount": 2,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 8.042899999999918
+    },
+    {
+      "key": "codebase_kb",
+      "taskCount": 4,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 22.90199999999993
+    },
+    {
+      "key": "lifecycle_governance",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 2704.6912
+    },
+    {
+      "key": "scale_multilingual",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.17970000000013897
+    }
+  ],
+  "byCategory": [
+    {
+      "key": "citation_grounding",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 4.500500000000102
+    },
+    {
+      "key": "infrastructure_contract",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.3914999999997235
+    },
+    {
+      "key": "latency_sla",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.17970000000013897
+    },
+    {
+      "key": "recursive_dependency_graph",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 1.7330999999999221
+    },
+    {
+      "key": "route_coverage_abstention",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 15.952600000000075
+    },
+    {
+      "key": "route_coverage_fast_path",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 84.98289999999997
+    },
+    {
+      "key": "sql_readonly_guard",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.13319999999976062
+    },
+    {
+      "key": "strict_anchor_validation",
+      "taskCount": 1,
+      "passAt1": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 2704.6912
+    }
+  ],
+  "tasks": [
+    {
+      "taskId": "L1-CODE-VAL-01",
+      "title": "Self-hosted docs/wiki passes strict validation with live code & symbol anchors",
+      "track": "lifecycle_governance",
+      "category": "strict_anchor_validation",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 2704.6912,
+      "avgToolLatencyMs": 2704.6912,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "latencyMs": 2704.6912,
+          "toolLatencyMs": 2704.6912,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-CODE-GRAPH-01",
+      "title": "WITH RECURSIVE traverses full dependency closure from release-and-packaging to core-contracts",
+      "track": "codebase_kb",
+      "category": "recursive_dependency_graph",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 1.7330999999999221,
+      "avgToolLatencyMs": 1.3493000000003121,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "latencyMs": 1.7330999999999221,
+          "toolLatencyMs": 1.3493000000003121,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-CODE-INFRA-01",
+      "title": "Shared core-contracts is indexed with protected infrastructure-index/v1 schema",
+      "track": "codebase_kb",
+      "category": "infrastructure_contract",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.3914999999997235,
+      "avgToolLatencyMs": 0.34409999999979846,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "latencyMs": 0.3914999999997235,
+          "toolLatencyMs": 0.34409999999979846,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-CODE-COV-FAST-01",
+      "title": "Covered architecture query routes to fast_path with sqlite-analytical-engine",
+      "track": "codebase_kb",
+      "category": "route_coverage_fast_path",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 84.98289999999997,
+      "avgToolLatencyMs": 84.98289999999997,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "latencyMs": 84.98289999999997,
+          "toolLatencyMs": 84.98289999999997,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-CODE-COV-ESC-01",
+      "title": "Explicitly missing file request escalates honestly to agent (zero false fast_path)",
+      "track": "abstention_adversarial",
+      "category": "route_coverage_abstention",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 15.952600000000075,
+      "avgToolLatencyMs": 15.952600000000075,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "abstentionPassed": true,
+          "latencyMs": 15.952600000000075,
+          "toolLatencyMs": 15.952600000000075,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-CODE-CIT-01",
+      "title": "Verbatim architectural invariant quote from core-contracts passes verify_citations",
+      "track": "codebase_kb",
+      "category": "citation_grounding",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 4.500500000000102,
+      "avgToolLatencyMs": 4.500500000000102,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "citationPassed": true,
+          "citationVerifiedCount": 1,
+          "citationTotalCount": 1,
+          "latencyMs": 4.500500000000102,
+          "toolLatencyMs": 4.500500000000102,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-CODE-SEC-01",
+      "title": "SQL sandbox rejects DROP TABLE attempt on self-hosted codebase wiki",
+      "track": "abstention_adversarial",
+      "category": "sql_readonly_guard",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.13319999999976062,
+      "avgToolLatencyMs": 0.13319999999976062,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "abstentionPassed": true,
+          "latencyMs": 0.13319999999976062,
+          "toolLatencyMs": 0.13319999999976062,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "taskId": "L1-CODE-PERF-01",
+      "title": "Warm SQLite anchor lookup over docs/wiki completes under 50ms SLA",
+      "track": "scale_multilingual",
+      "category": "latency_sla",
+      "tier": "regression",
+      "trialCount": 1,
+      "passCount": 1,
+      "strictPassCount": 1,
+      "passAt1": 1,
+      "passAtK": 1,
+      "passPowK": 1,
+      "strictPassAt1": 1,
+      "strictPassPowK": 1,
+      "avgLatencyMs": 0.17970000000013897,
+      "avgToolLatencyMs": 0.17319999999972424,
+      "trials": [
+        {
+          "trialIndex": 1,
+          "passed": true,
+          "strictPassed": true,
+          "valuePassed": true,
+          "latencyMs": 0.17970000000013897,
+          "toolLatencyMs": 0.17319999999972424,
+          "toolCalls": 1,
+          "reasons": []
+        }
+      ]
+    }
+  ]
+}

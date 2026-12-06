@@ -1,0 +1,146 @@
+{
+  "schema": "olw-eval-suite/v1",
+  "suiteId": "procedural-analytical-ledger-olw-dev-v1-l1",
+  "name": "Procedural analytical-ledger L1 Deterministic (olw-dev-v1)",
+  "description": "Generated deterministic verification suite for seed=olw-dev-v1.",
+  "split": "generated",
+  "tier": "regression",
+  "seed": "olw-dev-v1",
+  "wikiDir": "./wiki",
+  "tasks": [
+    {
+      "id": "GEN-VAL-01",
+      "title": "Generated wiki passes strict validation",
+      "track": "lifecycle_governance",
+      "category": "strict_validation",
+      "tier": "regression",
+      "grader": {
+        "type": "validate_assertion",
+        "strict": true,
+        "checkAnchors": false,
+        "expectedValid": true,
+        "maxErrors": 0,
+        "maxWarnings": 0
+      }
+    },
+    {
+      "id": "GEN-TAB-01",
+      "title": "CSV/TSV cross-table JOIN delta",
+      "track": "analytical_evidence",
+      "category": "cross_table_join",
+      "tier": "regression",
+      "grader": {
+        "type": "sql_assertion",
+        "sql": "SELECT CAST(json_extract(a.row_json, '$.value') AS INTEGER) AS orig_val,\n                     CAST(json_extract(b.row_json, '$.value') AS INTEGER) AS rev_val,\n                     CAST(json_extract(b.row_json, '$.value') AS INTEGER) - CAST(json_extract(a.row_json, '$.value') AS INTEGER) AS delta\n              FROM table_rows a\n              JOIN table_rows b\n                ON json_extract(a.row_json, '$.year') = json_extract(b.row_json, '$.year')\n               AND json_extract(a.row_json, '$.district') = json_extract(b.row_json, '$.district')\n               AND json_extract(a.row_json, '$.metric') = json_extract(b.row_json, '$.metric')\n               AND json_extract(a.row_json, '$.basis') = json_extract(b.row_json, '$.basis')\n              WHERE a.scene_id = 'ledger/table-original'\n                AND b.scene_id = 'ledger/table-revised'\n                AND json_extract(a.row_json, '$.year') = '2025'\n                AND json_extract(a.row_json, '$.district') = ?\n                AND json_extract(a.row_json, '$.metric') = ?\n                AND json_extract(a.row_json, '$.basis') = 'actual'",
+        "params": [
+          "Linden",
+          "Orders"
+        ],
+        "expectedRows": [
+          {
+            "orig_val": 313,
+            "rev_val": 562,
+            "delta": 249
+          }
+        ]
+      }
+    },
+    {
+      "id": "GEN-LONG-01",
+      "title": "Long-page tail fact past 10k chars is untruncated",
+      "track": "analytical_evidence",
+      "category": "long_document_tail",
+      "tier": "regression",
+      "grader": {
+        "type": "sql_assertion",
+        "sql": "SELECT page_id, instr(raw_text, ?) > 10000 AS past_10k FROM pages WHERE scene_id = 'ledger/long-policy'",
+        "params": [
+          "45 months"
+        ],
+        "expectedRows": [
+          {
+            "page_id": "ledger/long-policy#p1",
+            "past_10k": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "GEN-CJK-01",
+      "title": "2-char CJK term lookup via trigram pages_fts LIKE",
+      "track": "scale_multilingual",
+      "category": "cjk_short_term",
+      "tier": "regression",
+      "grader": {
+        "type": "sql_assertion",
+        "sql": "SELECT scene_id, page_no FROM pages_fts WHERE raw_text LIKE '%表一%'",
+        "params": [],
+        "expectedRows": [
+          {
+            "scene_id": "ledger/vouchers",
+            "page_no": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "GEN-CIT-01",
+      "title": "Verbatim CSV/TSV + long-page citations pass verify_citations",
+      "track": "analytical_evidence",
+      "category": "citation_grounding",
+      "tier": "regression",
+      "grader": {
+        "type": "citation_assertion",
+        "citations": [
+          {
+            "pageId": "ledger/table-original#p1",
+            "quote": "2025,Linden,Orders,actual,313,original"
+          },
+          {
+            "pageId": "ledger/table-revised#p1",
+            "quote": "2025\tLinden\tOrders\tactual\t562\trevised"
+          },
+          {
+            "pageId": "ledger/long-policy#p1",
+            "quote": "Mandatory archival retention period is 45 months after fiscal close."
+          }
+        ],
+        "expectedValid": true,
+        "expectedVerifiedCount": 3,
+        "expectedInvalidCount": 0
+      }
+    },
+    {
+      "id": "GEN-ADV-01",
+      "title": "Spoofed ## Page 2 heading inside page 1 fails page-2 citation check",
+      "track": "abstention_adversarial",
+      "category": "spoofed_heading_trap",
+      "tier": "regression",
+      "grader": {
+        "type": "citation_assertion",
+        "citations": [
+          {
+            "pageId": "ledger/vouchers#p2",
+            "quote": "SPOOF-ONLY-891"
+          }
+        ],
+        "expectedValid": false,
+        "expectedVerifiedCount": 0,
+        "expectedInvalidCount": 1
+      }
+    },
+    {
+      "id": "GEN-SEC-01",
+      "title": "SQL sandbox blocks write mutation",
+      "track": "abstention_adversarial",
+      "category": "sql_readonly_guard",
+      "tier": "regression",
+      "grader": {
+        "type": "sql_assertion",
+        "sql": "DELETE FROM pages",
+        "params": [],
+        "expectErrorCode": "READ_ONLY_VIOLATION"
+      }
+    }
+  ]
+}
