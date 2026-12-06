@@ -81,7 +81,9 @@ node packages/cli/dist/bin.js eval compare \
   --baseline .tmp/bare-t2.json --candidate .tmp/olw-t2.json
 ```
 
-### Archived `v0.4.0` Baselines (`deepseek-v4-flash`, `trials = 2`)
+### Archived `v0.4.0` Baselines (`deepseek-flash`*, `trials = 2`)
+
+*Model note: Earlier `v0.4.0`–`v0.6.0` analytical baselines recorded the gateway alias `deepseek-v4-flash`, which routed to canonical `deepseek-flash`; Track 1 Code Repair and all subsequent runs pass `deepseek-flash` directly.*
 
 | SUT | Strict `pass^2` | `codebase_kb` Avg Latency | P95 Latency | Tool P50 | Uncached Prompt Tokens | Completion Tokens |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -101,7 +103,7 @@ node packages/cli/dist/bin.js eval run \
   --sut-name olw-mcp --out .tmp/cap-mcp.json
 ```
 
-### Archived 24-Task Capability Baselines (`deepseek-v4-flash`, `trials = 3`, 72 trials/SUT)
+### Archived 24-Task Capability Baselines (`deepseek-flash`*, `trials = 3`, 72 trials/SUT)
 
 | SUT | Strict `pass@1` | Strict `pass^3` | Avg / P50 Latency | Tool P50 | Avg Prompt Tokens | Uncached Prompt | Completion Tokens |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -111,6 +113,52 @@ node packages/cli/dist/bin.js eval run \
 
 - `bare-agent` -> `olw-mcp --profile auto`: exact McNemar **`p = 0.0078`**, 95% CI **`[+16.67 pp, +54.17 pp]`**, Avg Latency **`-1.74 s`** (`improved`).
 - `olw-mcp` full -> `olw-mcp --profile auto`: Avg Prompt Tokens **`-14,288` (`-47.9%`)**, 95% CI **`[-17,113, -11,282]`** (`improved`), McNemar `p = 1.0000` (no regression).
+
+## Track 1 Multi-Repo Code Repair Benchmark: Real Edits + Hidden Tests (`v0.6.0`, 4 Repos / 470 TS Files, `trials = 3`)
+
+Generate the 4-repository TypeScript microservices workspace (`shared-contracts`, `risk-compliance`, `billing-ledger`, `edge-gateway` — 470 TypeScript files, 12 cross-repo engineering tickets spanning 2–4 repos each, 12/12 base `FAIL_TO_PASS` confirmed, strict-valid OKF Architecture Wiki with 31 verified symbol anchors and zero bug-comment leaks):
+
+```bash
+node benchmarks/fixtures/build-code-repair-sandbox.mjs --out .tmp/code-repair-470 --verify-base
+
+# 1. Bare Coding Agent (list/search/read/edit/test — no wiki, no RAG)
+node packages/cli/dist/bin.js eval run --suite .tmp/code-repair-470/suite-l2-code-repair-12.json \
+  --sut external --cmd node --arg benchmarks/adapters/bare-agent-sut.mjs \
+  --sut-name bare-agent --model deepseek-flash --trials 3 --out .tmp/repair-bare-t3.json
+
+# 2. Chunked BM25 RAG + Edit/Test
+OLW_RAG_MODE=bm25 node packages/cli/dist/bin.js eval run --suite .tmp/code-repair-470/suite-l2-code-repair-12.json \
+  --sut external --cmd node --arg benchmarks/adapters/chunked-rag-sut.mjs \
+  --sut-name bm25-rag --model deepseek-flash --trials 3 --out .tmp/repair-bm25-t3.json
+
+# 3. Chunked Hybrid Vector + Neural Reranker RAG + Edit/Test
+OLW_RAG_MODE=hybrid-rerank \
+OLW_EVAL_EMBEDDING_URL=http://127.0.0.1:8013/v1/embeddings \
+OLW_EVAL_RERANK_URL=http://127.0.0.1:8012/v1/rerank \
+node packages/cli/dist/bin.js eval run --suite .tmp/code-repair-470/suite-l2-code-repair-12.json \
+  --sut external --cmd node --arg benchmarks/adapters/chunked-rag-sut.mjs \
+  --sut-name hybrid-rag-rerank --model deepseek-flash --trials 3 --out .tmp/repair-hybrid-rerank-t3.json
+
+# 4. Coding Agent + OLW MCP (--profile auto)
+OLW_MCP_PROFILE=auto node packages/cli/dist/bin.js eval run --suite .tmp/code-repair-470/suite-l2-code-repair-12.json \
+  --sut external --cmd node --arg benchmarks/adapters/olw-mcp-sut.mjs \
+  --sut-name olw-mcp-auto --model deepseek-flash --trials 3 --out .tmp/repair-olw-t3.json
+```
+
+All four SUTs share the identical isolated temporary workspace (`edit_repo_file` + `run_repo_tests` running only public baseline regression tests). Hidden per-task acceptance tests (`hidden-tests/repair-01.test.ts .. repair-12.test.ts`) do not exist inside the agent workspace and are overlaid by the `workspace_test` grader only during verification.
+
+### Archived 12-Task Code Repair Baselines (`deepseek-flash`, `trials = 3`, 36 trials/SUT, 144 total trials)
+
+| SUT | Strict `pass@1` | Strict `pass^3` | Avg / P50 / P95 Latency | Tool P50 | Total Prompt Tokens | Uncached Prompt Tokens | Completion Tokens | Context Util |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `bare-agent` ([v0.6.0-l2-track1-code-repair-bare-t3.json](./baselines/v0.6.0-l2-track1-code-repair-bare-t3.json)) | 91.67% (33/36) | 75.00% (9/12) | 22.28 s / 22.84 s / 26.66 s | 3,120 ms | 3,725,290 | 464,880 | 81,183 | 3.14% |
+| `bm25-rag` ([v0.6.0-l2-track1-code-repair-bm25-rag-t3.json](./baselines/v0.6.0-l2-track1-code-repair-bm25-rag-t3.json)) | **100.00%** (36/36) | **100.00%** (12/12) | 16.53 s / **14.18 s** / **22.99 s** | **1,255 ms** | 3,280,543 | 470,439 | 82,615 | 2.88% |
+| `hybrid-rag-rerank` (768d Dense + Neural Rerank) ([v0.6.0-l2-track1-code-repair-hybrid-rag-rerank-t3.json](./baselines/v0.6.0-l2-track1-code-repair-hybrid-rag-rerank-t3.json)) | **100.00%** (36/36) | **100.00%** (12/12) | 21.62 s / 21.88 s / 29.08 s | 5,880 ms | **2,849,745** | 426,458 | 88,787 | 2.41% |
+| `olw-mcp --profile auto` ([v0.6.0-l2-track1-code-repair-olw-mcp-auto-t3.json](./baselines/v0.6.0-l2-track1-code-repair-olw-mcp-auto-t3.json)) | **100.00%** (36/36) | **100.00%** (12/12) | 16.56 s / 15.77 s / 24.30 s | 1,963 ms | 3,001,305 | **263,769** | **74,531** | **4.54%** |
+
+- **`bare-agent` -> `olw-mcp-auto` (Pure Coding Agent A/B Ablation)**: `pass^3` **`+25.00 pp`** (`75.00% -> 100.00%`, fixing cross-repo misses on `REPAIR-01`, `REPAIR-03`, `REPAIR-08`); Avg Latency **`-5.71 s`** (`-25.6%`, 95% CI `[-7.38 s, -3.96 s]`, `improved`); Avg Prompt Tokens **`-20,111`** (`-19.4%`, 95% CI `[-32,550, -8,367]`, `improved`); Uncached Prompt Tokens **`-43.3%`** (`464,880 -> 263,769`); Context Utilization **`+1.40 pp`** (`[+0.85, +1.94]`, `improved`).
+- **`hybrid-rag-rerank` -> `olw-mcp-auto`**: Avg Latency **`-5.05 s`** (`-23.4%`, 95% CI `[-7.32 s, -2.70 s]`, `improved`), Tool P50 **`3.0×` faster** (`1.96 s` vs `5.88 s`), Uncached Prompt Tokens **`-38.1%`**, Completion Tokens **`-16.1%`**, Context Utilization **`+2.13 pp`** (`[+1.36, +2.95]`, `improved`).
+- **`bm25-rag` -> `olw-mcp-auto`**: Uncached Prompt Tokens **`-43.9%`**, Completion Tokens **`-9.8%`**, Context Utilization **`+1.66 pp`** (`[+1.16, +2.14]`, `improved`).
 
 ## Track 2 & Track 4 Analytical, Citation & Adversarial L2 (`trials = 3`)
 
@@ -165,7 +213,7 @@ OLW_MCP_PROFILE=auto node packages/cli/dist/bin.js eval run --suite .tmp/hard-bl
   --sut-name olw-mcp-auto --trials 3 --out .tmp/blind-olw-t3.json
 ```
 
-### Archived Untouched Blind Baselines (`deepseek-v4-flash`, `trials = 3`, 48 trials/SUT, 192 total trials)
+### Archived Untouched Blind Baselines (`deepseek-flash`*, `trials = 3`, 48 trials/SUT, 192 total trials)
 
 | SUT | Strict `pass@1` | Strict `pass^3` | P50 / P95 Latency | Tool P50 | Total Prompt Tokens | Uncached Prompt Tokens | Completion Tokens | Context Util |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

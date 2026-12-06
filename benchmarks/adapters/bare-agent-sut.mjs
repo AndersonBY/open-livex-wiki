@@ -1,6 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
+import {
+  CODE_EDIT_SYSTEM_ADDENDUM,
+  CODE_EDIT_TOOLS,
+  createEditSession,
+} from "./lib/code-edit-harness.mjs";
 import { runAgentLoop } from "./lib/openai-chat.mjs";
 
 async function readStdin() {
@@ -121,52 +126,76 @@ async function main() {
     );
   }
 
-  const out = await runAgentLoop({
-    systemPrompt: SYSTEM_PROMPT,
-    userPrompt: req.task.prompt ?? req.task.title ?? req.task.id,
-    tools: TOOLS,
-    model: req.model,
-    maxTurns: 10,
-    executeTool: async (name, args) => {
-      if (name === "list_repo_files") {
-        const base = args.repo ? resolveContainedRepoFile(workspaceRoot, args.repo) : workspaceRoot;
-        const prefix = args.repo ? String(args.repo).replaceAll("\\", "/") : "";
-        return await walkFiles(base, prefix);
-      }
-      if (name === "search_repo_text") {
-        const needle = String(args.query ?? "").toLowerCase();
-        if (!needle) return [];
-        const base = args.repo ? resolveContainedRepoFile(workspaceRoot, args.repo) : workspaceRoot;
-        const prefix = args.repo ? String(args.repo).replaceAll("\\", "/") : "";
-        const files = await walkFiles(base, prefix);
-        const matches = [];
-        for (const rel of files) {
-          const content = await fs.readFile(path.join(workspaceRoot, rel), "utf8");
-          const lines = content.split(/\r?\n/);
-          for (let i = 0; i < lines.length; i++) {
-            if (lines[i].toLowerCase().includes(needle)) {
-              matches.push(`${rel}:${i + 1}: ${lines[i].trim()}`);
-              if (matches.length >= 80) return matches;
+  const isEditTask = req.task?.grader?.type === "workspace_test";
+  const editSession = isEditTask ? await createEditSession(workspaceRoot) : null;
+  const activeRoot = editSession ? editSession.workDir : workspaceRoot;
+  const tools = isEditTask ? [...TOOLS, ...CODE_EDIT_TOOLS] : TOOLS;
+  const systemPrompt = isEditTask
+    ? `${SYSTEM_PROMPT}\n\n${CODE_EDIT_SYSTEM_ADDENDUM}`
+    : SYSTEM_PROMPT;
+
+  try {
+    const out = await runAgentLoop({
+      systemPrompt,
+      userPrompt: req.task.prompt ?? req.task.title ?? req.task.id,
+      tools,
+      model: req.model,
+      maxTurns: isEditTask ? 14 : 10,
+      executeTool: async (name, args) => {
+        if (name === "list_repo_files") {
+          const base = args.repo ? resolveContainedRepoFile(activeRoot, args.repo) : activeRoot;
+          const prefix = args.repo ? String(args.repo).replaceAll("\\", "/") : "";
+          return await walkFiles(base, prefix);
+        }
+        if (name === "search_repo_text") {
+          const needle = String(args.query ?? "").toLowerCase();
+          if (!needle) return [];
+          const base = args.repo ? resolveContainedRepoFile(activeRoot, args.repo) : activeRoot;
+          const prefix = args.repo ? String(args.repo).replaceAll("\\", "/") : "";
+          const files = await walkFiles(base, prefix);
+          const matches = [];
+          for (const rel of files) {
+            const content = await fs.readFile(path.join(activeRoot, rel), "utf8");
+            const lines = content.split(/\r?\n/);
+            for (let i = 0; i < lines.length; i++) {
+              if (lines[i].toLowerCase().includes(needle)) {
+                matches.push(`${rel}:${i + 1}: ${lines[i].trim()}`);
+                if (matches.length >= 80) return matches;
+              }
             }
           }
+          return matches;
         }
-        return matches;
-      }
-      if (name === "read_repo_file") {
-        const target = resolveContainedRepoFile(workspaceRoot, args.repoFile);
-        const text = await fs.readFile(target, "utf8");
-        const offset = Math.max(0, Number(args.offsetChars ?? 0) || 0);
-        const maxChars = Math.min(12_000, Math.max(500, Number(args.maxChars ?? 12_000) || 12_000));
-        if (offset > 0 || text.length > maxChars) {
-          const slice = text.slice(offset, offset + maxChars);
-          return `[chars ${offset}..${offset + slice.length} of ${text.length}]\n${slice}`;
+        if (name === "read_repo_file") {
+          if (editSession) {
+            return await editSession.readFile(args.repoFile, args.offsetChars, args.maxChars);
+          }
+          const target = resolveContainedRepoFile(activeRoot, args.repoFile);
+          const text = await fs.readFile(target, "utf8");
+          const offset = Math.max(0, Number(args.offsetChars ?? 0) || 0);
+          const maxChars = Math.min(12_000, Math.max(500, Number(args.maxChars ?? 12_000) || 12_000));
+          if (offset > 0 || text.length > maxChars) {
+            const slice = text.slice(offset, offset + maxChars);
+            return `[chars ${offset}..${offset + slice.length} of ${text.length}]\n${slice}`;
+          }
+          return text;
         }
-        return text;
-      }
-      throw new Error(`Unknown tool: ${name}`);
-    },
-  });
-  process.stdout.write(`${JSON.stringify(out)}\n`);
+        if (editSession && name === "edit_repo_file") {
+          return await editSession.editFile(args.repoFile, args.target, args.replacement);
+        }
+        if (editSession && name === "run_repo_tests") {
+          return await editSession.runTests();
+        }
+        throw new Error(`Unknown tool: ${name}`);
+      },
+    });
+    const finalOut = editSession
+      ? { ...out, patchFiles: await editSession.collectPatchFiles() }
+      : out;
+    process.stdout.write(`${JSON.stringify(finalOut)}\n`);
+  } finally {
+    await editSession?.cleanup();
+  }
 }
 
 main().catch((err) => {

@@ -3,6 +3,11 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import {
+  CODE_EDIT_SYSTEM_ADDENDUM,
+  CODE_EDIT_TOOLS,
+  createEditSession,
+} from "./lib/code-edit-harness.mjs";
 import { runAgentLoop } from "./lib/openai-chat.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -50,11 +55,46 @@ const READ_REPO_FILE_TOOL = {
       type: "object",
       properties: {
         repoFile: { type: "string" },
+        offsetChars: { type: "integer" },
+        maxChars: { type: "integer" },
       },
       required: ["repoFile"],
     },
   },
 };
+
+const SEARCH_REPO_TEXT_TOOL = {
+  type: "function",
+  function: {
+    name: "search_repo_text",
+    description:
+      "Case-insensitive substring search inside a specific repository or across linked repositories (use ONLY after OLW discovery/relations if double-checking callers).",
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string" },
+        repo: { type: "string" },
+      },
+      required: ["query"],
+    },
+  },
+};
+
+async function walkRepoFiles(rootDir, prefix = "") {
+  const entries = await fs.readdir(rootDir, { withFileTypes: true });
+  const results = [];
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    if (entry.name === ".git" || entry.name === "node_modules" || entry.name === ".olw") continue;
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    const full = path.join(rootDir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...(await walkRepoFiles(full, rel)));
+    } else if (entry.isFile()) {
+      results.push(rel);
+    }
+  }
+  return results;
+}
 
 async function dirExists(dirPath) {
   try {
@@ -94,6 +134,9 @@ async function main() {
     { capabilities: {} },
   );
 
+  const isEditTask = req.task?.grader?.type === "workspace_test";
+  const editSession = isEditTask && hasRepos ? await createEditSession(reposRoot) : null;
+
   await client.connect(transport);
 
   try {
@@ -122,21 +165,58 @@ async function main() {
         : [
             "- When citing verbatim quotes, verify them with `verify_citations` if available, using exact `pageId` (`<domain>/<scene>#p<page>`) and exact verbatim substrings.",
           ]),
+      ...(isEditTask ? ["", CODE_EDIT_SYSTEM_ADDENDUM] : []),
       "- Output ONLY a single valid JSON object matching the exact keys requested in the user prompt (no markdown fences and no extra unrequested keys).",
     ].join("\n");
 
-    const allTools = hasRepos ? [...mcpTools, READ_REPO_FILE_TOOL] : mcpTools;
+    const allTools = hasRepos
+      ? [
+          ...mcpTools,
+          READ_REPO_FILE_TOOL,
+          ...(isEditTask ? [SEARCH_REPO_TEXT_TOOL, ...CODE_EDIT_TOOLS] : []),
+        ]
+      : mcpTools;
 
     const out = await runAgentLoop({
       systemPrompt,
       userPrompt: req.task.prompt ?? req.task.title ?? req.task.id,
       tools: allTools,
       model: req.model,
-      maxTurns: 10,
+      maxTurns: isEditTask ? 14 : 10,
       executeTool: async (name, args) => {
         if (hasRepos && name === "read_repo_file") {
+          if (editSession) {
+            return await editSession.readFile(args.repoFile, args.offsetChars, args.maxChars);
+          }
           const target = resolveContainedRepoFile(reposRoot, args.repoFile);
           return await fs.readFile(target, "utf8");
+        }
+        if (editSession && name === "search_repo_text") {
+          const needle = String(args.query ?? "").toLowerCase();
+          if (!needle) return [];
+          const base = args.repo
+            ? resolveContainedRepoFile(editSession.workDir, args.repo)
+            : editSession.workDir;
+          const prefix = args.repo ? String(args.repo).replaceAll("\\", "/") : "";
+          const files = await walkRepoFiles(base, prefix);
+          const matches = [];
+          for (const rel of files) {
+            const content = await fs.readFile(path.join(editSession.workDir, rel), "utf8");
+            const lines = content.split(/\r?\n/);
+            for (let i = 0; i < lines.length; i++) {
+              if (lines[i].toLowerCase().includes(needle)) {
+                matches.push(`${rel}:${i + 1}: ${lines[i].trim()}`);
+                if (matches.length >= 80) return matches;
+              }
+            }
+          }
+          return matches;
+        }
+        if (editSession && name === "edit_repo_file") {
+          return await editSession.editFile(args.repoFile, args.target, args.replacement);
+        }
+        if (editSession && name === "run_repo_tests") {
+          return await editSession.runTests();
         }
         if (mcpToolNames.has(name)) {
           const res = await client.callTool({ name, arguments: args ?? {} });
@@ -150,12 +230,16 @@ async function main() {
       },
     });
 
+    const finalOut = editSession
+      ? { ...out, patchFiles: await editSession.collectPatchFiles() }
+      : out;
     const sandboxRootPosix = path.resolve(wikiDir, "..").replaceAll("\\", "/");
     const sanitized = JSON.parse(
-      JSON.stringify(out).replaceAll(sandboxRootPosix, "<sandbox>"),
+      JSON.stringify(finalOut).replaceAll(sandboxRootPosix, "<sandbox>"),
     );
     process.stdout.write(`${JSON.stringify(sanitized)}\n`);
   } finally {
+    await editSession?.cleanup();
     await client.close();
   }
 }

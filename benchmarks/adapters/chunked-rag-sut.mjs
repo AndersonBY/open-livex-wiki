@@ -3,7 +3,30 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
+import {
+  CODE_EDIT_SYSTEM_ADDENDUM,
+  CODE_EDIT_TOOLS,
+  createEditSession,
+} from "./lib/code-edit-harness.mjs";
 import { runAgentLoop } from "./lib/openai-chat.mjs";
+
+const READ_REPO_FILE_TOOL = {
+  type: "function",
+  function: {
+    name: "read_repo_file",
+    description:
+      "Read a live source file inside the isolated multi-repo workspace by relative POSIX path (e.g. 'billing-ledger/src/holds/reserve-hold.ts').",
+    parameters: {
+      type: "object",
+      properties: {
+        repoFile: { type: "string" },
+        offsetChars: { type: "integer" },
+        maxChars: { type: "integer" },
+      },
+      required: ["repoFile"],
+    },
+  },
+};
 
 const ALLOWED_EXTENSIONS = new Set([
   ".md",
@@ -482,15 +505,32 @@ async function main() {
   }
 
   const corpus = await buildCorpus(workspaceRoot, cfg);
+  const isEditTask = req.task?.grader?.type === "workspace_test";
+  const editSession = isEditTask ? await createEditSession(workspaceRoot) : null;
+  const ragTools = buildTools(cfg.mode, cfg.defaultTopK);
+  const tools = isEditTask ? [...ragTools, READ_REPO_FILE_TOOL, ...CODE_EDIT_TOOLS] : ragTools;
+  const systemPrompt = isEditTask
+    ? `${buildSystemPrompt(cfg.mode)}\n\n${CODE_EDIT_SYSTEM_ADDENDUM}`
+    : buildSystemPrompt(cfg.mode);
 
-  const out = await runAgentLoop({
-    systemPrompt: buildSystemPrompt(cfg.mode),
-    userPrompt: req.task.prompt ?? req.task.title ?? req.task.id,
-    tools: buildTools(cfg.mode, cfg.defaultTopK),
-    model: req.model,
-    maxTurns: 10,
-    executeTool: async (name, args) => {
-      if (name === "rag_search") {
+  try {
+    const out = await runAgentLoop({
+      systemPrompt,
+      userPrompt: req.task.prompt ?? req.task.title ?? req.task.id,
+      tools,
+      model: req.model,
+      maxTurns: isEditTask ? 14 : 10,
+      executeTool: async (name, args) => {
+        if (editSession && name === "read_repo_file") {
+          return await editSession.readFile(args.repoFile, args.offsetChars, args.maxChars);
+        }
+        if (editSession && name === "edit_repo_file") {
+          return await editSession.editFile(args.repoFile, args.target, args.replacement);
+        }
+        if (editSession && name === "run_repo_tests") {
+          return await editSession.runTests();
+        }
+        if (name === "rag_search") {
         const query = String(args.query ?? "").trim();
         if (!query) {
           throw new Error("rag_search requires a non-empty query.");
@@ -594,9 +634,15 @@ async function main() {
 
       throw new Error(`Unknown tool: ${name}`);
     },
-  });
+    });
 
-  process.stdout.write(`${JSON.stringify(out)}\n`);
+    const finalOut = editSession
+      ? { ...out, patchFiles: await editSession.collectPatchFiles() }
+      : out;
+    process.stdout.write(`${JSON.stringify(finalOut)}\n`);
+  } finally {
+    await editSession?.cleanup();
+  }
 }
 
 main().catch((err) => {
