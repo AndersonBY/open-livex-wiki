@@ -23,7 +23,7 @@ repositories:
   - repo: AndersonBY/open-livex-wiki
     gitUrl: https://github.com/AndersonBY/open-livex-wiki.git
     branch: main
-    commitId: 020f183
+    commitId: 3cf9fa0
     paths:
       - scripts/bump-version.mjs
       - scripts/publish-packages.mjs
@@ -55,8 +55,8 @@ anchors:
 
 ## 2. Change History
 
-- **v0.4.0 (`aca111b`, `c38fcb9`)**: Upgraded CI and release workflows to Node 24 (required by `node:sqlite` `setAuthorizer` tests), verified 6 release gates plus `DRY_RUN=true` preflight, and published all 5 packages via tag `v0.4.0`.
-- **v0.5.0 (`82d7096`, `020f183`)**: Added self-hosted `docs/wiki/` anchor gate (`pnpm wiki:validate`), enclosing-repo fork/mirror support, `olw link` Antigravity plugin generation, `@open-livex-wiki/eval` v2 harness + McNemar/Bootstrap `eval:l1` CI gate, 8.2× batched `git cat-file` `diff-impact` acceleration, and `query_wiki_sql` schema column descriptions.
+- **v0.4.0 (`a40af6d`, `8c26884`)**: Upgraded CI and release workflows to Node 24 (required by `node:sqlite` `setAuthorizer` tests), verified 6 release gates plus `DRY_RUN=true` preflight, and published all 5 packages via tag `v0.4.0`.
+- **v0.5.0 (`08ea25f`, `3cf9fa0`)**: Added self-hosted `docs/wiki/` anchor gate (`pnpm wiki:validate`), enclosing-repo fork/mirror support, `olw link` Antigravity plugin generation, `@open-livex-wiki/eval` v2 harness + McNemar/Bootstrap `eval:l1` CI gate, 8.2× batched `git cat-file` `diff-impact` acceleration, and `query_wiki_sql` schema column descriptions.
 
 ## 3. Chain Details
 

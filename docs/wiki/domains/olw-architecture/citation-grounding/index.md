@@ -21,7 +21,7 @@ repositories:
   - repo: AndersonBY/open-livex-wiki
     gitUrl: https://github.com/AndersonBY/open-livex-wiki.git
     branch: main
-    commitId: 020f183
+    commitId: 3cf9fa0
     paths:
       - packages/core/src/source-pages.ts
       - packages/core/src/tabular-query.ts
@@ -53,8 +53,8 @@ Document-grounded and tabular wikis require exact lossless fidelity across Markd
 
 ## 2. Change History
 
-- **v0.3.1 (`d46fed3`)**: Added cached media SHA-256 verification and strict unsupported-extension guards.
-- **v0.4.0 (`aca111b`)**: Unified `verifyEvidenceCitations` to accept SQLite `pages.page_id` (`<domainId>/<sceneId>#p<pageNo>`) and `{ sceneId, page }`, and grounded single-page tabular citations directly against `rows.md` via `sceneTableSource`.
+- **v0.3.1 (`2c72ebf`)**: Added cached media SHA-256 verification and strict unsupported-extension guards.
+- **v0.4.0 (`a40af6d`)**: Unified `verifyEvidenceCitations` to accept SQLite `pages.page_id` (`<domainId>/<sceneId>#p<pageNo>`) and `{ sceneId, page }`, and grounded single-page tabular citations directly against `rows.md` via `sceneTableSource`.
 
 ## 3. Chain Details
 

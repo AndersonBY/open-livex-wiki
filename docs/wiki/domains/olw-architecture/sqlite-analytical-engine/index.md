@@ -22,7 +22,7 @@ repositories:
   - repo: AndersonBY/open-livex-wiki
     gitUrl: https://github.com/AndersonBY/open-livex-wiki.git
     branch: main
-    commitId: 020f183
+    commitId: 3cf9fa0
     paths:
       - packages/core/src/sqlite/
 anchors:
@@ -50,7 +50,7 @@ Markdown files under `domains/` remain the sole source of truth. To support exac
 
 ## 2. Change History
 
-- **v0.4.0 (`aca111b`)**: Added derived Schema v2 SQLite engine (`meta`, `scenes`, `pages`, `pages_fts`, `table_rows`, `assets`, `relations`), trigram FTS5 indexing, 4-action `setAuthorizer` sandbox, atomic file publish, and verbatim `rows.md` single-page projection.
+- **v0.4.0 (`a40af6d`)**: Added derived Schema v2 SQLite engine (`meta`, `scenes`, `pages`, `pages_fts`, `table_rows`, `assets`, `relations`), trigram FTS5 indexing, 4-action `setAuthorizer` sandbox, atomic file publish, and verbatim `rows.md` single-page projection.
 
 ## 3. Chain Details
 
