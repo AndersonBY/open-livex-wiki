@@ -136,11 +136,7 @@ export async function runAgentLoop({
     Number.isInteger(envMaxTurns) && envMaxTurns >= 2 && envMaxTurns <= 30 ? envMaxTurns : maxTurns;
   const visionFlag = (process.env.OLW_EVAL_VISION ?? "").trim().toLowerCase();
   const visionEnabled =
-    visionFlag === "true" || visionFlag === "1"
-      ? true
-      : visionFlag === "false" || visionFlag === "0"
-        ? false
-        : apiMode === "responses";
+    visionFlag === "false" || visionFlag === "0" ? false : true;
   const sessionHeader = process.env.OLW_EVAL_SESSION_HEADER?.trim();
 
   let promptTokens = 0;
