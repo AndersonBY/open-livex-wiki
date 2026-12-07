@@ -84,7 +84,7 @@ import {
   yamlQuote,
 } from "./repo-utils.js";
 
-export const CLI_VERSION = "0.7.0";
+export const CLI_VERSION = "0.8.0";
 
 export interface RunCliOptions {
   io?: CliIo;
