@@ -643,7 +643,7 @@ export async function runScaleBenchmark(
     schema: EVAL_SCALE_SCHEMA_VERSION,
     runId: `scale-${Date.now()}`,
     timestamp: new Date().toISOString(),
-    olwVersion: options.olwVersion ?? "0.8.0",
+    olwVersion: options.olwVersion ?? "0.8.1",
     ...(options.gitCommit ? { gitCommit: options.gitCommit } : {}),
     seed,
     nodeVersion: process.version,

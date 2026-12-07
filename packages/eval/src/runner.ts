@@ -353,7 +353,7 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<EvalRu
     schema: EVAL_RUN_SCHEMA_VERSION,
     runId: options.runId ?? `run-${Date.now()}`,
     timestamp: new Date().toISOString(),
-    olwVersion: options.olwVersion ?? "0.8.0",
+    olwVersion: options.olwVersion ?? "0.8.1",
     ...(options.gitCommit ? { gitCommit: options.gitCommit } : {}),
     suiteId: suite.suiteId,
     suiteName: suite.name,
