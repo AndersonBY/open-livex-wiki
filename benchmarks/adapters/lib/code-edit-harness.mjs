@@ -4,6 +4,10 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
+
+const __harnessDir = path.dirname(fileURLToPath(import.meta.url));
+const CLI_BIN_PATH = path.resolve(__harnessDir, "..", "..", "..", "packages", "cli", "dist", "bin.js");
 
 const FORBIDDEN_EDIT_PREFIXES = [
   "tests-public/",
@@ -127,23 +131,108 @@ export const CODE_EDIT_SYSTEM_ADDENDUM = [
   '- Once all required edits are applied and verified, respond with a short JSON summary: {"answerText": "<concise summary of modified files and fixes>"}.',
 ].join("\n");
 
-export async function createEditSession(sourceReposRoot) {
+export const WIKI_EDIT_TOOLS = [
+  {
+    type: "function",
+    function: {
+      name: "read_wiki_file",
+      description:
+        "Read a Markdown or YAML file inside the isolated OKF wiki copy (e.g. 'domains/payments-core/hold-buffer-engine/index.md').",
+      parameters: {
+        type: "object",
+        properties: {
+          wikiFile: {
+            type: "string",
+            description: "POSIX path relative to wiki root.",
+          },
+        },
+        required: ["wikiFile"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "edit_wiki_file",
+      description:
+        "Edit an existing OKF wiki scene or domain file in the isolated wiki copy by replacing an exact unique substring `target` with `replacement`.",
+      parameters: {
+        type: "object",
+        properties: {
+          wikiFile: {
+            type: "string",
+            description: "POSIX path relative to wiki root (e.g. 'domains/payments-core/hold-buffer-engine/index.md').",
+          },
+          target: {
+            type: "string",
+            description: "Exact existing text to replace (must occur exactly once in the file).",
+          },
+          replacement: {
+            type: "string",
+            description: "Exact replacement text.",
+          },
+        },
+        required: ["wikiFile", "target", "replacement"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "validate_wiki_local",
+      description:
+        "Run strict OKF schema + live code anchor validation and Git diff-impact drift check against your edited isolated wiki & repos copy.",
+      parameters: {
+        type: "object",
+        properties: {},
+      },
+    },
+  },
+];
+
+export const WIKI_EDIT_SYSTEM_ADDENDUM = [
+  "Bidirectional Code + Wiki Maintenance Mode:",
+  "- In addition to repairing the repository code, you MUST update the affected OKF wiki scene(s) using `read_wiki_file` and `edit_wiki_file` so `commitId` baselines match live HEAD, all code `anchors` exist in live code, required `dependsOn` edges are accurate, and stale prose or resolved `Pending Confirmations` are cleaned up.",
+  "- Call `validate_wiki_local` after editing the wiki to verify strict OKF validation (`Errors: 0`), live code anchors, and zero remaining stale drift on the target scene(s).",
+].join("\n");
+
+export async function createEditSession(sourceReposRoot, sourceWikiDir = null) {
   const workDir = path.join(
     os.tmpdir(),
     `olw-sut-edit-${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`,
   );
+  const keepGit = Boolean(sourceWikiDir);
   await fs.cp(sourceReposRoot, workDir, {
     recursive: true,
     filter: (src) => {
       const name = path.basename(src);
-      return name !== ".git" && name !== "node_modules";
+      if (name === "node_modules") return false;
+      if (name === ".git" && !keepGit) return false;
+      return true;
     },
   });
 
+  let wikiWorkDir = null;
+  if (sourceWikiDir) {
+    wikiWorkDir = path.join(
+      os.tmpdir(),
+      `olw-sut-wiki-${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`,
+    );
+    await fs.cp(sourceWikiDir, wikiWorkDir, {
+      recursive: true,
+      filter: (src) => {
+        const name = path.basename(src);
+        return name !== ".git" && name !== ".olw" && name !== "node_modules";
+      },
+    });
+  }
+
   const modifiedFiles = new Set();
+  const modifiedWikiFiles = new Set();
 
   return {
     workDir,
+    wikiWorkDir,
     async readFile(repoFile, offsetChars = 0, maxChars = 12_000) {
       const { fullPath } = resolveContainedFile(workDir, repoFile);
       const text = await fs.readFile(fullPath, "utf8");
@@ -240,6 +329,96 @@ export async function createEditSession(sourceReposRoot) {
         details: details.join("\n") || "All checks passed.",
       };
     },
+    async readWikiFile(wikiFile) {
+      if (!wikiWorkDir) {
+        throw new Error("Wiki editing is not enabled for this task.");
+      }
+      const { fullPath } = resolveContainedFile(wikiWorkDir, wikiFile);
+      return await fs.readFile(fullPath, "utf8");
+    },
+    async editWikiFile(wikiFile, target, replacement) {
+      if (!wikiWorkDir) {
+        throw new Error("Wiki editing is not enabled for this task.");
+      }
+      const { relPosix, fullPath } = resolveContainedFile(wikiWorkDir, wikiFile);
+      if (
+        relPosix.startsWith(".git/") ||
+        relPosix.startsWith(".olw/") ||
+        relPosix.includes("/.git/") ||
+        relPosix.includes("/.olw/")
+      ) {
+        throw new Error(`Editing protected wiki path is forbidden: ${relPosix}`);
+      }
+      if (typeof target !== "string" || target.length === 0) {
+        throw new Error("edit_wiki_file requires a non-empty `target` string.");
+      }
+      if (typeof replacement !== "string") {
+        throw new Error("edit_wiki_file requires a string `replacement`.");
+      }
+      const current = (await fs.readFile(fullPath, "utf8")).replace(/\r\n/g, "\n");
+      const normTarget = target.replace(/\r\n/g, "\n");
+      const normReplacement = replacement.replace(/\r\n/g, "\n");
+      const firstIdx = current.indexOf(normTarget);
+      if (firstIdx === -1) {
+        throw new Error(`Target text not found in wiki file ${relPosix}. Read it first.`);
+      }
+      const secondIdx = current.indexOf(normTarget, firstIdx + 1);
+      if (secondIdx !== -1) {
+        throw new Error(`Target text matched multiple locations in wiki file ${relPosix}.`);
+      }
+      const updated = `${current.slice(0, firstIdx)}${normReplacement}${current.slice(firstIdx + normTarget.length)}`;
+      await fs.writeFile(fullPath, updated, "utf8");
+      modifiedWikiFiles.add(relPosix);
+      return {
+        ok: true,
+        wikiFile: relPosix,
+        bytes: Buffer.byteLength(updated, "utf8"),
+        modifiedWikiCount: modifiedWikiFiles.size,
+      };
+    },
+    async validateWikiLocal() {
+      if (!wikiWorkDir) {
+        throw new Error("Wiki validation is not enabled for this task.");
+      }
+      const val = await runNodeCheck(
+        [CLI_BIN_PATH, "validate", "--wiki", wikiWorkDir, "--strict", "--check-anchors", "--repos-dir", workDir, "--json"],
+        workDir,
+        20_000,
+      );
+      const diff = await runNodeCheck(
+        [CLI_BIN_PATH, "diff-impact", "--wiki", wikiWorkDir, "--repos-dir", workDir, "--json"],
+        workDir,
+        20_000,
+      );
+      let valJson = null;
+      let diffJson = null;
+      try {
+        valJson = JSON.parse(val.stdout);
+      } catch {
+        valJson = { raw: (val.stdout || val.stderr).slice(0, 1500) };
+      }
+      try {
+        diffJson = JSON.parse(diff.stdout);
+      } catch {
+        diffJson = { raw: (diff.stdout || diff.stderr).slice(0, 1500) };
+      }
+      return {
+        validateValid: Boolean(valJson?.valid),
+        validateErrors: valJson?.issues?.filter?.((i) => i.severity === "error") ?? valJson,
+        impactedScenes: (diffJson?.impactedScenes ?? []).map((s) => ({
+          sceneId: s.sceneId,
+          impactType: s.impactType,
+          reasons: s.reasons,
+        })),
+        brokenAnchors: diffJson?.brokenAnchors ?? [],
+        repoHeads: (diffJson?.repoStatuses ?? []).map((r) => ({
+          repo: r.repo,
+          baselineCommitId: r.baselineCommitId,
+          headCommitId: r.headCommitId,
+          status: r.status,
+        })),
+      };
+    },
     async collectPatchFiles() {
       const patchFiles = {};
       for (const relPosix of [...modifiedFiles].sort()) {
@@ -248,8 +427,20 @@ export async function createEditSession(sourceReposRoot) {
       }
       return patchFiles;
     },
+    async collectWikiPatchFiles() {
+      if (!wikiWorkDir) return {};
+      const wikiPatchFiles = {};
+      for (const relPosix of [...modifiedWikiFiles].sort()) {
+        const { fullPath } = resolveContainedFile(wikiWorkDir, relPosix);
+        wikiPatchFiles[relPosix] = await fs.readFile(fullPath, "utf8");
+      }
+      return wikiPatchFiles;
+    },
     async cleanup() {
       await fs.rm(workDir, { recursive: true, force: true });
+      if (wikiWorkDir) {
+        await fs.rm(wikiWorkDir, { recursive: true, force: true });
+      }
     },
   };
 }

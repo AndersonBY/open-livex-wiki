@@ -98,6 +98,8 @@ export {
   SetF1GraderSchema,
   SqlAssertionGraderSchema,
   ValidateAssertionGraderSchema,
+  WikiMaintenanceCheckSchema,
+  WikiSceneMaintenanceAssertionSchema,
   WorkspaceTestGraderSchema,
 } from "./suite-schemas.js";
 export type {
@@ -120,6 +122,7 @@ export type {
   EvalTrialMetrics,
   EvalTrialOutput,
   EvalTrialResult,
+  WikiMaintenanceCheck,
 } from "./suite-schemas.js";
 
 export { gradeEvalTask, type GraderRuntimeContext } from "./graders.js";

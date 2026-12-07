@@ -7,6 +7,8 @@ import {
   CODE_EDIT_SYSTEM_ADDENDUM,
   CODE_EDIT_TOOLS,
   createEditSession,
+  WIKI_EDIT_SYSTEM_ADDENDUM,
+  WIKI_EDIT_TOOLS,
 } from "./lib/code-edit-harness.mjs";
 import { runAgentLoop } from "./lib/openai-chat.mjs";
 
@@ -38,11 +40,27 @@ function resolveContainedRepoFile(reposRoot, repoFile) {
   return resolved;
 }
 
-function extractMcpText(result) {
+function extractMcpResult(result) {
   const blocks = Array.isArray(result?.content) ? result.content : [];
-  return blocks
-    .map((block) => (block?.type === "text" ? String(block.text ?? "") : JSON.stringify(block)))
-    .join("\n");
+  const texts = [];
+  const images = [];
+  for (const block of blocks) {
+    if (block?.type === "text") {
+      texts.push(String(block.text ?? ""));
+    } else if (block?.type === "image" && typeof block.data === "string") {
+      images.push({
+        mimeType: String(block.mimeType ?? "image/png"),
+        data: block.data,
+      });
+    } else {
+      texts.push(JSON.stringify(block));
+    }
+  }
+  const text = texts.join("\n");
+  if (images.length > 0) {
+    return { __olwMultimodal: true, text, images };
+  }
+  return text;
 }
 
 const READ_REPO_FILE_TOOL = {
@@ -112,6 +130,8 @@ async function main() {
   }
   const reposRoot = path.resolve(wikiDir, "..", "repos");
   const hasRepos = await dirExists(reposRoot);
+  const corpusRoot = path.resolve(wikiDir, "..", "corpus");
+  const hasCorpusDir = await dirExists(corpusRoot);
   const mcpArgs = [cliBin, "mcp", "--wiki", wikiDir];
   const profile = process.env.OLW_MCP_PROFILE?.trim();
   if (profile) {
@@ -125,6 +145,7 @@ async function main() {
       ...process.env,
       OLW_WIKI_DIR: wikiDir,
       ...(hasRepos ? { OLW_REPOS_DIR: reposRoot } : {}),
+      ...(hasCorpusDir ? { OLW_SOURCES_DIR: corpusRoot } : {}),
     },
     stderr: "pipe",
   });
@@ -135,7 +156,11 @@ async function main() {
   );
 
   const isEditTask = req.task?.grader?.type === "workspace_test";
-  const editSession = isEditTask && hasRepos ? await createEditSession(reposRoot) : null;
+  const isWikiMaintTask = Boolean(isEditTask && req.task?.grader?.wikiMaintenance);
+  const editSession =
+    isEditTask && hasRepos
+      ? await createEditSession(reposRoot, isWikiMaintTask ? wikiDir : null)
+      : null;
 
   await client.connect(transport);
 
@@ -163,10 +188,11 @@ async function main() {
             "- You also have `read_repo_file` to inspect live source files in the linked repositories (`<repoName>/<posixPath>`).",
           ]
         : [
-            "- When citing verbatim quotes, verify them with `verify_citations` if available, using exact `pageId` (`<domain>/<scene>#p<page>`) and exact verbatim substrings.",
+            "- When citing verbatim quotes, verify them with `verify_citations` if available, using exact `pageId` (`<domain>/<scene>#p<page>`) and exact verbatim substrings; when citing pixel-only text/charts read via `render_pdf_page`, include `mediaSha256` set to the returned `visualAnchorMediaSha256` (or `mediaSha256`).",
           ]),
       ...(isEditTask ? ["", CODE_EDIT_SYSTEM_ADDENDUM] : []),
-      "- Output ONLY a single valid JSON object matching the exact keys requested in the user prompt (no markdown fences and no extra unrequested keys).",
+      ...(isWikiMaintTask ? ["", WIKI_EDIT_SYSTEM_ADDENDUM] : []),
+      "- Output ONLY a single valid JSON object matching the exact top-level keys requested in the user prompt (no markdown fences and no extra unrequested top-level keys; optional `mediaSha256` inside `citations[]` is allowed for rendered visual PDF pages).",
     ].join("\n");
 
     const allTools = hasRepos
@@ -174,6 +200,7 @@ async function main() {
           ...mcpTools,
           READ_REPO_FILE_TOOL,
           ...(isEditTask ? [SEARCH_REPO_TEXT_TOOL, ...CODE_EDIT_TOOLS] : []),
+          ...(isWikiMaintTask ? WIKI_EDIT_TOOLS : []),
         ]
       : mcpTools;
 
@@ -182,7 +209,7 @@ async function main() {
       userPrompt: req.task.prompt ?? req.task.title ?? req.task.id,
       tools: allTools,
       model: req.model,
-      maxTurns: isEditTask ? 14 : 10,
+      maxTurns: isWikiMaintTask ? 18 : isEditTask ? 16 : 12,
       executeTool: async (name, args) => {
         if (hasRepos && name === "read_repo_file") {
           if (editSession) {
@@ -218,20 +245,34 @@ async function main() {
         if (editSession && name === "run_repo_tests") {
           return await editSession.runTests();
         }
+        if (editSession && isWikiMaintTask && name === "read_wiki_file") {
+          return await editSession.readWikiFile(args.wikiFile);
+        }
+        if (editSession && isWikiMaintTask && name === "edit_wiki_file") {
+          return await editSession.editWikiFile(args.wikiFile, args.target, args.replacement);
+        }
+        if (editSession && isWikiMaintTask && name === "validate_wiki_local") {
+          return await editSession.validateWikiLocal();
+        }
         if (mcpToolNames.has(name)) {
           const res = await client.callTool({ name, arguments: args ?? {} });
-          const text = extractMcpText(res);
+          const extracted = extractMcpResult(res);
           if (res?.isError) {
-            throw new Error(text || `MCP tool ${name} failed`);
+            const errText = typeof extracted === "string" ? extracted : extracted.text;
+            throw new Error(errText || `MCP tool ${name} failed`);
           }
-          return text;
+          return extracted;
         }
         throw new Error(`Unknown tool: ${name}`);
       },
     });
 
     const finalOut = editSession
-      ? { ...out, patchFiles: await editSession.collectPatchFiles() }
+      ? {
+          ...out,
+          patchFiles: await editSession.collectPatchFiles(),
+          ...(isWikiMaintTask ? { wikiPatchFiles: await editSession.collectWikiPatchFiles() } : {}),
+        }
       : out;
     const sandboxRootPosix = path.resolve(wikiDir, "..").replaceAll("\\", "/");
     const sanitized = JSON.parse(

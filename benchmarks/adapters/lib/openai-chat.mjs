@@ -131,6 +131,16 @@ export async function runAgentLoop({
   maxTurns = 10,
 }) {
   const { apiBase, apiKey, model, apiMode, reasoningEffort } = resolveApiConfig(requestedModel);
+  const envMaxTurns = Number(process.env.OLW_EVAL_MAX_TURNS ?? "");
+  const effectiveMaxTurns =
+    Number.isInteger(envMaxTurns) && envMaxTurns >= 2 && envMaxTurns <= 30 ? envMaxTurns : maxTurns;
+  const visionFlag = (process.env.OLW_EVAL_VISION ?? "").trim().toLowerCase();
+  const visionEnabled =
+    visionFlag === "true" || visionFlag === "1"
+      ? true
+      : visionFlag === "false" || visionFlag === "0"
+        ? false
+        : apiMode === "responses";
   const sessionHeader = process.env.OLW_EVAL_SESSION_HEADER?.trim();
 
   let promptTokens = 0;
@@ -149,8 +159,8 @@ export async function runAgentLoop({
     const responsesTools = toResponsesTools(tools);
     const input = [{ role: "user", content: userPrompt }];
 
-    for (let turn = 1; turn <= maxTurns; turn++) {
-      const forceFinal = turn === maxTurns;
+    for (let turn = 1; turn <= effectiveMaxTurns; turn++) {
+      const forceFinal = turn === effectiveMaxTurns;
       if (forceFinal) {
         input.push({
           role: "user",
@@ -226,9 +236,19 @@ export async function runAgentLoop({
         }
         const callMs = performance.now() - tt0;
         toolLatencyMs += callMs;
-        const strOut = typeof toolOut === "string" ? toolOut : JSON.stringify(toolOut);
+        const isMultimodal =
+          toolOut &&
+          typeof toolOut === "object" &&
+          toolOut.__olwMultimodal === true &&
+          Array.isArray(toolOut.images);
+        const rawText = isMultimodal
+          ? String(toolOut.text ?? "")
+          : typeof toolOut === "string"
+            ? toolOut
+            : JSON.stringify(toolOut);
         const bounded =
-          strOut.length > 12_000 ? `${strOut.slice(0, 12_000)}\n...[truncated]` : strOut;
+          rawText.length > 12_000 ? `${rawText.slice(0, 12_000)}\n...[truncated]` : rawText;
+        const images = isMultimodal ? toolOut.images.slice(0, 4) : [];
         const bytes = Buffer.byteLength(bounded, "utf8");
         returnedBytes += bytes;
         transcript.push({
@@ -236,13 +256,26 @@ export async function runAgentLoop({
           tool: fnName,
           args: parsedArgs,
           returnedBytes: bytes,
+          ...(images.length > 0 ? { imageCount: images.length } : {}),
           latencyMs: Math.round(callMs * 100) / 100,
           ...(isError ? { isError: true } : {}),
         });
+        const outputPayload =
+          images.length > 0 && visionEnabled
+            ? [
+                { type: "input_text", text: bounded },
+                ...images.map((img) => ({
+                  type: "input_image",
+                  image_url: `data:${img.mimeType || "image/png"};base64,${img.data}`,
+                })),
+              ]
+            : images.length > 0
+              ? `${bounded}\n[Note: ${images.length} rendered page image(s) omitted because vision input is disabled for this text-only model.]`
+              : bounded;
         input.push({
           type: "function_call_output",
           call_id: call.call_id,
-          output: bounded,
+          output: outputPayload,
         });
       }
     }
@@ -253,8 +286,8 @@ export async function runAgentLoop({
       { role: "user", content: userPrompt },
     ];
 
-    for (let turn = 1; turn <= maxTurns; turn++) {
-      const forceFinal = turn === maxTurns;
+    for (let turn = 1; turn <= effectiveMaxTurns; turn++) {
+      const forceFinal = turn === effectiveMaxTurns;
       if (forceFinal) {
         messages.push({
           role: "user",
@@ -304,6 +337,7 @@ export async function runAgentLoop({
       };
       messages.push(assistantMsg);
 
+      const pendingImages = [];
       for (const call of tcalls) {
         toolCalls += 1;
         const fnName = call.function?.name ?? "";
@@ -327,9 +361,19 @@ export async function runAgentLoop({
         }
         const callMs = performance.now() - tt0;
         toolLatencyMs += callMs;
-        const strOut = typeof toolOut === "string" ? toolOut : JSON.stringify(toolOut);
+        const isMultimodal =
+          toolOut &&
+          typeof toolOut === "object" &&
+          toolOut.__olwMultimodal === true &&
+          Array.isArray(toolOut.images);
+        const rawText = isMultimodal
+          ? String(toolOut.text ?? "")
+          : typeof toolOut === "string"
+            ? toolOut
+            : JSON.stringify(toolOut);
         const bounded =
-          strOut.length > 12_000 ? `${strOut.slice(0, 12_000)}\n...[truncated]` : strOut;
+          rawText.length > 12_000 ? `${rawText.slice(0, 12_000)}\n...[truncated]` : rawText;
+        const images = isMultimodal ? toolOut.images.slice(0, 4) : [];
         const bytes = Buffer.byteLength(bounded, "utf8");
         returnedBytes += bytes;
         transcript.push({
@@ -337,13 +381,34 @@ export async function runAgentLoop({
           tool: fnName,
           args: parsedArgs,
           returnedBytes: bytes,
+          ...(images.length > 0 ? { imageCount: images.length } : {}),
           latencyMs: Math.round(callMs * 100) / 100,
           ...(isError ? { isError: true } : {}),
         });
         messages.push({
           role: "tool",
           tool_call_id: call.id,
-          content: bounded,
+          content:
+            images.length > 0 && !visionEnabled
+              ? `${bounded}\n[Note: ${images.length} rendered page image(s) omitted because vision input is disabled for this text-only model.]`
+              : bounded,
+        });
+        if (images.length > 0 && visionEnabled) {
+          for (const img of images) {
+            pendingImages.push(img);
+          }
+        }
+      }
+      if (pendingImages.length > 0) {
+        messages.push({
+          role: "user",
+          content: [
+            { type: "text", text: "Rendered PDF page image(s) from the preceding tool call:" },
+            ...pendingImages.map((img) => ({
+              type: "image_url",
+              image_url: { url: `data:${img.mimeType || "image/png"};base64,${img.data}` },
+            })),
+          ],
         });
       }
     }

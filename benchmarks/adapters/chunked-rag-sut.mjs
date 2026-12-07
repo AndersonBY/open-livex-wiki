@@ -7,6 +7,8 @@ import {
   CODE_EDIT_SYSTEM_ADDENDUM,
   CODE_EDIT_TOOLS,
   createEditSession,
+  WIKI_EDIT_SYSTEM_ADDENDUM,
+  WIKI_EDIT_TOOLS,
 } from "./lib/code-edit-harness.mjs";
 import { runAgentLoop } from "./lib/openai-chat.mjs";
 
@@ -506,12 +508,24 @@ async function main() {
 
   const corpus = await buildCorpus(workspaceRoot, cfg);
   const isEditTask = req.task?.grader?.type === "workspace_test";
-  const editSession = isEditTask ? await createEditSession(workspaceRoot) : null;
+  const isWikiMaintTask = Boolean(isEditTask && req.task?.grader?.wikiMaintenance && req.wikiDir);
+  const editSession = isEditTask
+    ? await createEditSession(workspaceRoot, isWikiMaintTask ? req.wikiDir : null)
+    : null;
   const ragTools = buildTools(cfg.mode, cfg.defaultTopK);
-  const tools = isEditTask ? [...ragTools, READ_REPO_FILE_TOOL, ...CODE_EDIT_TOOLS] : ragTools;
-  const systemPrompt = isEditTask
-    ? `${buildSystemPrompt(cfg.mode)}\n\n${CODE_EDIT_SYSTEM_ADDENDUM}`
-    : buildSystemPrompt(cfg.mode);
+  const tools = isEditTask
+    ? [
+        ...ragTools,
+        READ_REPO_FILE_TOOL,
+        ...CODE_EDIT_TOOLS,
+        ...(isWikiMaintTask ? WIKI_EDIT_TOOLS : []),
+      ]
+    : ragTools;
+  const systemPrompt = [
+    buildSystemPrompt(cfg.mode),
+    ...(isEditTask ? ["", CODE_EDIT_SYSTEM_ADDENDUM] : []),
+    ...(isWikiMaintTask ? ["", WIKI_EDIT_SYSTEM_ADDENDUM] : []),
+  ].join("\n");
 
   try {
     const out = await runAgentLoop({
@@ -519,7 +533,7 @@ async function main() {
       userPrompt: req.task.prompt ?? req.task.title ?? req.task.id,
       tools,
       model: req.model,
-      maxTurns: isEditTask ? 14 : 10,
+      maxTurns: isWikiMaintTask ? 18 : isEditTask ? 16 : 12,
       executeTool: async (name, args) => {
         if (editSession && name === "read_repo_file") {
           return await editSession.readFile(args.repoFile, args.offsetChars, args.maxChars);
@@ -529,6 +543,15 @@ async function main() {
         }
         if (editSession && name === "run_repo_tests") {
           return await editSession.runTests();
+        }
+        if (editSession && isWikiMaintTask && name === "read_wiki_file") {
+          return await editSession.readWikiFile(args.wikiFile);
+        }
+        if (editSession && isWikiMaintTask && name === "edit_wiki_file") {
+          return await editSession.editWikiFile(args.wikiFile, args.target, args.replacement);
+        }
+        if (editSession && isWikiMaintTask && name === "validate_wiki_local") {
+          return await editSession.validateWikiLocal();
         }
         if (name === "rag_search") {
         const query = String(args.query ?? "").trim();
@@ -637,7 +660,11 @@ async function main() {
     });
 
     const finalOut = editSession
-      ? { ...out, patchFiles: await editSession.collectPatchFiles() }
+      ? {
+          ...out,
+          patchFiles: await editSession.collectPatchFiles(),
+          ...(isWikiMaintTask ? { wikiPatchFiles: await editSession.collectWikiPatchFiles() } : {}),
+        }
       : out;
     process.stdout.write(`${JSON.stringify(finalOut)}\n`);
   } finally {

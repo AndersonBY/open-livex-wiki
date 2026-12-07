@@ -40,6 +40,7 @@ export const EvalCitationInputSchema = z.object({
   handle: z.string().min(1).optional(),
   quote: z.string().min(1).optional(),
   assetId: z.string().min(1).optional(),
+  mediaSha256: z.string().min(1).optional(),
 });
 export type EvalCitationInput = z.infer<typeof EvalCitationInputSchema>;
 
@@ -138,6 +139,25 @@ export const ValidateAssertionGraderSchema = z.object({
   requiredIssueCodes: z.array(z.string().min(1)).optional(),
 });
 
+export const WikiSceneMaintenanceAssertionSchema = z.object({
+  sceneId: z.string().min(1),
+  dependsOnIncludes: z.array(z.string().min(1)).optional(),
+  requirePendingClean: z.boolean().optional(),
+  textIncludes: z.array(z.string().min(1)).optional(),
+  textExcludes: z.array(z.string().min(1)).optional(),
+});
+
+export const WikiMaintenanceCheckSchema = z.object({
+  wikiDir: z.string().min(1),
+  requireStrictValid: z.boolean().default(true),
+  requireAnchorsValid: z.boolean().default(true),
+  requireZeroStaleScenes: z.array(z.string().min(1)).optional(),
+  requiredModifiedWikiFiles: z.array(z.string().min(1)).optional(),
+  requireNonEmptyWikiPatch: z.boolean().default(true),
+  sceneChecks: z.array(WikiSceneMaintenanceAssertionSchema).optional(),
+});
+export type WikiMaintenanceCheck = z.infer<typeof WikiMaintenanceCheckSchema>;
+
 export const WorkspaceTestGraderSchema = z.object({
   type: z.literal("workspace_test"),
   reposDir: z.string().min(1),
@@ -150,6 +170,7 @@ export const WorkspaceTestGraderSchema = z.object({
   forbiddenModifiedFiles: z.array(z.string().min(1)).optional(),
   requireNonEmptyPatch: z.boolean().default(true),
   timeoutMs: z.number().int().positive().default(30_000),
+  wikiMaintenance: WikiMaintenanceCheckSchema.optional(),
 });
 
 export const EvalGraderSchema = z.discriminatedUnion("type", [
@@ -211,6 +232,7 @@ export const EvalTrialOutputSchema = z.object({
   missingTargets: z.array(z.string()).optional(),
   adoptedPendingItems: z.boolean().optional(),
   patchFiles: z.record(z.string().min(1), z.string()).optional(),
+  wikiPatchFiles: z.record(z.string().min(1), z.string()).optional(),
   error: z.string().optional(),
   transcript: z.array(z.unknown()).optional(),
   metrics: EvalTrialMetricsSchema.optional(),

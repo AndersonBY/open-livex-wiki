@@ -5,9 +5,11 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import {
+  analyzeDiffImpact,
   type EvidenceCitationInput,
   evaluateRouteCoverage,
   type LoadedWiki,
+  loadWiki,
   type RouteEvidenceRequest,
   SqlQueryError,
   validateWiki,
@@ -143,6 +145,7 @@ function toCoreCitationInput(c: EvalCitationInput): EvidenceCitationInput {
     ...(c.page !== undefined ? { page: c.page } : {}),
     ...(c.handle !== undefined ? { handle: c.handle } : {}),
     ...(c.quote !== undefined ? { quote: c.quote } : {}),
+    ...(c.mediaSha256 !== undefined ? { mediaSha256: c.mediaSha256 } : {}),
   };
 }
 
@@ -754,12 +757,16 @@ export async function gradeEvalTask(
         os.tmpdir(),
         `olw-eval-ws-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`,
       );
+      const needsGitForWiki = Boolean(grader.wikiMaintenance?.requireZeroStaleScenes?.length);
+      let tempWikiDir: string | undefined;
       try {
         await fs.cp(sourceReposDir, tempDir, {
           recursive: true,
           filter: (src) => {
             const name = path.basename(src);
-            return name !== ".git" && name !== "node_modules";
+            if (name === "node_modules") return false;
+            if (name === ".git" && !needsGitForWiki) return false;
+            return true;
           },
         });
 
@@ -781,7 +788,7 @@ export async function gradeEvalTask(
 
         const [cmd, ...cmdArgs] = grader.verifyCommand;
         const execResult = await runCommandInDir(cmd!, cmdArgs, tempDir, grader.timeoutMs);
-        const passed = !execResult.timedOut && execResult.exitCode === 0;
+        let passed = !execResult.timedOut && execResult.exitCode === 0;
         if (!passed) {
           if (execResult.timedOut) {
             reasons.push(`Verification command timed out after ${grader.timeoutMs}ms.`);
@@ -797,6 +804,154 @@ export async function gradeEvalTask(
           }
         }
 
+        if (grader.wikiMaintenance) {
+          const wm = grader.wikiMaintenance;
+          const rawWikiPatches = output?.wikiPatchFiles ?? {};
+          const wikiPatchEntries = Object.entries(rawWikiPatches);
+          if (wm.requireNonEmptyWikiPatch && wikiPatchEntries.length === 0) {
+            passed = false;
+            reasons.push("No wiki modifications (wikiPatchFiles) were produced by the SUT.");
+          }
+
+          const normalizedWikiPatches: Array<[string, string]> = [];
+          for (const [rawRel, content] of wikiPatchEntries) {
+            const cleanRel = normalizeRelativePatchPath(rawRel);
+            if (
+              !cleanRel ||
+              cleanRel.startsWith(".git/") ||
+              cleanRel.startsWith(".olw/") ||
+              cleanRel.includes("/.git/") ||
+              cleanRel.includes("/.olw/")
+            ) {
+              passed = false;
+              reasons.push(`Unsafe wiki patch path rejected: "${rawRel}".`);
+              continue;
+            }
+            normalizedWikiPatches.push([cleanRel, content]);
+          }
+
+          const modifiedWikiSet = new Set(normalizedWikiPatches.map(([rel]) => rel));
+          for (const reqWikiFile of wm.requiredModifiedWikiFiles ?? []) {
+            const cleanReq = reqWikiFile.replaceAll("\\", "/").replace(/^\/+/, "");
+            if (!modifiedWikiSet.has(cleanReq)) {
+              passed = false;
+              reasons.push(`Required wiki file was not updated: "${cleanReq}".`);
+            }
+          }
+
+          tempWikiDir = path.join(
+            os.tmpdir(),
+            `olw-eval-wiki-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`,
+          );
+          const sourceWikiDir = path.resolve(baseDir, wm.wikiDir);
+          await fs.cp(sourceWikiDir, tempWikiDir, {
+            recursive: true,
+            filter: (src) => {
+              const name = path.basename(src);
+              return name !== ".git" && name !== ".olw" && name !== "node_modules";
+            },
+          });
+
+          for (const [relPosix, content] of normalizedWikiPatches) {
+            const targetPath = path.resolve(tempWikiDir, relPosix);
+            const relCheck = path.relative(tempWikiDir, targetPath);
+            if (!relCheck || relCheck.startsWith("..") || path.isAbsolute(relCheck)) {
+              throw new Error(`Wiki patch path escaped temporary wiki: ${relPosix}`);
+            }
+            await fs.mkdir(path.dirname(targetPath), { recursive: true });
+            await fs.writeFile(targetPath, content, "utf8");
+          }
+
+          const val = await validateWiki(tempWikiDir, {
+            strict: wm.requireStrictValid,
+            checkAnchors: wm.requireAnchorsValid,
+            reposDir: tempDir,
+          });
+          const targetSceneSet = new Set(wm.requireZeroStaleScenes ?? []);
+          const relevantErrors = val.issues.filter((i) => {
+            if (i.severity !== "error") return false;
+            if (targetSceneSet.size === 0) return true;
+            if (i.field !== "anchors") return true;
+            const normPath = i.path ? i.path.replaceAll("\\", "/") : "";
+            return (
+              (i.entityId !== undefined && targetSceneSet.has(i.entityId)) ||
+              (normPath !== "" && modifiedWikiSet.has(normPath))
+            );
+          });
+          if (relevantErrors.length > 0) {
+            passed = false;
+            const preview = relevantErrors
+              .slice(0, 5)
+              .map((i) => `${i.code}: ${i.message}`)
+              .join(" | ");
+            reasons.push(
+              `Wiki validation failed (${relevantErrors.length} error(s))${preview ? `: ${preview}` : "."}`,
+            );
+          }
+
+          if (wm.requireZeroStaleScenes && wm.requireZeroStaleScenes.length > 0) {
+            const impact = await analyzeDiffImpact(tempWikiDir, {
+              reposDir: tempDir,
+              targetRef: "HEAD",
+              includeDependents: false,
+            });
+            const impactedIds = new Set(impact.impactedScenes.map((s) => s.sceneId));
+            const brokenByScene = new Set(impact.brokenAnchors.map((b) => b.sceneId));
+            for (const sceneId of wm.requireZeroStaleScenes) {
+              if (impactedIds.has(sceneId)) {
+                passed = false;
+                const entry = impact.impactedScenes.find((s) => s.sceneId === sceneId);
+                reasons.push(
+                  `Wiki scene "${sceneId}" is still stale against HEAD: ${(entry?.reasons ?? []).join("; ")}`,
+                );
+              }
+              if (brokenByScene.has(sceneId)) {
+                passed = false;
+                reasons.push(`Wiki scene "${sceneId}" still has broken code anchor(s).`);
+              }
+            }
+          }
+
+          if (wm.sceneChecks && wm.sceneChecks.length > 0) {
+            const loadedTempWiki = await loadWiki(tempWikiDir, { strict: false });
+            for (const check of wm.sceneChecks) {
+              const scene = loadedTempWiki.scenes.get(check.sceneId);
+              if (!scene) {
+                passed = false;
+                reasons.push(`Expected wiki scene "${check.sceneId}" not found after patch.`);
+                continue;
+              }
+              for (const dep of check.dependsOnIncludes ?? []) {
+                if (!scene.frontmatter.dependsOn.includes(dep)) {
+                  passed = false;
+                  reasons.push(`Wiki scene "${check.sceneId}" missing dependsOn "${dep}".`);
+                }
+              }
+              if (check.requirePendingClean && scene.hasPendingConfirmations) {
+                passed = false;
+                reasons.push(
+                  `Wiki scene "${check.sceneId}" still has unresolved Pending Confirmations.`,
+                );
+              }
+              const fullRaw = `${JSON.stringify(scene.frontmatter)}\n${scene.content}`;
+              for (const inc of check.textIncludes ?? []) {
+                if (!fullRaw.includes(inc)) {
+                  passed = false;
+                  reasons.push(`Wiki scene "${check.sceneId}" missing expected content "${inc}".`);
+                }
+              }
+              for (const exc of check.textExcludes ?? []) {
+                if (fullRaw.includes(exc)) {
+                  passed = false;
+                  reasons.push(
+                    `Wiki scene "${check.sceneId}" still contains stale/forbidden text "${exc}".`,
+                  );
+                }
+              }
+            }
+          }
+        }
+
         return {
           trialIndex,
           passed,
@@ -807,6 +962,9 @@ export async function gradeEvalTask(
         };
       } finally {
         await fs.rm(tempDir, { recursive: true, force: true });
+        if (tempWikiDir) {
+          await fs.rm(tempWikiDir, { recursive: true, force: true });
+        }
       }
     }
   }
