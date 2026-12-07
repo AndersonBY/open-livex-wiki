@@ -2,12 +2,15 @@ import { isMultiPageScene } from "./source-pages.js";
 import { findQuoteSpan } from "./citation-provenance.js";
 import { type AnchorHandleEntry, indexAnchorHandles } from "./coverage/anchor-handles.js";
 import {
+  findVerifiedVisualAnchor,
   matchesPhysicalPage,
   matchesWholeScene,
   singlePage,
   soleScenePageRef,
   verifyScopedQuote,
+  verifyVisualAnchorCitation,
 } from "./citation-grounding.js";
+import { SHA256_HEX_REGEX } from "./utils.js";
 import type {
   Anchor,
   CitationIssueCode,
@@ -169,6 +172,9 @@ export function verifyEvidenceCitations(
       }
     }
     const quote = input.quote?.trim() ? input.quote : undefined;
+    const mediaSha256 = input.mediaSha256?.trim() || undefined;
+    if (mediaSha256 !== undefined && !SHA256_HEX_REGEX.test(mediaSha256))
+      issue("conflicting_reference");
     const locate = (field: string, carrier?: "normalized_pages") =>
       quote === undefined ||
       (carrier === "normalized_pages" && options.normalizeWhitespace === false)
@@ -273,7 +279,23 @@ export function verifyEvidenceCitations(
       if (!item.issues.length) {
         if (allowed && !allowed.some((entry) => matchesEntry(entry, item)))
           issue("undelivered_scene");
-        if (
+        const effectivePage =
+          physicalPage ??
+          (item.normalizedPageRef ? Number(item.normalizedPageRef.split(":")[1]) : undefined);
+        if (mediaSha256 !== undefined) {
+          const visualAnchor =
+            effectivePage !== undefined
+              ? findVerifiedVisualAnchor(scene, effectivePage, mediaSha256, anchor)
+              : undefined;
+          if (!visualAnchor) {
+            item.pageVerified = false;
+            issue("conflicting_reference");
+          } else {
+            verifyVisualAnchorCitation(scene, item, visualAnchor, effectivePage!, anchor, locate);
+            if (physicalPage !== undefined && item.sceneVerified && !item.pageVerified)
+              issue("page_unverified");
+          }
+        } else if (
           physicalPage !== undefined &&
           !matchesPhysicalPage(scene, physicalPage, quote, locate)
         ) {

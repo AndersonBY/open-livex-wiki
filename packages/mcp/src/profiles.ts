@@ -204,7 +204,9 @@ function buildCompactInstructions(
     );
   }
   if (tools.has("render_pdf_page")) {
-    lines.push("7. Visual pages: use render_pdf_page when inspecting charts/figures on PDF pages.");
+    lines.push(
+      "7. Visual pages: use render_pdf_page when inspecting charts/figures on PDF pages; when citing pixel-only text/charts from a rendered page, pass the returned visualAnchorMediaSha256 (or mediaSha256) as mediaSha256 in citations and verify_citations.",
+    );
   }
   lines.push(
     "Guardrails: stop immediately once evidence is sufficient or an entity is confirmed absent (never loop redundant calls); NEVER adopt Pending Confirmations as verified facts; preserve verbatim numbers, units, and scopeNote.",
@@ -255,7 +257,7 @@ export function resolveMcpToolPlan(
       profile: "core",
       compact: true,
       tools,
-      includeRowParamsOnReadScene: caps.hasTables,
+      includeRowParamsOnReadScene: false,
       includeCoverageRequestsSchema: false,
       sqlSchemaHint: buildSqlSchemaHint(caps, true),
       instructions: buildCompactInstructions(caps, tools),
@@ -282,7 +284,7 @@ export function resolveMcpToolPlan(
     profile: "auto",
     compact: true,
     tools,
-    includeRowParamsOnReadScene: caps.hasTables,
+    includeRowParamsOnReadScene: false,
     includeCoverageRequestsSchema: caps.hasEvidenceSources || caps.hasVisualAnchors,
     sqlSchemaHint: buildSqlSchemaHint(caps, true),
     instructions: buildCompactInstructions(caps, tools),

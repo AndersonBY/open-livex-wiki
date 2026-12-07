@@ -55,8 +55,8 @@ export function registerInspectionTools(
       {
         title: "Verify evidence citations",
         description: compact
-          ? "Verify verbatim quotes against exact scenes and physical pages (`{ ref: '<scene>#p<n>', quote }`)."
-          : "Verify contiguous verbatim quotes against exact scenes and physical pages. Pass { sceneId, page, quote } or { ref: '<scene_id>#p<page_no>' | '<domainId>:<page_no>' | '[HANDLE]', quote }.",
+          ? "Verify verbatim quotes against scenes/pages ({ ref: '<scene>#p<n>', quote }) or raster visual pages ({ ref: '<scene>#p<n>', quote, mediaSha256 })."
+          : "Verify contiguous verbatim quotes against exact scenes and physical pages, or verify visual-anchor citations on raster PDF pages via pinned mediaSha256. Pass { sceneId, page, quote, mediaSha256? } or { ref: '<scene_id>#p<page_no>' | '<domainId>:<page_no>' | '[HANDLE]', quote, mediaSha256? }.",
         inputSchema: {
           citations: z.array(
             z.object({
@@ -65,6 +65,7 @@ export function registerInspectionTools(
               handle: z.string().optional(),
               page: z.number().int().min(1).max(1_000_000).optional(),
               quote: z.string().optional(),
+              mediaSha256: z.string().optional(),
             }),
           ),
           allowedSceneIds: strings.optional(),

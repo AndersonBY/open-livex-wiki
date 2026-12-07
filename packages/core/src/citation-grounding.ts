@@ -4,6 +4,7 @@ import { isMultiPageScene, sourcePages, sourcePagesWithRawMap } from "./source-p
 import { matchCitationPage } from "./citation-page.js";
 import { findExactTableRecord, tableRecordAt, sceneTableSource } from "./tabular-query.js";
 import { scanMarkdownDocument } from "./utils/markdown-scanner.js";
+import { SHA256_HEX_REGEX } from "./utils.js";
 import type {
   Anchor,
   CitationVerificationItem,
@@ -488,6 +489,78 @@ function summaryFields(scene: SceneDoc) {
       (m) => m[1],
     ),
   ];
+}
+
+const VISUAL_RASTER_SCOPE_NOTES = new Set<string>([
+  "hybrid_page_with_unindexed_raster",
+  "scanned_page_without_text_layer",
+]);
+
+function anchorMatchesExplicit(candidate: Anchor, explicit: Anchor): boolean {
+  if (candidate === explicit) return true;
+  if (explicit.handle && candidate.handle === explicit.handle) return true;
+  if (explicit.assetId && candidate.assetId === explicit.assetId) return true;
+  return false;
+}
+
+/**
+ * Resolves a non-tampered single-page raster figure anchor whose pinned `mediaSha256`
+ * cryptographically matches the citation's `mediaSha256`. Fails closed on tampered media,
+ * non-raster pages, mismatched pages, or non-figure explicit handles.
+ */
+export function findVerifiedVisualAnchor(
+  scene: SceneDoc,
+  page: number,
+  mediaSha256: string,
+  explicitAnchor?: Anchor,
+): Anchor | undefined {
+  const digest = mediaSha256.trim().toLowerCase();
+  if (!SHA256_HEX_REGEX.test(digest)) return undefined;
+  const tampered = new Set(scene.tamperedMediaAnchorIndices ?? []);
+  const requireSpecificAnchor = explicitAnchor !== undefined && explicitAnchor.kind !== "document";
+  const anchors = scene.frontmatter.anchors ?? [];
+  for (let i = 0; i < anchors.length; i += 1) {
+    if (tampered.has(i)) continue;
+    const candidate = anchors[i]!;
+    if (requireSpecificAnchor && !anchorMatchesExplicit(candidate, explicitAnchor)) continue;
+    if (candidate.kind !== "figure") continue;
+    if (!candidate.scopeNote || !VISUAL_RASTER_SCOPE_NOTES.has(candidate.scopeNote)) continue;
+    if (!candidate.pageRange || candidate.pageRange[0] !== page || candidate.pageRange[1] !== page)
+      continue;
+    if (candidate.mediaSha256?.toLowerCase() !== digest) continue;
+    return candidate;
+  }
+  return undefined;
+}
+
+export function verifyVisualAnchorCitation(
+  scene: SceneDoc,
+  item: CitationVerificationItem,
+  visualAnchor: Anchor,
+  page: number,
+  anchor: Anchor | undefined,
+  locate: Locate,
+): void {
+  const quote = item.input.quote?.trim() ? item.input.quote : undefined;
+  if (quote !== undefined && hasBacking(scene) && matchesPhysicalPage(scene, page, quote, locate)) {
+    const hit = backedMatch(scene, quote, locate, anchor, page);
+    if (hit && (hit.location.kind !== "page" || hit.location.page === page)) {
+      verifyScopedQuote(scene, item, anchor, locate);
+      return;
+    }
+  }
+  item.sceneVerified = true;
+  item.pageVerified = true;
+  item.provenanceStatus = "verified_visual_anchor";
+  item.matchedSourcePath =
+    visualAnchor.mediaPath ?? scene.frontmatter.sources?.[0]?.path ?? visualAnchor.file;
+  item.matchedSourceSha256 = visualAnchor.mediaSha256;
+  item.matchedLocation = {
+    kind: "visual_anchor",
+    page,
+    ...(visualAnchor.mediaPath ? { mediaPath: visualAnchor.mediaPath } : {}),
+    ...(visualAnchor.assetId ? { assetId: visualAnchor.assetId } : {}),
+  };
 }
 
 export function verifyScopedQuote(

@@ -560,3 +560,142 @@ it("requires original pixels and distinguishes a shared title word from a unique
   expect(route("Check raw pixels.").requiresLivePixelInspection).toBe(true);
   expect(route("What values appear on page 6?").requiresLivePixelInspection).toBeUndefined();
 });
+
+it("verifies pinned visual raster anchors via mediaSha256 and fails closed on mismatch or tampering", () => {
+  const mediaDigest = "a".repeat(64);
+  const scannedDigest = "b".repeat(64);
+  const doc = scene("audit", "Audit");
+  doc.frontmatter.sources = [
+    { source: "reports", path: "audit.pdf", sha256: "c".repeat(64), pageCount: 3 },
+  ];
+  doc.frontmatter.anchors = [
+    { kind: "document", file: "audit.pdf", pageRange: [1, 3] },
+    {
+      kind: "figure",
+      file: "audit.pdf",
+      handle: "FIG-AUDIT-1",
+      assetId: "page-2",
+      pageRange: [2, 2],
+      mediaPath: "domains/reports/audit/assets/page-2.png",
+      mediaSha256: mediaDigest,
+      scopeNote: "hybrid_page_with_unindexed_raster",
+    },
+    {
+      kind: "figure",
+      file: "audit.pdf",
+      handle: "FIG-AUDIT-2",
+      assetId: "page-3",
+      pageRange: [3, 3],
+      mediaPath: "domains/reports/audit/assets/page-3.png",
+      mediaSha256: scannedDigest,
+      scopeNote: "scanned_page_without_text_layer",
+    },
+  ];
+  const p1 = "Cover narrative text.";
+  const p2 = "Figure 1: Regional Subsidy Chart";
+  const p3 = "";
+  doc.details = [
+    detail(
+      "pages",
+      [
+        "# Source Pages",
+        `<!-- olw-page-lengths: [${p1.length},${p2.length},${p3.length}] -->`,
+        "",
+        "## Page 1 (p.1)",
+        "",
+        p1,
+        "",
+        "## Page 2 (p.2)",
+        "",
+        p2,
+        "",
+        "## Page 3 (p.3)",
+        "",
+        p3,
+        "",
+      ].join("\n"),
+    ),
+  ];
+
+  // Without mediaSha256, pixel-only text fails closed as page_unverified
+  expect(
+    verifyEvidenceCitations([doc], [{ ref: `${doc.id}#p2`, quote: "Scope: excludes $4.4M." }])
+      .results[0],
+  ).toMatchObject({
+    valid: false,
+    pageVerified: false,
+    issues: ["page_unverified"],
+  });
+
+  // With matching mediaSha256 on a hybrid raster page, pixel-only quote verifies as verified_visual_anchor
+  expect(
+    verifyEvidenceCitations(
+      [doc],
+      [{ ref: `${doc.id}#p2`, quote: "Scope: excludes $4.4M.", mediaSha256: mediaDigest }],
+    ).results[0],
+  ).toMatchObject({
+    valid: true,
+    sceneVerified: true,
+    pageVerified: true,
+    provenanceStatus: "verified_visual_anchor",
+    matchedSourcePath: "domains/reports/audit/assets/page-2.png",
+    matchedSourceSha256: mediaDigest,
+    matchedLocation: {
+      kind: "visual_anchor",
+      page: 2,
+      mediaPath: "domains/reports/audit/assets/page-2.png",
+      assetId: "page-2",
+    },
+  });
+
+  // Verbatim text on the same hybrid page still yields verified_verbatim even when mediaSha256 is supplied
+  expect(
+    verifyEvidenceCitations([doc], [{ ref: `${doc.id}#p2`, quote: p2, mediaSha256: mediaDigest }])
+      .results[0],
+  ).toMatchObject({
+    valid: true,
+    exactMatch: true,
+    provenanceStatus: "verified_verbatim",
+    matchedLocation: { kind: "page", page: 2 },
+  });
+
+  // Scanned page without text layer verifies via handle + pinned mediaSha256
+  expect(
+    verifyEvidenceCitations(
+      [doc],
+      [{ handle: "FIG-AUDIT-2", quote: "Total Debt: $42M", mediaSha256: scannedDigest }],
+    ).results[0],
+  ).toMatchObject({
+    valid: true,
+    sceneVerified: true,
+    pageVerified: true,
+    provenanceStatus: "verified_visual_anchor",
+    matchedSourceSha256: scannedDigest,
+    matchedLocation: { kind: "visual_anchor", page: 3, assetId: "page-3" },
+  });
+
+  // Wrong digest, malformed digest, or non-raster text page fail closed
+  for (const citation of [
+    { ref: `${doc.id}#p2`, quote: "Scope: excludes $4.4M.", mediaSha256: "f".repeat(64) },
+    { ref: `${doc.id}#p2`, quote: "Scope: excludes $4.4M.", mediaSha256: "not-a-sha256" },
+    { ref: `${doc.id}#p1`, quote: "Fabricated pixel claim", mediaSha256: mediaDigest },
+  ]) {
+    expect(verifyEvidenceCitations([doc], [citation]).results[0]).toMatchObject({
+      valid: false,
+      issues: expect.arrayContaining(["conflicting_reference"]),
+    });
+  }
+
+  // Tampered cached media anchor index must fail closed
+  doc.tamperedMediaAnchorIndices = [1];
+  expect(
+    verifyEvidenceCitations(
+      [doc],
+      [{ ref: `${doc.id}#p2`, quote: "Scope: excludes $4.4M.", mediaSha256: mediaDigest }],
+    ).results[0],
+  ).toMatchObject({
+    valid: false,
+    pageVerified: false,
+    issues: ["conflicting_reference"],
+  });
+});

@@ -539,6 +539,7 @@ export interface EvidenceCitationInput {
   handle?: string;
   page?: number;
   quote?: string;
+  mediaSha256?: string;
 }
 export type CitationIssueCode =
   | "filename_only_citation"
@@ -553,6 +554,7 @@ export type CitationProvenanceStatus =
   | "verified_verbatim"
   | "verified_normalized"
   | "verified_scene_body"
+  | "verified_visual_anchor"
   | "summary_only"
   | "anchor_metadata_only"
   | "unverified";
@@ -568,7 +570,7 @@ export interface SourcePageRawMapEntry {
 }
 
 export interface CitationMatchedLocation {
-  kind: "source" | "page" | "row" | "anchor" | "scene_body";
+  kind: "source" | "page" | "row" | "anchor" | "scene_body" | "visual_anchor";
   carrier?: CitationCarrier;
   lineEnding?: CitationLineEnding;
   charOffset?: number;
@@ -579,6 +581,8 @@ export interface CitationMatchedLocation {
   rawPageCharOffset?: number;
   rawPageLength?: number;
   rawSourceCharOffset?: number;
+  mediaPath?: string;
+  assetId?: string;
 }
 export interface CitationVerificationItem {
   exactMatch?: boolean;

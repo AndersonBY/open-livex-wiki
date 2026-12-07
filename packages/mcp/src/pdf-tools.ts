@@ -53,6 +53,9 @@ export type RenderWikiPdfPageResult =
       nonWhitePixels: number;
       sourceSha256: string;
       mediaSha256: string;
+      visualAnchorHandle?: string;
+      visualAnchorMediaSha256?: string;
+      visualAnchorScopeNote?: string;
       pngBytes: Buffer;
     };
 
@@ -72,10 +75,11 @@ async function resolveCandidates(
   options: RenderWikiPdfPageOptions,
   digest: string | undefined,
 ): Promise<(Candidate & { recordedDigest?: string }) | RenderError> {
-  const id = options.sceneId === undefined ? undefined : toPosixPath(options.sceneId.trim());
+  const rawId = options.sceneId?.trim();
+  const id = rawId ? toPosixPath(rawId) : undefined;
   const scenes = id === undefined ? wiki.scenes.values() : [wiki.scenes.get(id)];
-  const file =
-    options.file === undefined ? undefined : toPosixPath(options.file.trim()).toLowerCase();
+  const rawFile = options.file?.trim();
+  const file = rawFile ? toPosixPath(rawFile).toLowerCase() : undefined;
   const candidates: Candidate[] = [];
   let mismatched = false;
   for (const scene of scenes) {
@@ -144,25 +148,35 @@ export async function renderWikiPdfPage(
   wiki: LoadedWiki,
   options: RenderWikiPdfPageOptions,
 ): Promise<RenderWikiPdfPageResult> {
-  if (!options.sceneId && options.sourceSha256 === undefined && !options.file)
+  const sceneId = options.sceneId?.trim() || undefined;
+  const file = options.file?.trim() || undefined;
+  const digest = options.sourceSha256?.trim().toLowerCase() || undefined;
+  const sourcesDir = options.sourcesDir?.trim() || undefined;
+  const normalizedOptions: RenderWikiPdfPageOptions = {
+    ...options,
+    sceneId,
+    file,
+    sourceSha256: digest,
+    sourcesDir,
+  };
+  if (!sceneId && !digest && !file)
     return failure("missing_selector", "Provide a scene ID, source SHA-256 or filename.");
   const { page } = options;
   if (!Number.isSafeInteger(page) || page < 1)
     return failure("page_out_of_range", "Page must be a positive integer.");
-  const digest = options.sourceSha256?.trim().toLowerCase();
   if (digest !== undefined && !SHA256_HEX_REGEX.test(digest))
     return failure("source_sha256_mismatch", "Expected a 64-character SHA-256 digest.");
-  const candidate = await resolveCandidates(wiki, options, digest);
+  const candidate = await resolveCandidates(wiki, normalizedOptions, digest);
   if ("code" in candidate) return candidate;
-  const { scene, src, file, realPath } = candidate;
+  const { scene, src, file: matchedFile, realPath } = candidate;
   let bytes: Buffer;
   try {
     bytes = await fs.readFile(realPath);
   } catch (error) {
-    return failure("source_unreachable", `Cannot read ${file}: ${String(error)}`);
+    return failure("source_unreachable", `Cannot read ${matchedFile}: ${String(error)}`);
   }
   if (!bytes.subarray(0, 1024).includes("%PDF-"))
-    return failure("not_a_pdf", `Missing PDF signature in ${file}`);
+    return failure("not_a_pdf", `Missing PDF signature in ${matchedFile}`);
   const sourceSha256 = createHash("sha256").update(bytes).digest("hex");
   if (
     (candidate.recordedDigest && sourceSha256 !== candidate.recordedDigest) ||
@@ -170,7 +184,7 @@ export async function renderWikiPdfPage(
   )
     return failure(
       "source_sha256_mismatch",
-      `Source bytes differ from the expected SHA-256 for ${file}`,
+      `Source bytes differ from the expected SHA-256 for ${matchedFile}`,
     );
   const { openPdf, renderPdfPagePng } = await import("./pdf-runtime.js");
   const task = await openPdf(bytes);
@@ -185,16 +199,31 @@ export async function renderWikiPdfPage(
     const pdfPage = await pdf.getPage(page);
     try {
       const { data: pngBytes, ...metrics } = await renderPdfPagePng(pdfPage, options.scale);
+      const tampered = new Set(scene.tamperedMediaAnchorIndices ?? []);
+      const visualAnchor = (scene.frontmatter.anchors ?? []).find(
+        (a, idx) =>
+          !tampered.has(idx) &&
+          a.kind === "figure" &&
+          a.pageRange?.[0] === page &&
+          a.pageRange?.[1] === page &&
+          (a.scopeNote === "hybrid_page_with_unindexed_raster" ||
+            a.scopeNote === "scanned_page_without_text_layer") &&
+          typeof a.mediaSha256 === "string" &&
+          SHA256_HEX_REGEX.test(a.mediaSha256),
+      );
       return {
         ok: true,
         sceneId: scene.id,
         source: src.source,
-        file,
+        file: matchedFile,
         page,
         pageCount,
         ...metrics,
         sourceSha256,
         mediaSha256: createHash("sha256").update(pngBytes).digest("hex"),
+        ...(visualAnchor?.handle ? { visualAnchorHandle: visualAnchor.handle } : {}),
+        ...(visualAnchor?.mediaSha256 ? { visualAnchorMediaSha256: visualAnchor.mediaSha256 } : {}),
+        ...(visualAnchor?.scopeNote ? { visualAnchorScopeNote: visualAnchor.scopeNote } : {}),
         pngBytes,
       };
     } finally {
@@ -205,7 +234,7 @@ export async function renderWikiPdfPage(
       error instanceof Error && error.name === "InvalidPDFException"
         ? "not_a_pdf"
         : "source_unreachable",
-      `Cannot render ${file}: ${String(error)}`,
+      `Cannot render ${matchedFile}: ${String(error)}`,
     );
   } finally {
     await task.destroy();
@@ -217,15 +246,15 @@ export function registerPdfTools(server: McpServer, resolveWiki: () => Promise<L
     "render_pdf_page",
     {
       description:
-        "Render one physical page of a local PDF after checking its source SHA-256. Returns PNG pixels and both digests.",
+        "Render one physical page of a local PDF after checking its source SHA-256. Returns PNG pixels, digests, and any pinned visualAnchorMediaSha256 for visual citation grounding.",
       annotations: READ_ONLY_ANNOTATIONS,
       inputSchema: {
-        sceneId: z.string().min(1).optional(),
-        sourceSha256: z.string().min(1).optional(),
-        file: z.string().min(1).optional(),
+        sceneId: z.string().optional(),
+        sourceSha256: z.string().optional(),
+        file: z.string().optional(),
         page: z.number().int().min(1),
         scale: z.number().min(0.25).max(4).optional(),
-        sourcesDir: z.string().min(1).optional(),
+        sourcesDir: z.string().optional(),
       },
     },
     async (options) => {

@@ -1,5 +1,6 @@
 import fsSync from "node:fs";
 import { loadWiki } from "./loader.js";
+import { sourcePagesWithRawMap } from "./source-pages.js";
 import type {
   LoadedWiki,
   ValidateWikiOptions,
@@ -369,6 +370,34 @@ export async function validateWiki(
             zeroShaRepos.length > 0 && contentPlaceholders.length === 0
               ? "repositories"
               : "markdown",
+        });
+      }
+    }
+
+    const pagesDetail = scene.details.find((d) => d.name === "pages");
+    if (pagesDetail) {
+      const framed = sourcePagesWithRawMap(scene);
+      if (!framed) {
+        issues.push({
+          code: "INVALID_PAGES_FRAMING",
+          severity: "error",
+          message: `Scene "${scene.id}" has a "pages.md" detail with invalid physical page framing (expected "# Source Pages" with valid olw-page-lengths or sequential "## Page N (p.N)" headings)`,
+          path: pagesDetail.relativePath,
+          entityId: scene.id,
+          field: "pages",
+        });
+      } else if (
+        scene.frontmatter.sources?.length === 1 &&
+        scene.frontmatter.sources[0]?.pageCount !== undefined &&
+        framed.pages.length !== scene.frontmatter.sources[0].pageCount
+      ) {
+        issues.push({
+          code: "PAGES_COUNT_MISMATCH",
+          severity: "error",
+          message: `Scene "${scene.id}" declares pageCount=${scene.frontmatter.sources[0].pageCount} in frontmatter sources, but "pages.md" contains ${framed.pages.length} framed page(s)`,
+          path: pagesDetail.relativePath,
+          entityId: scene.id,
+          field: "pages",
         });
       }
     }

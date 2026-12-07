@@ -21,9 +21,22 @@ it("delivers a physical page over MCP and verifies every available source pin be
   await fs.writeFile(path.join(dir, file), bytes);
   const first = scene("alpha", "Cover"),
     second = scene("beta", "Notes");
+  const pinnedVisualSha = "d".repeat(64);
   first.frontmatter.sources = [{ source: "archive", path: file, sha256: sha }];
   second.frontmatter.sources = [{ source: "archive", path: file }];
-  second.frontmatter.anchors = [{ kind: "section", file, pageRange: [2, 2] }];
+  second.frontmatter.anchors = [
+    { kind: "section", file, pageRange: [2, 2] },
+    {
+      kind: "figure",
+      file,
+      handle: "FIG-NOTES-1",
+      assetId: "page-2",
+      pageRange: [2, 2],
+      mediaPath: "domains/archive/beta/assets/page-2.png",
+      mediaSha256: pinnedVisualSha,
+      scopeNote: "hybrid_page_with_unindexed_raster",
+    },
+  ];
   const wiki = corpus(first, second);
   const server = createWikiMcpServer({ wikiDir: root, wiki });
   const client = new Client({ name: "pdf-reader", version: "1" });
@@ -62,8 +75,40 @@ it("delivers a physical page over MCP and verifies every available source pin be
     height: 250,
     sourceSha256: sha,
     mediaSha256: hash(png),
+    visualAnchorHandle: "FIG-NOTES-1",
+    visualAnchorMediaSha256: pinnedVisualSha,
+    visualAnchorScopeNote: "hybrid_page_with_unindexed_raster",
   });
   expect(success.metadata.nonWhitePixels).toBeGreaterThan(0);
+
+  // Blank optional selectors should be treated as omitted when another valid selector is given
+  const blankOpt = await call({ sceneId: second.id, file: "", sourceSha256: " " });
+  expect(blankOpt.error).toBeFalsy();
+  expect(blankOpt.metadata.visualAnchorMediaSha256).toBe(pinnedVisualSha);
+
+  // End-to-end visual citation verification over MCP verify_citations using visualAnchorMediaSha256
+  const verifyRes = await client.callTool({
+    name: "verify_citations",
+    arguments: {
+      citations: [
+        {
+          ref: `${second.id}#p2`,
+          quote: "Pixel-only chart reading: 42%",
+          mediaSha256: blankOpt.metadata.visualAnchorMediaSha256,
+        },
+      ],
+    },
+  });
+  expect(verifyRes.isError).toBeFalsy();
+  const verifyJson = JSON.parse(
+    ((verifyRes.content as { type: string; text?: string }[])[0]?.text ?? "{}") as string,
+  );
+  expect(verifyJson.valid).toBe(true);
+  expect(verifyJson.results[0]).toMatchObject({
+    valid: true,
+    provenanceStatus: "verified_visual_anchor",
+    matchedSourceSha256: pinnedVisualSha,
+  });
 
   for (const [input, expected] of [
     [{ sceneId: first.id, sourceSha256: "0".repeat(64) }, { error: "source_sha256_mismatch" }],

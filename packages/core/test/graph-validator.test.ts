@@ -373,4 +373,94 @@ describe("validateWiki structural checks, cycle severity, and working-tree + bar
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("fails closed on invalid pages.md physical framing and single-source pageCount mismatches", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "olw-pages-val-"));
+    try {
+      await fs.mkdir(path.join(tmpDir, "domains", "reports", "annual-audit"), { recursive: true });
+      await fs.writeFile(path.join(tmpDir, "wiki.config.yaml"), "name: pages-val\n", "utf8");
+      await fs.writeFile(
+        path.join(tmpDir, "domains", "reports", "index.md"),
+        [
+          "---",
+          "schema: domain-index/v1",
+          "domainId: reports",
+          "title: Reports",
+          "aliases: []",
+          "summary: Audited report corpus",
+          'maintainers: ["@qa"]',
+          "---",
+          "# Reports",
+          "## Domain Identity & Boundaries",
+          "Owns financial reports.",
+        ].join("\n"),
+        "utf8",
+      );
+      await fs.writeFile(
+        path.join(tmpDir, "domains", "reports", "annual-audit", "index.md"),
+        [
+          "---",
+          "schema: scene-index/v1",
+          "sceneId: annual-audit",
+          "title: Annual Audit",
+          "aliases: []",
+          "summary: Two-page report",
+          'maintainers: ["@qa"]',
+          "confidence: 0.95",
+          "dependsOn: []",
+          "repositories: []",
+          "sources:",
+          "  - source: reports",
+          "    path: annual.pdf",
+          "    pageCount: 2",
+          "---",
+          "# Annual Audit",
+          "## 1. Business Background",
+          "Audited report.",
+          "## 2. Change History",
+          "- Initial ingest.",
+          "## 3. Chain Details",
+          "### Section 1: Summary",
+          "See pages.md.",
+          "## 4. Pending Confirmations",
+          "None.",
+        ].join("\n"),
+        "utf8",
+      );
+
+      const pagesPath = path.join(tmpDir, "domains", "reports", "annual-audit", "pages.md");
+
+      // 1. Missing "(p.N)" framing should fail closed even without strict mode
+      await fs.writeFile(
+        pagesPath,
+        "# Source Pages\n\n## Page 1\n\nFirst page.\n\n## Page 2\n\nSecond page.\n",
+        "utf8",
+      );
+      const badFrame = await validateWiki(tmpDir, { strict: false });
+      expect(badFrame.valid).toBe(false);
+      expect(badFrame.issues.some((i) => i.code === "INVALID_PAGES_FRAMING")).toBe(true);
+
+      // 2. Valid framing but wrong pageCount (1 page vs declared pageCount: 2)
+      await fs.writeFile(
+        pagesPath,
+        "# Source Pages\n<!-- olw-page-lengths: [11] -->\n\n## Page 1 (p.1)\n\nFirst page.\n",
+        "utf8",
+      );
+      const badCount = await validateWiki(tmpDir, { strict: false });
+      expect(badCount.valid).toBe(false);
+      expect(badCount.issues.some((i) => i.code === "PAGES_COUNT_MISMATCH")).toBe(true);
+
+      // 3. Valid canonical framing matching pageCount passes strict validation
+      await fs.writeFile(
+        pagesPath,
+        "# Source Pages\n<!-- olw-page-lengths: [11,12] -->\n\n## Page 1 (p.1)\n\nFirst page.\n\n## Page 2 (p.2)\n\nSecond page.\n",
+        "utf8",
+      );
+      const good = await validateWiki(tmpDir, { strict: true });
+      expect(good.valid).toBe(true);
+      expect(good.issues).toEqual([]);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

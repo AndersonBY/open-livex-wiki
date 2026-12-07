@@ -141,12 +141,11 @@ export function registerReadTools(
       ),
     chainId: z
       .string()
-      .min(1)
       .optional()
       .describe(
         compact
-          ? "Filter Section 3 chain(s)"
-          : "Optional chain ID or substring filter to return only matching chain(s) from Section 3",
+          ? "Filter Section 3 chain(s) (leave empty for all)"
+          : "Optional chain ID or substring filter to return only matching chain(s) from Section 3 (leave empty for all)",
       ),
     maxChars: z
       .number()
@@ -177,12 +176,11 @@ export function registerReadTools(
       : {}),
     detailName: z
       .string()
-      .min(1)
       .optional()
       .describe(
         compact
-          ? "Read one sibling detail doc (e.g. 'pages.md')"
-          : "Optional sibling detail doc name (e.g. 'initBiz' or 'initBiz.md', from matchedDetails) to read ONLY that detail document",
+          ? "Read one sibling detail doc, e.g. 'pages.md' (leave empty for index.md)"
+          : "Optional sibling detail doc name (e.g. 'initBiz' or 'initBiz.md', from matchedDetails) to read ONLY that detail document (leave empty to read index.md)",
       ),
   };
 
@@ -236,8 +234,9 @@ export function registerReadTools(
           ? textResult("No generated rows detail found for this scene.", true)
           : textResult(truncateAtLineBoundary(output, effectiveMaxChars, exampleChainId));
       }
-      if (detailName !== undefined) {
-        const cleanName = toPosixPath(detailName.trim()).replace(/\.md$/i, "");
+      const trimmedDetailName = detailName?.trim();
+      if (trimmedDetailName) {
+        const cleanName = toPosixPath(trimmedDetailName).replace(/\.md$/i, "");
         const detail = scene.details.find((d) => d.name === cleanName);
         if (!detail) {
           const available = scene.details.map((d) => escapeUntrustedBoundaryTags(d.name));

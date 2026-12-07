@@ -36,6 +36,7 @@ async function listServerSnapshot(wikiDir: string, profile: "auto" | "core" | "f
     );
     return {
       capabilities,
+      tools: listed.tools,
       toolNames: listed.tools.map((t) => t.name).sort(),
       toolChars,
       instructions,
@@ -105,6 +106,14 @@ describe("Adaptive MCP tool profiles (--profile auto|core|full)", () => {
     expect(auto.instructions).toContain("NOT full pages/table_rows");
     expect(auto.instructions).toContain("query_wiki_sql");
 
+    // In auto/core profiles, row filter params belong exclusively to query_table_rows, not read_scene
+    const readSceneSchema = auto.tools.find((t) => t.name === "read_scene")?.inputSchema as {
+      properties?: Record<string, unknown>;
+    };
+    expect(readSceneSchema.properties?.rowColumn).toBeUndefined();
+    expect(readSceneSchema.properties?.rowQuery).toBeUndefined();
+    expect(readSceneSchema.properties?.rowRange).toBeUndefined();
+
     // Verify evaluate_route_coverage escalate_to_agent note on corpus wikis
     const wiki = await loadWiki(wikiDir, { strict: false });
     const server = createWikiMcpServer({
@@ -127,14 +136,28 @@ describe("Adaptive MCP tool profiles (--profile auto|core|full)", () => {
       const text = extractText(res);
       expect(text).toContain("Decision: escalate_to_agent");
       expect(text).toContain("search pages/table_rows via query_wiki_sql");
+
+      // Blank optional detailName / chainId should be treated as omitted (strict-schema client compatibility)
+      const firstSceneId = Array.from(wiki.scenes.keys())[0]!;
+      const readRes = await client.callTool({
+        name: "read_scene",
+        arguments: {
+          sceneId: firstSceneId,
+          detailLevel: "frontmatter",
+          chainId: " ",
+          detailName: "",
+        },
+      });
+      expect(readRes.isError).toBeFalsy();
+      expect(extractText(readRes)).toContain(`Scene: ${firstSceneId}`);
     } finally {
       await client.close();
       await server.close();
     }
   });
 
-  it("enforces core profile strictly to 8 core tools", async () => {
-    const wikiDir = path.join(repoRoot, "docs", "wiki");
+  it("enforces core profile strictly to 8 core tools without row params on read_scene", async () => {
+    const wikiDir = path.join(repoRoot, "benchmarks", "fixtures", "analytical-dev", "wiki");
     const core = await listServerSnapshot(wikiDir, "core");
     expect(core.toolNames).toEqual([
       "analyze_diff_impact",
@@ -146,5 +169,11 @@ describe("Adaptive MCP tool profiles (--profile auto|core|full)", () => {
       "read_scene",
       "read_scenes",
     ]);
+    const readSceneSchema = core.tools.find((t) => t.name === "read_scene")?.inputSchema as {
+      properties?: Record<string, unknown>;
+    };
+    expect(readSceneSchema.properties?.rowColumn).toBeUndefined();
+    expect(readSceneSchema.properties?.rowQuery).toBeUndefined();
+    expect(readSceneSchema.properties?.rowRange).toBeUndefined();
   });
 });
