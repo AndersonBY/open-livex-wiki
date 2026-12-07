@@ -15,7 +15,7 @@ repositories:
   - repo: AndersonBY/open-livex-wiki
     gitUrl: https://github.com/AndersonBY/open-livex-wiki.git
     branch: main
-    commitId: 97b2a75
+    commitId: e2bccc6
     paths:
       - packages/core/src/schemas.ts
       - packages/core/src/browser.ts
@@ -58,5 +58,6 @@ anchors:
 3. **Path Containment & Repo Identity Guards**:
    - `domainsDir` and `reposDir` lookups reject absolute paths, drive prefixes, and `..` escapes (`isSafeContainedRelativePath`).
    - `resolveLocalRepoDir` validates `.git/config` origin remotes against declared network `gitUrl` keys (`hasConflictingOriginRemote`) to prevent cross-repo spoofing, with a single-entry self-hosted exception when `localPath` points to the wiki's own nearest enclosing Git root (enabling fork/mirror validation without relaxing sibling or `reposDir` checks).
-4. **Governance Gate Strictness**:
+4. **Governance Gate Strictness & Fail-Closed Validation**:
    - Edits to `domain-index/v1` and `infrastructure-index/v1` are never `auto_merge`; they always escalate to `maintainer_review`.
+   - `validateWiki` validates `pages.md` physical page framing (`INVALID_PAGES_FRAMING`) and single-source `pageCount` consistency (`PAGES_COUNT_MISMATCH`) via `sourcePagesWithRawMap` so malformed page frames fail closed during validation/CI rather than crashing `olw sql`.

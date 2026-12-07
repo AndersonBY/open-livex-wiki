@@ -21,7 +21,7 @@ repositories:
   - repo: AndersonBY/open-livex-wiki
     gitUrl: https://github.com/AndersonBY/open-livex-wiki.git
     branch: main
-    commitId: 97b2a75
+    commitId: e2bccc6
     paths:
       - packages/graph-ui/src/
       - packages/eval/src/
@@ -62,6 +62,10 @@ anchors:
     file: packages/eval/src/index.ts
     symbol: WorkspaceTestGraderSchema
     kind: config
+  - repo: AndersonBY/open-livex-wiki
+    file: packages/eval/src/index.ts
+    symbol: WikiMaintenanceCheckSchema
+    kind: config
 ---
 
 ## 1. Business Background
@@ -71,6 +75,7 @@ anchors:
 ## 2. Change History
 
 - **v0.1.0–v0.4.0**: Dual-layout Cytoscape viewer (Organic force layout + domain-grouped Dependency Hierarchy layout), lazy Markdown drawer fetching, and 4D F1 routing eval with `fully_covered` vs `partially_uncovered` coverage splitting.
+- **v0.8.0 (`e2bccc6`)**: Extended `WorkspaceTestGraderSchema` with bidirectional Code + OKF Wiki maintenance grading (`WikiMaintenanceCheckSchema`, `wikiPatchFiles`, isolated `validateWiki --strict`, scoped anchor check, and `analyzeDiffImpact` zero-drift verification), added `mediaSha256` to `EvalCitationInputSchema`, and added Frontier benchmark generators (`build-frontier-multimodal-corpus.mjs` and `build-frontier-code-evolution.mjs`) plus native multimodal PDF vision forwarding in the benchmark harness.
 
 ## 3. Chain Details
 
@@ -80,7 +85,7 @@ anchors:
 
 ### Chain 2: 4D Routing Evaluation, V2 Multi-Track Harness & Statistical Gating
 - `evaluateRouting` scores predictions across `domain`, `scene`, `repo`, and `chain` dimensions, partitioning tasks against the live wiki catalog into `fully_covered` vs `partially_uncovered` slices; `analyzeConsumptionLogs` aggregates telemetry.
-- `runEvalSuite` executes `olw-eval-suite/v1` benchmarks across 5 tracks using deterministic core graders, `workspace_test` isolated code-patch + hidden acceptance-test verification (`patchFiles` + `hiddenTestsDir`), pre-recorded predictions, or agent-agnostic `external-cmd` stdin/stdout SUT adapters, computing `pass@1`, `pass@k`, `pass^k`, latency P50/P95, and context utilization.
+- `runEvalSuite` executes `olw-eval-suite/v1` benchmarks across 5 tracks using deterministic core graders, `workspace_test` isolated code-patch + hidden acceptance-test + bidirectional `wikiMaintenance` verification (`patchFiles`, `wikiPatchFiles`, `hiddenTestsDir`), pre-recorded predictions, or agent-agnostic `external-cmd` stdin/stdout SUT adapters (including multimodal PDF vision forwarding), computing `pass@1`, `pass@k`, `pass^k`, latency P50/P95, and context utilization.
 - `compareEvalRuns` runs exact/continuity-corrected paired McNemar tests and seeded paired bootstrap 95% confidence intervals against versioned baseline snapshots (`benchmarks/baselines/`), blocking CI on regressions (`pnpm eval:l1`); `generateProceduralEvalSuite` produces fresh anti-contamination seeded wikis and L1/L2 tasks.
 - `runScaleBenchmark` (`olw eval scale` / `pnpm eval:scale`) executes Track 5 deterministic multilingual corpus tiers (100/1,000/3,000 Latin+ZH+JA+KO pages: cold/warm SQLite, FTS5 trigram `MATCH`, 2-char CJK `LIKE`, citation & spoof guard) plus a 500-scene 3-hop reverse dependency graph tier (`getRelations` & SQL `WITH RECURSIVE`).
 

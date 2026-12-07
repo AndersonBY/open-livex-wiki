@@ -22,7 +22,7 @@ repositories:
   - repo: AndersonBY/open-livex-wiki
     gitUrl: https://github.com/AndersonBY/open-livex-wiki.git
     branch: main
-    commitId: 97b2a75
+    commitId: e2bccc6
     paths:
       - packages/core/src/sqlite/
 anchors:
