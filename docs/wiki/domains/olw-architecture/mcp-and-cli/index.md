@@ -69,6 +69,7 @@ anchors:
 - **v0.6.0 (`06b1412`)**: Added capability-adaptive MCP tool profiles (`--profile auto|core|full` / `OLW_MCP_PROFILE`, stdio default `auto`) via `packages/mcp/src/profiles.ts`, exposing only wiki-backed tools with compact schemas/instructions/footers while keeping `--profile full` (all 14 tools) and synchronous SDK compatibility intact.
 - **v0.7.0 (`c842747`)**: Added inline verified code anchors (`repo:file#symbol`) and `dependsOn` targets to `discover_scenes` (`includeAnchors`, defaulting to `true` for focused matches `<= 8` scenes in both `full` and `catalog` views) and clarified `evaluate_route_coverage` corpus escalation semantics so agents search verbatim `pages`/`table_rows` via `query_wiki_sql` before concluding an entity is absent.
 - **v0.8.0 (`b5e02f5`)**: Removed duplicate row-filter parameters from `read_scene` in `auto` and `core` profiles (`includeRowParamsOnReadScene: false`, keeping `query_table_rows` as the sole row-filter tool), relaxed `.min(1)` on optional string filters in `read_scene`/`render_pdf_page` so blank optional arguments from strict-schema clients are treated as omitted, surfaced pinned `visualAnchorHandle`/`visualAnchorMediaSha256`/`visualAnchorScopeNote` in `render_pdf_page`, and wired `mediaSha256` into `verify_citations`.
+- **v0.8.1**: Compressed `buildCompactInstructions` in `packages/mcp/src/profiles.ts` by ~60% for pure-codebase (`< 600` chars) and corpus wikis so MCP clients that append server `instructions` onto every tool entry avoid multi-kilobyte prompt duplication.
 
 ## 3. Chain Details
 

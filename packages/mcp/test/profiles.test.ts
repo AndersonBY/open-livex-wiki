@@ -80,7 +80,9 @@ describe("Adaptive MCP tool profiles (--profile auto|core|full)", () => {
     ]);
 
     // Must achieve > 50% total schema + instruction char reduction vs full
+    // and keep compact instructions lean so clients that replicate server instructions per tool stay small
     expect(auto.totalChars).toBeLessThan(full.totalChars * 0.5);
+    expect(auto.instructionsChars).toBeLessThan(600);
     expect(auto.instructions).toContain("code anchors (repo:file#symbol)");
   });
 
