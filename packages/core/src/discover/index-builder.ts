@@ -23,6 +23,7 @@ export interface PrecomputedWikiIndex {
   hasPageContinuations: boolean;
   sceneCount: number;
   scenes: SceneSearchRow[];
+  idRank: Int32Array;
   sceneById: ReadonlyMap<string, SceneSearchRow>;
   domains?: PreparedDomainEntry[];
   cjkBigramPostings: Map<string, number[]>;
@@ -447,6 +448,7 @@ export function getPrecomputedWikiIndex(wiki: LoadedWiki): PrecomputedWikiIndex 
     domainCount: wiki.domains.size,
     sceneCount: wiki.scenes.size,
     scenes,
+    idRank: new Int32Array(wiki.scenes.size),
     sceneById,
     domainIdentityMap: new Map(),
     domainRows: new Map(),
@@ -508,6 +510,15 @@ export function getPrecomputedWikiIndex(wiki: LoadedWiki): PrecomputedWikiIndex 
     post(index.collapsedPostings, prep.title.replace(/[^a-z0-9]+/g, ""), row);
   }
   indexPageContinuations(index);
+  const byId = Array.from({ length: scenes.length }, (_, row) => row).sort((a, b) =>
+    scenes[a]!.scene.id.localeCompare(scenes[b]!.scene.id),
+  );
+  for (let i = 0, rank = 0; i < byId.length; i++) {
+    if (i > 0 && scenes[byId[i - 1]!]!.scene.id.localeCompare(scenes[byId[i]!]!.scene.id) !== 0) {
+      rank = i;
+    }
+    index.idRank[byId[i]!] = rank;
+  }
   for (const [id, tokens] of identities)
     for (const token of tokens) {
       const domains = index.domainIdentityMap.get(token);

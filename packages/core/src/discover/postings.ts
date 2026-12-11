@@ -115,6 +115,9 @@ export function termRows(index: PrecomputedWikiIndex, term: string): number[] {
   return matches;
 }
 
+export const CODE_SPAN_BOUND = 28;
+const FIELD_BOUNDS_CACHE_LIMIT = 512;
+
 export function fieldBounds(index: PrecomputedWikiIndex, term: string): Uint8Array {
   const prior = index.fieldBounds.get(term);
   if (prior) return prior;
@@ -126,11 +129,13 @@ export function fieldBounds(index: PrecomputedWikiIndex, term: string): Uint8Arr
         ? 120
         : doc.identity.includes(term)
           ? 95
-          : doc.structured.includes(term) || doc.codeSpans.some((span) => span.lower.includes(term))
+          : doc.structured.includes(term)
             ? 62
-            : BODY_SCORE;
+            : doc.codeSpans.some((span) => span.lower.includes(term))
+              ? CODE_SPAN_BOUND
+              : BODY_SCORE;
   }
-  if (index.fieldBounds.size >= 128)
+  if (index.fieldBounds.size >= FIELD_BOUNDS_CACHE_LIMIT)
     index.fieldBounds.delete(index.fieldBounds.keys().next().value!);
   index.fieldBounds.set(term, bounds);
   return bounds;

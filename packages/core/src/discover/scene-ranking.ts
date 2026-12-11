@@ -63,6 +63,145 @@ function domainRoutingBonuses(plan: PreparedQueryPlan, index: PrecomputedWikiInd
   return bonus;
 }
 
+interface TermMatchHints {
+  forward: readonly number[];
+  collapsed?: readonly number[];
+  reversed?: number[];
+}
+
+interface SingleTermUpper {
+  bounds?: Uint8Array;
+  collapsed?: ReadonlySet<number>;
+  reversed?: ReadonlySet<number>;
+}
+
+function collectTermMatches(
+  index: PrecomputedWikiIndex,
+  term: string,
+  rows: Set<number>,
+  trackReverse = true,
+): TermMatchHints {
+  const forward = termRows(index, term);
+  for (const row of forward) rows.add(row);
+  const collapsed = index.collapsedPostings.get(term);
+  if (collapsed) {
+    for (const row of collapsed) rows.add(row);
+  }
+  let reversed: number[] | undefined;
+  for (let start = 0; start + 1 < term.length; start++) {
+    const lengths = index.reverseLengths.get(term.slice(start, start + 2));
+    if (!lengths) continue;
+    for (const length of lengths) {
+      if (length < term.length && start + length <= term.length) {
+        const posting = index.reversePostings.get(term.slice(start, start + length));
+        if (posting) {
+          for (const row of posting) {
+            rows.add(row);
+            if (trackReverse) {
+              reversed ??= [];
+              reversed.push(row);
+            }
+          }
+        }
+      }
+    }
+  }
+  return {
+    forward,
+    ...(trackReverse && collapsed ? { collapsed } : {}),
+    ...(reversed ? { reversed } : {}),
+  };
+}
+
+function prepareSingleTermUpper(
+  index: PrecomputedWikiIndex,
+  term: string,
+  hints: TermMatchHints,
+): SingleTermUpper {
+  return {
+    ...(hints.forward.length > 0 ? { bounds: fieldBounds(index, term) } : {}),
+    ...(hints.collapsed?.length ? { collapsed: new Set(hints.collapsed) } : {}),
+    ...(hints.reversed?.length ? { reversed: new Set(hints.reversed) } : {}),
+  };
+}
+
+function evalSingleTermUpper(
+  upper: SingleTermUpper | undefined,
+  row: number,
+  countBodyTf: boolean,
+  isTechnicalIdentifier: boolean,
+  nonBodyCandidate: Uint8Array,
+): number {
+  if (!upper) return 0;
+  const fb = upper.bounds?.[row] ?? 0;
+  const hasCollapsed = upper.collapsed?.has(row) ?? false;
+  const hasReversed = upper.reversed?.has(row) ?? false;
+  if (fb === 0 && !hasCollapsed && !hasReversed) return 0;
+  let score = fb;
+  if (isTechnicalIdentifier && fb > 0) {
+    score = Math.max(
+      score,
+      TECHNICAL_IDENTIFIER_BODY_SCORE + (countBodyTf ? MAX_BODY_TF_BONUS : 0),
+    );
+  } else if (countBodyTf && fb === BODY_SCORE) {
+    score = BODY_SCORE + MAX_BODY_TF_BONUS;
+  }
+  if (hasCollapsed) score = Math.max(score, 120);
+  else if (hasReversed) score = Math.max(score, 58);
+  if (hasCollapsed || hasReversed || fb > BODY_SCORE || (isTechnicalIdentifier && fb > 0)) {
+    nonBodyCandidate[row] = 1;
+  }
+  return score;
+}
+
+function accumulateGramTerm(
+  index: PrecomputedWikiIndex,
+  term: string,
+  hints: TermMatchHints,
+  scope: ReadonlySet<number> | undefined,
+  nonBodyCandidate: Uint8Array,
+  record: (row: number, score: number) => void,
+): void {
+  const bounds = hints.forward.length > 0 ? fieldBounds(index, term) : undefined;
+  const hasExtras = Boolean(hints.collapsed?.length || hints.reversed?.length);
+  if (!hasExtras) {
+    if (!bounds) return;
+    for (const row of hints.forward) {
+      if (scope && !scope.has(row)) continue;
+      const score = bounds[row]!;
+      if (score > BODY_SCORE) nonBodyCandidate[row] = 1;
+      record(row, score);
+    }
+    return;
+  }
+  const perRow = new Map<number, number>();
+  if (bounds) {
+    for (const row of hints.forward) {
+      if (scope && !scope.has(row)) continue;
+      const score = bounds[row]!;
+      perRow.set(row, score);
+      if (score > BODY_SCORE) nonBodyCandidate[row] = 1;
+    }
+  }
+  if (hints.reversed) {
+    for (const row of hints.reversed) {
+      if (scope && !scope.has(row)) continue;
+      if ((perRow.get(row) ?? 0) < 58) perRow.set(row, 58);
+      nonBodyCandidate[row] = 1;
+    }
+  }
+  if (hints.collapsed) {
+    for (const row of hints.collapsed) {
+      if (scope && !scope.has(row)) continue;
+      perRow.set(row, 120);
+      nonBodyCandidate[row] = 1;
+    }
+  }
+  for (const [row, score] of perRow) {
+    record(row, score);
+  }
+}
+
 export function rankSceneCandidates(
   q: string,
   plan: PreparedQueryPlan,
@@ -79,31 +218,8 @@ export function rankSceneCandidates(
   const ordered: number[] = [];
   const groupCounts = new Uint32Array(index.sceneCount);
   const groupRows: Set<number>[] = [];
-  const reverse = new Set<number>();
-  const collect = (term: string, rows: Set<number>, trackReverse = true) => {
-    for (const row of termRows(index, term)) rows.add(row);
-    const exact = index.collapsedPostings.get(term);
-    if (exact)
-      for (const row of exact) {
-        rows.add(row);
-        if (trackReverse) reverse.add(row);
-      }
-    for (let start = 0; start + 1 < term.length; start++) {
-      const lengths = index.reverseLengths.get(term.slice(start, start + 2));
-      if (!lengths) continue;
-      for (const length of lengths)
-        if (length < term.length && start + length <= term.length) {
-          const posting = index.reversePostings.get(term.slice(start, start + length));
-          if (posting)
-            for (const row of posting) {
-              rows.add(row);
-              if (trackReverse) reverse.add(row);
-            }
-        }
-    }
-  };
   const phraseRows = new Set<number>();
-  collect(plan.tokenized.normalizedPhrase, phraseRows);
+  collectTermMatches(index, plan.tokenized.normalizedPhrase, phraseRows, false);
   const phraseForward = new Set([
     ...termRows(index, plan.tokenized.normalizedPhrase),
     ...(index.collapsedPostings.get(plan.tokenized.normalizedPhrase) ?? EMPTY_LIST),
@@ -119,16 +235,43 @@ export function rankSceneCandidates(
   const techIdMatches = new Uint32Array(ceilings.length);
   const bestGroups = new Float64Array(ceilings.length * 4);
   const specific = new Uint32Array(ceilings.length);
+  const nonBodyCandidate = new Uint8Array(ceilings.length);
+  let triTop1: Uint8Array | undefined;
+  let triTop2: Uint8Array | undefined;
+  let biTop1: Uint8Array | undefined;
+  let biTop2: Uint8Array | undefined;
+  let biTop3: Uint8Array | undefined;
+  let biCount: Uint16Array | undefined;
+
   for (const [groupIndex, group] of plan.tokenized.groups.entries()) {
-    reverse.clear();
     const rows = new Set<number>();
     groupRows.push(rows);
-    collect(group.primary, rows);
-    if (group.canonicalInstant) collect(group.canonicalInstant, rows, false);
+    const primaryHints = collectTermMatches(index, group.primary, rows, true);
+    const instantHints = group.canonicalInstant
+      ? collectTermMatches(index, group.canonicalInstant, rows, true)
+      : undefined;
     if (prune && group.isTechnicalIdentifier) for (const row of rows) techIdMatches[row]!++;
-    for (const term of [group.rawToken, ...group.threeGrams, ...group.twoGrams])
-      if (term) collect(term, rows);
-    if (/^[a-z]-[a-z]{4,}$/.test(group.primary)) collect(group.primary.replace("-", " "), rows);
+    const rawHints = group.rawToken
+      ? collectTermMatches(index, group.rawToken, rows, true)
+      : undefined;
+    const triHints =
+      group.threeGrams.length > 0
+        ? group.threeGrams.map((tri) => ({
+            term: tri,
+            hints: collectTermMatches(index, tri, rows, true),
+          }))
+        : EMPTY_LIST;
+    const biHints =
+      group.twoGrams.length > 0
+        ? group.twoGrams.map((bi) => ({
+            term: bi,
+            hints: collectTermMatches(index, bi, rows, true),
+          }))
+        : EMPTY_LIST;
+    const spacedTerm = /^[a-z]-[a-z]{4,}$/.test(group.primary)
+      ? group.primary.replace(/-/g, " ")
+      : undefined;
+    const spacedHints = spacedTerm ? collectTermMatches(index, spacedTerm, rows, true) : undefined;
     const canonicalHits = plan.designatorMatches[groupIndex];
     if (canonicalHits) for (const row of canonicalHits.keys()) rows.add(row);
     const cooccurring = new Set<number>();
@@ -136,7 +279,7 @@ export function rankSceneCandidates(
       const seen = new Set<number>();
       for (const part of group.subTokens) {
         const partRows = new Set<number>();
-        collect(part, partRows, false);
+        collectTermMatches(index, part, partRows, false);
         for (const row of partRows) {
           if (seen.has(row)) {
             rows.add(row);
@@ -145,45 +288,165 @@ export function rankSceneCandidates(
         }
       }
     }
-    const gramFallback =
-      group.twoGrams.length ||
-      group.threeGrams.length ||
-      group.isStrippedStem ||
-      /^[a-z]-[a-z]{4,}$/.test(group.primary);
-    const bounds =
-      prune && rows.size && !gramFallback ? fieldBounds(index, group.primary) : undefined;
-    const instantBounds =
-      bounds && group.canonicalInstant ? fieldBounds(index, group.canonicalInstant) : undefined;
-    const collapsed = index.collapsedPostings.get(group.primary);
+
+    const idfProfile = plan.groupIdf[groupIndex]!;
+    const countBodyTf = idfProfile.docRatio <= 0.35;
+    const stemDiscount = group.isStrippedStem ? 0.45 : 1;
+    const hasTri = prune && triHints.length > 0;
+    const hasBi = prune && biHints.length > 0;
+    let primaryUpperInfo: SingleTermUpper | undefined;
+    let rawUpperInfo: SingleTermUpper | undefined;
+    let instantUpperInfo: SingleTermUpper | undefined;
+    let spacedUpperInfo: SingleTermUpper | undefined;
+
+    if (prune && rows.size > 0) {
+      primaryUpperInfo = prepareSingleTermUpper(index, group.primary, primaryHints);
+      if (group.isStrippedStem && group.rawToken && rawHints) {
+        rawUpperInfo = prepareSingleTermUpper(index, group.rawToken, rawHints);
+      }
+      if (group.canonicalInstant && instantHints) {
+        instantUpperInfo = prepareSingleTermUpper(index, group.canonicalInstant, instantHints);
+      }
+      if (spacedTerm && spacedHints) {
+        spacedUpperInfo = prepareSingleTermUpper(index, spacedTerm, spacedHints);
+      }
+      if (hasTri) {
+        triTop1 ??= new Uint8Array(index.sceneCount);
+        triTop2 ??= new Uint8Array(index.sceneCount);
+        const top1 = triTop1;
+        const top2 = triTop2;
+        for (const { term, hints } of triHints) {
+          accumulateGramTerm(index, term, hints, scope, nonBodyCandidate, (row, score) => {
+            if (score >= top1[row]!) {
+              top2[row] = top1[row]!;
+              top1[row] = score;
+            } else if (score > top2[row]!) {
+              top2[row] = score;
+            }
+          });
+        }
+      }
+      if (hasBi) {
+        biTop1 ??= new Uint8Array(index.sceneCount);
+        biTop2 ??= new Uint8Array(index.sceneCount);
+        biTop3 ??= new Uint8Array(index.sceneCount);
+        biCount ??= new Uint16Array(index.sceneCount);
+        const top1 = biTop1;
+        const top2 = biTop2;
+        const top3 = biTop3;
+        const counts = biCount;
+        for (const { term, hints } of biHints) {
+          accumulateGramTerm(index, term, hints, scope, nonBodyCandidate, (row, score) => {
+            counts[row]!++;
+            if (score >= top1[row]!) {
+              top3[row] = top2[row]!;
+              top2[row] = top1[row]!;
+              top1[row] = score;
+            } else if (score >= top2[row]!) {
+              top3[row] = top2[row]!;
+              top2[row] = score;
+            } else if (score > top3[row]!) {
+              top3[row] = score;
+            }
+          });
+        }
+      }
+    }
+
     for (const row of rows)
       if (!scope || scope.has(row)) {
         if (prune) {
-          if ((bounds?.[row] ?? 0) >= 80)
-            ceilings[row]! += plan.groupIdf[groupIndex]!.rareAnchorBonus;
+          let primaryUpper: number;
+          if (group.isStrippedStem && group.rawToken) {
+            const rawBound = evalSingleTermUpper(
+              rawUpperInfo,
+              row,
+              countBodyTf,
+              false,
+              nonBodyCandidate,
+            );
+            const stemBound = evalSingleTermUpper(
+              primaryUpperInfo,
+              row,
+              countBodyTf,
+              false,
+              nonBodyCandidate,
+            );
+            const discountedStem = stemBound > 0 ? Math.max(1, Math.round(stemBound * 0.45)) : 0;
+            primaryUpper = Math.max(rawBound, discountedStem);
+          } else {
+            primaryUpper = evalSingleTermUpper(
+              primaryUpperInfo,
+              row,
+              countBodyTf,
+              Boolean(group.isTechnicalIdentifier),
+              nonBodyCandidate,
+            );
+            if (instantUpperInfo) {
+              primaryUpper = Math.max(
+                primaryUpper,
+                evalSingleTermUpper(instantUpperInfo, row, countBodyTf, true, nonBodyCandidate),
+              );
+            }
+          }
           const canonicalScore = canonicalHits?.get(row) ?? 0;
-          const fieldBound = Math.max(bounds?.[row] ?? 0, instantBounds?.[row] ?? 0);
-          const base = Math.max(
-            group.isTechnicalIdentifier && fieldBound > 0
-              ? TECHNICAL_IDENTIFIER_BODY_SCORE + MAX_BODY_TF_BONUS
+          if (canonicalScore > 0) {
+            primaryUpper = Math.max(primaryUpper, canonicalScore);
+            nonBodyCandidate[row] = 1;
+          }
+          if (spacedUpperInfo) {
+            primaryUpper = Math.max(
+              primaryUpper,
+              evalSingleTermUpper(spacedUpperInfo, row, false, false, nonBodyCandidate),
+            );
+          }
+          if (idfProfile.rareAnchorBonus > 0 && primaryUpper >= 70) {
+            ceilings[row]! += idfProfile.rareAnchorBonus;
+          }
+
+          let triUpper = 0;
+          if (hasTri) {
+            const t1 = triTop1![row]!;
+            const t2 = triTop2![row]!;
+            if (t1 > 0) {
+              triUpper = Math.round((t1 * 0.6 + t2 * 0.2) * stemDiscount);
+              triTop1![row] = 0;
+              triTop2![row] = 0;
+            }
+          }
+          let biUpper = 0;
+          if (hasBi) {
+            const bc = biCount![row]!;
+            if (bc > 0) {
+              const rawBi = Math.round(
+                ((biTop1![row]! + biTop2![row]! + biTop3![row]!) * 0.38 +
+                  (bc >= 2 ? (bc - 1) * 12 : 0)) *
+                  stemDiscount,
+              );
+              biUpper = bc === 1 ? Math.min(rawBi, 28) : rawBi;
+              biTop1![row] = 0;
+              biTop2![row] = 0;
+              biTop3![row] = 0;
+              biCount![row] = 0;
+            }
+          }
+          const hasCooccurring = cooccurring.has(row);
+          if (hasCooccurring) nonBodyCandidate[row] = 1;
+          const subTokUpper = !canonicalScore && hasCooccurring ? 88 : 0;
+          const subGramUpper = Math.max(triUpper, biUpper, subTokUpper);
+          // Exact tight upper bound over p in [0, primaryUpper], s in [0, subGramUpper]
+          // for scoring.ts: p > 0 ? p + (s > p ? 8 : 0) : s.
+          const maximum = Math.max(
+            primaryUpper,
+            subGramUpper,
+            primaryUpper > 0 && subGramUpper >= 2
+              ? Math.min(primaryUpper, subGramUpper - 1) + 8
               : 0,
-            fieldBound === BODY_SCORE && plan.groupIdf[groupIndex]!.docRatio <= 0.35
-              ? BODY_SCORE + MAX_BODY_TF_BONUS
-              : fieldBound,
-            canonicalScore,
-            reverse.has(row) ? (collapsed?.includes(row) ? 120 : 58) : 0,
           );
-          const maximum = gramFallback
-            ? Number.POSITIVE_INFINITY
-            : !canonicalScore && cooccurring.has(row)
-              ? Math.max(88, base)
-              : base;
-          const multiplier = cooccurring.has(row)
-            ? Math.max(
-                plan.groupIdf[groupIndex]!.multiplier,
-                plan.subTokenIdfMultipliers[groupIndex]!,
-              )
-            : plan.groupIdf[groupIndex]!.multiplier;
-          let value = Math.max(1, Math.round(maximum * multiplier));
+          const multiplier = hasCooccurring
+            ? Math.max(idfProfile.multiplier, plan.subTokenIdfMultipliers[groupIndex]!)
+            : idfProfile.multiplier;
+          let value = maximum > 0 ? Math.max(1, Math.round(maximum * multiplier)) : 0;
           const offset = row * 4;
           for (let slot = offset; slot < offset + 4 && value; slot++) {
             const prior = bestGroups[slot]!;
@@ -192,7 +455,7 @@ export function rankSceneCandidates(
               value = prior;
             }
           }
-          if (!plan.useCorpusIdf || plan.groupIdf[groupIndex]!.docRatio <= 0.35) specific[row]!++;
+          if (!plan.useCorpusIdf || idfProfile.docRatio <= 0.35) specific[row]!++;
         }
         if (groupCounts[row]!++ === 0) ordered.push(row);
       }
@@ -208,11 +471,15 @@ export function rankSceneCandidates(
   }> = [];
 
   const wantsChart = /\b(?:performance|charts?|figures?)\b|原图|图表/i.test(q);
-  for (const row of phraseRows)
+  for (const row of phraseRows) {
+    if (prune) nonBodyCandidate[row] = 1;
     if (!groupCounts[row] && (!scope || scope.has(row))) ordered.push(row);
+  }
   const routing = !scope && index.domainCount >= 3 ? domainRoutingBonuses(plan, index) : undefined;
-  for (const row of routing?.keys() ?? [])
+  for (const row of routing?.keys() ?? []) {
+    if (prune) nonBodyCandidate[row] = 1;
     if (!groupCounts[row] && !phraseRows.has(row)) ordered.push(row);
+  }
   if (prune) {
     for (const row of ordered) {
       const matched = groupCounts[row]!,
@@ -239,9 +506,34 @@ export function rankSceneCandidates(
       for (const phrase of plan.selectiveBigrams)
         if (phrase.rows.has(row)) ceilings[row]! += phrase.highBoost;
     }
-    ordered.sort((left, right) => ceilings[right]! - ceilings[left]!);
+    const idRank = index.idRank;
+    ordered.sort(
+      (left, right) => ceilings[right]! - ceilings[left]! || idRank[left]! - idRank[right]!,
+    );
   }
-  const leaders: number[] = [];
+  const idRank = index.idRank;
+  const leaderScores: number[] = [];
+  const leaderRanks: number[] = [];
+  let topStructuredScore = 0;
+  let thresholdLocked = false;
+  let lockedMinBodyOnly = 0;
+  const isBetterLeader = (scoreA: number, rankA: number, scoreB: number, rankB: number): boolean =>
+    scoreA > scoreB || (scoreA === scoreB && rankA < rankB);
+  function recordLeader(score: number, rank: number): void {
+    if (
+      leaderScores.length < effectiveWindow! ||
+      isBetterLeader(score, rank, leaderScores[0]!, leaderRanks[0]!)
+    ) {
+      if (leaderScores.length === effectiveWindow) {
+        leaderScores.shift();
+        leaderRanks.shift();
+      }
+      let at = leaderScores.length;
+      while (at && isBetterLeader(leaderScores[at - 1]!, leaderRanks[at - 1]!, score, rank)) at--;
+      leaderScores.splice(at, 0, score);
+      leaderRanks.splice(at, 0, rank);
+    }
+  }
   const evaluatedRows = new Int32Array(index.sceneCount);
   function evaluateCandidateRow(row: number) {
     const prior = evaluatedRows[row]!;
@@ -261,15 +553,14 @@ export function rankSceneCandidates(
     }
     if (wantsChart && index.scenes[row]!.hasChartEvidence) evalRes.score += 24;
 
-    if (
-      prune &&
-      evalRes.matchedFields.some((field) => field !== "body") &&
-      (leaders.length < effectiveWindow! || evalRes.score > leaders[0]!)
-    ) {
-      if (leaders.length === effectiveWindow) leaders.shift();
-      let at = leaders.length;
-      while (at && leaders[at - 1]! > evalRes.score) at--;
-      leaders.splice(at, 0, evalRes.score);
+    if (prune) {
+      const hasStructured = evalRes.matchedFields.some((field) => field !== "body");
+      if (hasStructured) {
+        if (evalRes.score > topStructuredScore) topStructuredScore = evalRes.score;
+        recordLeader(evalRes.score, idRank[row]!);
+      } else if (thresholdLocked && evalRes.score >= lockedMinBodyOnly) {
+        recordLeader(evalRes.score, idRank[row]!);
+      }
     }
     const item: SceneDiscoveryItem = {
       id: scene.id,
@@ -306,7 +597,39 @@ export function rankSceneCandidates(
     return hit;
   }
   for (const row of ordered) {
-    if (prune && leaders.length === effectiveWindow && ceilings[row]! < leaders[0]!) break;
+    if (prune) {
+      if (
+        !thresholdLocked &&
+        !index.hasPageContinuations &&
+        (topStructuredScore >= 65 ? ceilings[row]! <= topStructuredScore : ceilings[row]! < 65)
+      ) {
+        thresholdLocked = true;
+        lockedMinBodyOnly =
+          topStructuredScore >= 65 ? Math.max(25, Math.round(topStructuredScore * 0.25)) : 0;
+        for (const hit of hits) {
+          const hasStructured = hit.matchedFields?.some((field) => field !== "body") ?? false;
+          if (!hasStructured && hit.score >= lockedMinBodyOnly) {
+            recordLeader(hit.score, idRank[hit.row]!);
+          }
+        }
+      }
+      if (leaderScores.length === effectiveWindow) {
+        const floorScore = leaderScores[0]!;
+        const ceiling = ceilings[row]!;
+        if (ceiling < floorScore || (ceiling === floorScore && idRank[row]! > leaderRanks[0]!)) {
+          break;
+        }
+      }
+      if (
+        !index.hasPageContinuations &&
+        topStructuredScore >= 65 &&
+        nonBodyCandidate[row] === 0 &&
+        index.scenes[row]!.details.length === 0 &&
+        ceilings[row]! < Math.max(25, Math.round(topStructuredScore * 0.25))
+      ) {
+        continue;
+      }
+    }
     evaluateCandidateRow(row);
   }
 
