@@ -20,11 +20,43 @@
   </style>
 </head>
 <body>
+  <svg id="olw-svg-icons" width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="icon-search" viewBox="0 0 16 16">
+      <path d="M11.5 7a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0ZM10.3 11.01a5.5 5.5 0 1 1 .71-.71l3.35 3.35a.5.5 0 0 1-.71.71l-3.35-3.35Z" />
+    </symbol>
+    <symbol id="icon-check" viewBox="0 0 16 16">
+      <path d="M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.75.75 0 0 1 1.06-1.06L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z" />
+    </symbol>
+    <symbol id="icon-refresh" viewBox="0 0 16 16">
+      <path d="M8 2.5a5.5 5.5 0 0 1 4.76 2.75V3.5a.75.75 0 0 1 1.5 0v3.75a.75.75 0 0 1-.75.75H9.75a.75.75 0 0 1 0-1.5h1.93A4 4 0 1 0 12 8.5a.75.75 0 0 1 1.5.19A5.5 5.5 0 1 1 8 2.5Z" />
+    </symbol>
+    <symbol id="icon-node" viewBox="0 0 16 16">
+      <path d="M4.5 3A1.5 1.5 0 0 0 3 4.5v7A1.5 1.5 0 0 0 4.5 13h7a1.5 1.5 0 0 0 1.5-1.5v-7A1.5 1.5 0 0 0 11.5 3h-7Z" />
+    </symbol>
+  </svg>
   <canvas id="stage" width="1920" height="1080"></canvas>
   <script>
     (() => {
       const canvas = document.getElementById("stage");
       const ctx = canvas.getContext("2d", { alpha: false });
+
+      const svgIconPaths = {
+        search: new Path2D(document.querySelector("#icon-search path").getAttribute("d")),
+        check: new Path2D(document.querySelector("#icon-check path").getAttribute("d")),
+        refresh: new Path2D(document.querySelector("#icon-refresh path").getAttribute("d")),
+        node: new Path2D(document.querySelector("#icon-node path").getAttribute("d")),
+      };
+
+      function drawSvgIcon(name, cx, cy, size, color) {
+        const iconPath = svgIconPaths[name];
+        if (!iconPath) return;
+        ctx.save();
+        ctx.translate(cx - size * 0.5, cy - size * 0.5);
+        ctx.scale(size / 16, size / 16);
+        ctx.fillStyle = color;
+        ctx.fill(iconPath);
+        ctx.restore();
+      }
 
       const W = 1920;
       const H = 1080;
@@ -798,13 +830,14 @@
 
         // Center Search Pill
         fillStrokeRoundRect(570, 14, 540, 40, 999, "#f8fafc", "#e2e8f0", 1);
+        drawSvgIcon("search", 596, 34, 15, "#64748b");
         ctx.font = fontUI(lang, 500, 15);
         ctx.fillStyle = "#64748b";
         ctx.fillText(
           lang === "zh"
-            ? "⌕  搜索领域、场景、知识、别名或 Entry ID"
-            : "⌕  Search domains, scenes, aliases, or Entry ID",
-          592,
+            ? "搜索领域、场景、知识、别名或 Entry ID"
+            : "Search domains, scenes, aliases, or Entry ID",
+          612,
           34.5,
         );
         fillStrokeRoundRect(1036, 20, 62, 28, 6, "#ffffff", "#e2e8f0", 1);
@@ -918,7 +951,8 @@
             end: 8.2,
             en: "Verify Live Source",
             zh: "回源事实核验",
-            sub: "CheckinController ✓",
+            sub: "CheckinController",
+            subCheck: true,
           },
         ];
 
@@ -936,10 +970,14 @@
           const badgeStroke = isDone ? "#a7f3d0" : isActive ? "#4f46e5" : "#cbd5e1";
           fillStrokeRoundRect(x + 26, ry + 10, 34, 30, 7, badgeFill, badgeStroke, 1);
 
-          ctx.font = fontMono(700, 14);
-          ctx.fillStyle = isDone ? "#065f46" : isActive ? "#ffffff" : "#475569";
-          ctx.textAlign = "center";
-          ctx.fillText(isDone ? "✓" : st.num, x + 43, ry + 25.5);
+          if (isDone) {
+            drawSvgIcon("check", x + 43, ry + 25, 15, "#065f46");
+          } else {
+            ctx.font = fontMono(700, 14);
+            ctx.fillStyle = isActive ? "#ffffff" : "#475569";
+            ctx.textAlign = "center";
+            ctx.fillText(st.num, x + 43, ry + 25.5);
+          }
 
           // Step Title
           ctx.textAlign = "left";
@@ -950,8 +988,14 @@
           // Right mono target
           ctx.textAlign = "right";
           ctx.font = fontMono(500, 13.5);
-          ctx.fillStyle = isDone ? "#065f46" : isActive ? "#4f46e5" : "#64748b";
-          ctx.fillText(st.sub, x + w - 24, ry + 25.5);
+          const subColor = isDone ? "#065f46" : isActive ? "#4f46e5" : "#64748b";
+          ctx.fillStyle = subColor;
+          if (st.subCheck) {
+            drawSvgIcon("check", x + w - 31, ry + 25, 14, subColor);
+            ctx.fillText(st.sub, x + w - 42, ry + 25.5);
+          } else {
+            ctx.fillText(st.sub, x + w - 24, ry + 25.5);
+          }
         });
 
         ctx.restore();
@@ -1000,9 +1044,10 @@
         ctx.fillText(lang === "zh" ? "业务场景" : "Scene · v1", x + 56, y + 37.5);
 
         fillStrokeRoundRect(x + 164, y + 22, 186, 30, 999, "#ecfdf5", "#a7f3d0", 1);
+        drawSvgIcon("check", x + 186, y + 37, 14, "#065f46");
         ctx.font = fontUI(lang, 650, 14);
         ctx.fillStyle = "#065f46";
-        ctx.fillText(lang === "zh" ? "✓ 已回源核验" : "✓ Verified · Fresh", x + 184, y + 37.5);
+        ctx.fillText(lang === "zh" ? "已回源核验" : "Verified · Fresh", x + 198, y + 37.5);
 
         // Node Title
         ctx.font = fontUI(lang, 700, 30);
@@ -1122,19 +1167,22 @@
         fillStrokeRoundRect(x + 232, dy + 18, 208, 36, 8, "#ffffff", "#cbd5e1", 1);
         ctx.font = fontUI(lang, 600, 15.5);
         ctx.fillStyle = "#334155";
-        ctx.fillText(`▪  ${dep1}`, x + 44, dy + 36.5);
-        ctx.fillText(`▪  ${dep2}`, x + 248, dy + 36.5);
+        drawSvgIcon("node", x + 48, dy + 36, 10, "#334155");
+        ctx.fillText(dep1, x + 60, dy + 36.5);
+        drawSvgIcon("node", x + 252, dy + 36, 10, "#334155");
+        ctx.fillText(dep2, x + 264, dy + 36.5);
 
         ctx.restore();
       }
 
-      function drawBottomPill(lang, text, subText, tone, alpha, scale = 1) {
+      function drawBottomPill(lang, text, subText, tone, alpha, scale = 1, iconSpec = null) {
         if (alpha <= 0.002) return;
         ctx.save();
         ctx.globalAlpha = clamp01(alpha);
 
         ctx.font = fontUI(lang, 700, 30);
-        const w1 = ctx.measureText(text).width;
+        const iconSlot = iconSpec ? 34 : 0;
+        const w1 = ctx.measureText(text).width + iconSlot;
         let w2 = 0;
         if (subText) {
           ctx.font = fontUI(lang, 550, 20);
@@ -1169,11 +1217,28 @@
         );
         ctx.shadowColor = "transparent";
 
+        const titleY = subText ? -15 : 1;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.font = fontUI(lang, 700, 30);
         ctx.fillStyle = styles.ink;
-        ctx.fillText(text, 0, subText ? -15 : 1);
+        if (iconSpec && iconSpec.position === "leading") {
+          const textW = ctx.measureText(text).width;
+          const totalW = textW + 34;
+          drawSvgIcon(iconSpec.name, -totalW * 0.5 + 12, titleY, 24, styles.ink);
+          ctx.textAlign = "left";
+          ctx.fillText(text, -totalW * 0.5 + 34, titleY);
+          ctx.textAlign = "center";
+        } else if (iconSpec && iconSpec.position === "trailing") {
+          const textW = ctx.measureText(text).width;
+          const totalW = textW + 34;
+          ctx.textAlign = "left";
+          ctx.fillText(text, -totalW * 0.5, titleY);
+          drawSvgIcon(iconSpec.name, totalW * 0.5 - 12, titleY, 24, styles.ink);
+          ctx.textAlign = "center";
+        } else {
+          ctx.fillText(text, 0, titleY);
+        }
 
         if (subText) {
           ctx.font = fontUI(lang, 550, 20);
@@ -1686,17 +1751,19 @@
 
               // Act III crisp status micro-tag on impacted cards
               if (hasDirectDrift || hasDepImpact || hasGateVerified) {
+                const tagIcon = hasDirectDrift ? "refresh" : hasGateVerified ? "check" : null;
                 const tagText = hasDirectDrift
                   ? lang === "zh"
-                    ? "↻ 直接影响"
-                    : "↻ Direct"
+                    ? "直接影响"
+                    : "Direct"
                   : hasGateVerified
-                    ? "✓ @6a98d01"
+                    ? "@6a98d01"
                     : lang === "zh"
                       ? "1 跳依赖"
                       : "1-hop dep";
                 ctx.font = fontUI(lang, 700, 14);
-                const tagW = ctx.measureText(tagText).width + 18;
+                const iconW = tagIcon ? 17 : 0;
+                const tagW = ctx.measureText(tagText).width + 18 + iconW;
                 const tx = cx + w / 2 - tagW - 8;
                 const ty = cy - h / 2 - 14;
                 fillStrokeRoundRect(
@@ -1710,7 +1777,13 @@
                   1.5,
                 );
                 ctx.fillStyle = "#ffffff";
-                ctx.fillText(tagText, tx + tagW / 2, ty + 13.5);
+                if (tagIcon) {
+                  drawSvgIcon(tagIcon, tx + 15, ty + 13, 13, "#ffffff");
+                  ctx.textAlign = "left";
+                  ctx.fillText(tagText, tx + 24, ty + 13.5);
+                } else {
+                  ctx.fillText(tagText, tx + tagW / 2, ty + 13.5);
+                }
               }
 
               ctx.restore();
@@ -1791,13 +1864,15 @@
           drawBottomPill(
             lang,
             lang === "zh"
-              ? "✓ 回源核验：CheckinController#doDailyCheckin 锚点存在"
-              : "✓ Verified live source: CheckinController#doDailyCheckin",
+              ? "回源核验：CheckinController#doDailyCheckin 锚点存在"
+              : "Verified live source: CheckinController#doDailyCheckin",
             lang === "zh"
               ? "证据充分 · 停止向更深层展开"
               : "Sufficient evidence · Stop expanding",
             "verified",
             a * graphMasterAlpha,
+            1,
+            { name: "check", position: "leading" },
           );
         }
 
@@ -1837,13 +1912,14 @@
           const stampScale = lerp(0.96, 1.0, stampIn);
           drawBottomPill(
             lang,
-            "olw gate: auto_merge ✓",
+            "olw gate: auto_merge",
             lang === "zh"
               ? "符合自动合入条件 · 置信度 0.90 ≥ 0.90 · 0 待确认项"
               : "Eligible to merge · Confidence 0.90 ≥ 0.90 · 0 pending items",
             "verified",
             stampIn * graphMasterAlpha,
             stampScale,
+            { name: "check", position: "trailing" },
           );
         }
 

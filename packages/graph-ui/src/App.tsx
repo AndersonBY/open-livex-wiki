@@ -1,6 +1,7 @@
 import type { GraphData } from "@open-livex-wiki/core/browser";
 import {
   AlertCircle,
+  Command,
   Maximize2,
   Minus,
   Network,
@@ -253,7 +254,7 @@ export function App({ initialData }: AppProps) {
         data-testid="graph-loading"
       >
         <div className="flex flex-col items-center gap-3 rounded-2xl border border-slate-200 bg-white px-8 py-7 shadow-sm">
-          <div className="flex h-11 w-11 animate-pulse items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 text-white">
+          <div className="flex h-11 w-11 animate-pulse items-center justify-center rounded-full bg-slate-900 text-white">
             <Network className="h-5 w-5" />
           </div>
           <div className="text-sm font-semibold text-slate-900">正在加载业务知识图谱…</div>
@@ -321,9 +322,9 @@ export function App({ initialData }: AppProps) {
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#fbfcfe] text-slate-900 select-none">
       {/* Top Header Bar (matching img-12.jpg & img-13.jpg) */}
       <header className="z-30 flex h-15 shrink-0 items-center justify-between gap-4 border-b border-slate-200/85 bg-white px-5">
-        {/* Left: Indigo/Violet Graph Badge + Title + Subtitle */}
+        {/* Left: Graph Badge + Title + Subtitle */}
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 via-violet-500 to-purple-600 text-white shadow-xs">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white shadow-xs">
             <Network className="h-4.5 w-4.5" />
           </div>
           <div className="min-w-0">
@@ -377,8 +378,15 @@ export function App({ initialData }: AppProps) {
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
-            <kbd className="shrink-0 rounded border border-slate-200 bg-white px-1.5 py-0.5 font-sans text-[10.5px] font-medium text-slate-400">
-              {isMac ? "⌘K" : "Ctrl+K"}
+            <kbd className="inline-flex shrink-0 items-center gap-0.5 rounded border border-slate-200 bg-white px-1.5 py-0.5 font-sans text-[10.5px] font-medium text-slate-400">
+              {isMac ? (
+                <>
+                  <Command className="h-2.5 w-2.5" aria-hidden="true" />
+                  <span>K</span>
+                </>
+              ) : (
+                "Ctrl+K"
+              )}
             </kbd>
           </div>
 
