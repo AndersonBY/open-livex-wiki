@@ -5,7 +5,8 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import {
   discoverDomains,
   discoverScenes,
-  evaluateRouteCoverage,
+  evaluateLiveRouteCoverage,
+  inspectSceneDrift,
   loadWiki,
   MAX_ROUTE_EVIDENCE_REQUESTS,
   type LoadedWiki,
@@ -17,6 +18,7 @@ import { createWikiCache, type WikiMcpCacheStats } from "./cache-fingerprint.js"
 import { escapeUntrustedBoundaryTags, wrapUntrustedWikiContent } from "./content-safety.js";
 import {
   formatDomainDiscoveryLine,
+  formatDrift,
   formatRouteCoverageReport,
   formatSceneCatalogLine,
   formatSceneDiscoveryLine,
@@ -359,7 +361,7 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
       title: "Discover Scenes (Level-2)",
       description: compact
         ? hasRepoCaps
-          ? "Search scenes/infrastructure by 1-3 short keywords or domainId (pass limit=5-8); returns verified code anchors (repo:file#symbol) and dependsOn targets."
+          ? "Search scenes/infrastructure by 1-3 short keywords or domainId (pass limit=5-8); returns declared code anchors (repo:file#symbol) and dependsOn targets."
           : "List scenes/infrastructure by domainId or 1-3 short keywords (view='catalog' for compact 1-line entries)."
         : "Step 2 of 5 (Progressive Consumption): List scenes and/or shared infrastructure entries for candidate domain(s) or a concise 1-3 keyword query, with inline code anchors and dependsOn targets on focused matches.",
       inputSchema: {
@@ -432,14 +434,32 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
         lines.push(healthWarning);
       }
 
+      async function renderMatches(matches: typeof scenes, include: boolean) {
+        const drift =
+          matches.length <= DEFAULT_INLINE_ANCHOR_SCENE_LIMIT
+            ? await inspectSceneDrift(
+                wiki,
+                matches.map((s) => s.id),
+                { reposDir: resolveEffectiveReposDir() },
+              )
+            : undefined;
+        return matches.map((s) => {
+          const sceneDoc = wiki.scenes.get(s.id)!;
+          const line =
+            view === "catalog"
+              ? formatSceneCatalogLine(sceneDoc, include)
+              : formatSceneDiscoveryLine(s, { sceneDoc, includeAnchors: include });
+          return [line, ...formatDrift(drift?.get(s.id))].join(
+            view === "catalog" ? " | " : "\n    ",
+          );
+        });
+      }
       if (view === "catalog")
         return textResult(
           [
             ...lines,
             wrapUntrustedWikiContent(
-              scenes
-                .map((s) => formatSceneCatalogLine(wiki.scenes.get(s.id)!, shouldIncludeAnchors))
-                .join("\n"),
+              (await renderMatches(scenes, shouldIncludeAnchors)).join("\n"),
             ),
           ].join("\n"),
         );
@@ -454,12 +474,7 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
             );
             const fallbackSceneLines = [
               `Wiki: ${wiki.config.name}`,
-              ...domainScenes.map((s) =>
-                formatSceneDiscoveryLine(s, {
-                  sceneDoc: wiki.scenes.get(s.id),
-                  includeAnchors: includeFallbackAnchors,
-                }),
-              ),
+              ...(await renderMatches(domainScenes, includeFallbackAnchors)),
             ];
             lines.push("");
             lines.push(wrapUntrustedWikiContent(fallbackSceneLines.join("\n")));
@@ -501,12 +516,7 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
       } else {
         const sceneLines: string[] = [
           `Wiki: ${wiki.config.name}`,
-          ...scenes.map((s) =>
-            formatSceneDiscoveryLine(s, {
-              sceneDoc: wiki.scenes.get(s.id),
-              includeAnchors: shouldIncludeAnchors,
-            }),
-          ),
+          ...(await renderMatches(scenes, shouldIncludeAnchors)),
         ];
         lines.push("");
         lines.push(wrapUntrustedWikiContent(sceneLines.join("\n")));
@@ -639,17 +649,21 @@ export function createWikiMcpServer(options: WikiMcpServerOptions): WikiMcpServe
         const wiki = await resolveWiki();
         const trimmedDomain = domainId?.trim();
         try {
-          const result = evaluateRouteCoverage(wiki, {
-            expandRelations: expansion(relations),
-            query,
-            requests,
-            ...(queries && queries.length > 0 ? { queries } : {}),
-            ...(targets && targets.length > 0 ? { targets } : {}),
-            ...(requireModality && requireModality.length > 0 ? { requireModality } : {}),
-            ...(trimmedDomain ? { domainId: trimmedDomain } : {}),
-            ...(topK !== undefined ? { topK } : {}),
-            ...(minConfidence !== undefined ? { minConfidence } : {}),
-          });
+          const result = await evaluateLiveRouteCoverage(
+            wiki,
+            {
+              expandRelations: expansion(relations),
+              query,
+              requests,
+              ...(queries && queries.length > 0 ? { queries } : {}),
+              ...(targets && targets.length > 0 ? { targets } : {}),
+              ...(requireModality && requireModality.length > 0 ? { requireModality } : {}),
+              ...(trimmedDomain ? { domainId: trimmedDomain } : {}),
+              ...(topK !== undefined ? { topK } : {}),
+              ...(minConfidence !== undefined ? { minConfidence } : {}),
+            },
+            { reposDir: resolveEffectiveReposDir() },
+          );
 
           let hasFullTextCorpus = false;
           if (result.decision === "escalate_to_agent") {

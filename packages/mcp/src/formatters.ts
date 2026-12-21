@@ -13,6 +13,7 @@ import {
   type RouteCoverageResult,
   type SceneDiscoveryItem,
   type SceneDoc,
+  type RepositoryDrift,
   toPosixPath,
 } from "@open-livex-wiki/core";
 import {
@@ -696,4 +697,21 @@ export function formatDiffImpact(result: DiffImpactResult, wiki: LoadedWiki): st
   lines.push(wrapUntrustedWikiContent(detailLines.join("\n")));
 
   return lines.join("\n");
+}
+
+export function formatDrift(rows: RepositoryDrift[] | undefined): string[] {
+  if (!rows?.length) return [];
+  const changes = rows.filter((r) => r.status === "stale");
+  const unknown = rows.filter((r) => r.status === "unverified");
+  if (!changes.length && !unknown.length)
+    return ["Git baseline → HEAD: no committed drift in scope (worktree unchecked)."];
+  const details = [...changes, ...unknown].slice(0, 3).map((r) => {
+    const label = JSON.stringify(r.repo.slice(0, 100));
+    if (r.status === "unverified") return `${label} unverified (${r.error})`;
+    const file = JSON.stringify(r.changedFiles[0]!.slice(0, 150));
+    return `${label} changed ${r.baseline.slice(0, 8)}→${r.head?.slice(0, 8)}: ${file}${r.changedFiles.length > 1 ? ` (+${r.changedFiles.length - 1})` : ""}`;
+  });
+  return [
+    `Git baseline → HEAD: ${changes.length} changed, ${unknown.length} unverified. Verify live code. ${escapeUntrustedBoundaryTags(details.join(" | "))}`,
+  ];
 }

@@ -126,7 +126,7 @@ olw eval scale --pages 100,1000,3000 --scenes 500
 | # | Tool | Purpose |
 | --- | --- | --- |
 | 1 | `discover_domains` | One-line-per-domain catalog with aliases, scene counts, relevance scores, multi-query RRF (`queries`), `limit`, match snippets, and zero-hit full-catalog fallback. |
-| 2 | `discover_scenes` | Sub-25ms inverted-index discovery supporting `domainId`, `query`, multi-query `queries`, `view: "catalog"`, `limit`, `kind`, CJK/designator normalization, domain-local IDF, numbered figure/table preservation, sub-scene pinpointing (`matchedChains`, `matchedDetails`, `matchedAnchors`), and inline verified code anchors (`repo:file#symbol`) + `dependsOn` on focused matches (`<= 8` scenes). |
+| 2 | `discover_scenes` | Inverted-index discovery supporting `domainId`, `query`, multi-query `queries`, `view: "catalog"`, `limit`, `kind`, CJK/designator normalization, domain-local IDF, numbered figure/table preservation, sub-scene pinpointing (`matchedChains`, `matchedDetails`, `matchedAnchors`), and inline declared code anchors (`repo:file#symbol`) + `dependsOn` on focused matches (`<= 8` scenes). |
 | 3 | `evaluate_route_coverage` | Tier-0 deterministic coverage gate accepting `requests` (`source`, `sceneId`, `target`, `pages`, `everyPage`, `modalities`, `visualHint`) or `query`/`targets`. Checks target completeness, target-×-section modalities (`figure`/`table`/`section`/`code`), `minConfidence`, and active `Pending Confirmations`, returning `fast_path` or `escalate_to_agent` with `evidenceHandles` and `scopeNote` qualifiers. |
 | 4 | `read_domain` | Read full domain `index.md` identity, boundaries, and member scene list. |
 | 5 | `read_scene` | Token-budgeted scene or infrastructure read (`detailLevel: "frontmatter" \| "chains" \| "full"`, optional `chainId` or sibling `detailName`, `maxChars`) with resolved `localPath`, multimodal `Anchors`, verbatim unit guardrails, and prominent `Pending Confirmations` warnings. (In `auto`/`core` profiles, tabular row filters are kept exclusively on `query_table_rows`.) |
@@ -139,6 +139,8 @@ olw eval scale --pages 100,1000,3000 --scenes 500
 | 12 | `query_table_rows` | Filter CSV/TSV records by text, `column` (header or 1-based index), or row range with optional adjacent context rows. |
 | 13 | `render_pdf_page` | Render a physical PDF page to PNG while verifying source SHA-256 and surfacing pinned `visualAnchorHandle`, `visualAnchorMediaSha256`, and `visualAnchorScopeNote`. |
 | 14 | `query_wiki_sql` | Run read-only SQLite queries (`setAuthorizer`-sandboxed) to join CSV/TSV rows, aggregate across scenes, search full physical pages via FTS5, or recursively trace codes. Verify final claims with `verify_citations`. |
+
+Code scenes in focused discovery (up to eight matches) and scene reads report Git changes from the pinned commit to local HEAD. An unchanged scope means only that committed files match the baseline. Check the working tree for pending edits. Changed or unverified evidence sends MCP route coverage to `escalate_to_agent`. Use `analyze_diff_impact` for the full report.
 
 ---
 

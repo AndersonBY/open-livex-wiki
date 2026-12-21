@@ -4,6 +4,7 @@ import {
   sceneTableSource,
   verbatimSourceDoc,
   type LoadedWiki,
+  inspectSceneDrift,
   resolveSceneRepoLocalPaths,
   resolveSceneSourceLocalPaths,
   type SceneDoc,
@@ -18,7 +19,7 @@ import {
   truncateAtLineBoundary,
   wrapUntrustedWikiContent,
 } from "./content-safety.js";
-import { buildSceneUntrustedLines, formatWikiHealthWarning } from "./formatters.js";
+import { buildSceneUntrustedLines, formatDrift, formatWikiHealthWarning } from "./formatters.js";
 import type { McpToolRegistrationPlan } from "./profiles.js";
 import { READ_ONLY_ANNOTATIONS, textResult } from "./tool-result.js";
 import { renderSourceWithinBudget } from "./source-budget.js";
@@ -223,6 +224,12 @@ export function registerReadTools(
       const effectiveDetailLevel = detailLevel ?? "full";
       const effectiveMaxChars = maxChars ?? DEFAULT_READ_SCENE_MAX_CHARS;
       const exampleChainId = scene.chains[0]?.id ?? "<id>";
+      const driftLines = async () =>
+        formatDrift(
+          (await inspectSceneDrift(wiki, [scene.id], { reposDir: resolveEffectiveReposDir() })).get(
+            scene.id,
+          ),
+        );
 
       if (rowQuery !== undefined || rowRange !== undefined || rowColumn !== undefined) {
         const output = filteredRows(scene, {
@@ -232,7 +239,13 @@ export function registerReadTools(
         });
         return output === undefined
           ? textResult("No generated rows detail found for this scene.", true)
-          : textResult(truncateAtLineBoundary(output, effectiveMaxChars, exampleChainId));
+          : textResult(
+              truncateAtLineBoundary(
+                [...(await driftLines()), output].join("\n"),
+                effectiveMaxChars,
+                exampleChainId,
+              ),
+            );
       }
       const trimmedDetailName = detailName?.trim();
       if (trimmedDetailName) {
@@ -250,6 +263,7 @@ export function registerReadTools(
           );
         }
 
+        const drift = await driftLines();
         const sfm = scene.frontmatter;
         const detailLines: string[] = [
           `# Detail Doc: ${scene.id} > ${detail.name}`,
@@ -275,14 +289,14 @@ export function registerReadTools(
         }
         const render = (body: string) => {
           detailLines[bodyIndex] = wrapUntrustedWikiContent(
-            [`Title: ${detail.title}`, "", body].join("\n"),
+            [...drift, `Title: ${detail.title}`, "", body].join("\n"),
           );
           return detailLines.join("\n");
         };
         if (detail.name === "source" && verbatimSourceDoc(scene))
           return textResult(
             renderSourceWithinBudget(scene, effectiveMaxChars, exampleChainId, render, (body) =>
-              wrapUntrustedWikiContent(compactSource(scene, body)),
+              wrapUntrustedWikiContent([...drift, compactSource(scene, body)].join("\n")),
             ),
           );
         return textResult(
@@ -318,6 +332,7 @@ export function registerReadTools(
         }
       }
 
+      const drift = await driftLines();
       const fm = scene.frontmatter;
       const lines: string[] = [
         `# ${scene.kind === "infrastructure" ? "Infrastructure" : "Scene"}: ${scene.id}`,
@@ -380,7 +395,9 @@ export function registerReadTools(
       }
 
       const render = (rows?: string, source?: string) => {
-        lines[bodyIndex] = wrapUntrustedWikiContent(renderBody(rows, source).join("\n"));
+        lines[bodyIndex] = wrapUntrustedWikiContent(
+          [...drift, ...renderBody(rows, source)].join("\n"),
+        );
         return lines.join("\n");
       };
       if (
@@ -395,7 +412,7 @@ export function registerReadTools(
             effectiveMaxChars,
             exampleChainId,
             (source) => render(undefined, source),
-            (body) => wrapUntrustedWikiContent(compactSource(scene, body)),
+            (body) => wrapUntrustedWikiContent([...drift, compactSource(scene, body)].join("\n")),
           ),
         );
       return textResult(
@@ -499,10 +516,16 @@ export function registerReadTools(
       });
       const resolvedSourcePaths = resolveSceneSourceLocalPaths(wiki);
 
+      const drift = await inspectSceneDrift(
+        wiki,
+        foundScenes.map((s) => s.id),
+        { reposDir: effectiveReposDir },
+      );
       const renderSceneBlock = (scene: SceneDoc, idx: number, sourceContent?: string) => {
         const fm = scene.frontmatter;
         const header = [
           `# [${idx + 1}/${foundScenes.length}] ${scene.kind === "infrastructure" ? "Infrastructure" : "Scene"}: ${scene.id}`,
+          ...formatDrift(drift.get(scene.id)),
           `Schema: ${fm.schema} | Path: ${scene.relativePath} | Confidence: ${fm.confidence !== undefined ? fm.confidence : "n/a"} | DependsOn (${fm.dependsOn.length}): ${fm.dependsOn.join(", ") || "none"} | Pending: ${scene.hasPendingConfirmations ? `ACTIVE (${scene.pendingItems.length})` : "clean (none)"}`,
         ];
         const body = buildSceneUntrustedLines({
@@ -635,7 +658,10 @@ export function registerReadTools(
               share,
               scene.chains[0]?.id ?? "<id>",
               (source) => escapeUntrustedBoundaryTags(renderSceneBlock(scene, i, source)),
-              (body) => escapeUntrustedBoundaryTags(compactSource(scene, body)),
+              (body) =>
+                escapeUntrustedBoundaryTags(
+                  [...formatDrift(drift.get(scene.id)), compactSource(scene, body)].join("\n"),
+                ),
             );
             statusById.set(scene.id, "truncated");
             includedBlocks.push(window);

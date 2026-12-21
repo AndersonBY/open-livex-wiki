@@ -408,3 +408,31 @@ export async function inspectGitFilesAtRefBatch(
 
   return results;
 }
+
+export async function changedGitFiles(cwd: string, base: string, head: string): Promise<string[]> {
+  if (base === head) return [];
+  const { stdout } = await runGit(
+    ["diff", "--no-renames", "--name-only", "-z", "--end-of-options", `${base}..${head}`],
+    { cwd },
+  );
+  return Array.from(new Set(stdout.split("\0").filter(Boolean).map(toPosixPath))).sort((a, b) =>
+    a.localeCompare(b),
+  );
+}
+
+/** --revs-only stops at the first unresolved ref. HEAD must come first. */
+export async function resolveHeadAndBaseline(
+  dir: string,
+  baseline: string,
+): Promise<{ head?: string; base?: string }> {
+  if (!isSafeGitRef(baseline)) throw new Error("Invalid Git baseline");
+  const { stdout } = await runGit(
+    ["rev-parse", "--revs-only", "--end-of-options", "HEAD^{commit}", `${baseline}^{commit}`],
+    { cwd: dir },
+  );
+  const [head, base] = stdout.trim().split(/\r?\n/);
+  return {
+    head: head && FULL_COMMIT_SHA_REGEX.test(head) ? head : undefined,
+    base: base && FULL_COMMIT_SHA_REGEX.test(base) ? base : undefined,
+  };
+}

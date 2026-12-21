@@ -193,3 +193,8 @@ export { indexAnchorHandles, allocateSceneAnchorHandles } from "./coverage/ancho
 export { sourceHeader, verbatimSourceDoc } from "./verbatim-source.js";
 export { catalogEntry, catalogLine } from "./scene-catalog.js";
 export * from "./sqlite/index.js";
+export {
+  inspectSceneDrift,
+  evaluateLiveRouteCoverage,
+  type RepositoryDrift,
+} from "./scene-drift.js";

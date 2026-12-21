@@ -48,6 +48,12 @@ anchors:
 
 `packages/core` is the sole authoritative definition of OKF frontmatter schemas, directory loading, validation, dependency graph traversal, diff-impact analysis, and governance gates. Downstream packages (`cli`, `mcp`, `graph-ui`, `eval`) MUST import contracts from `@open-livex-wiki/core` rather than duplicating schemas.
 
+## Committed evidence
+
+`inspectSceneDrift` in `packages/core/src/scene-drift.ts` compares each selected scene's pinned commit with local HEAD. The scope includes the repository's watched paths and all declared anchor files. An omitted or empty path list covers the whole repository. A request shares one HEAD per checkout and one comparison per baseline. Unavailable repositories and missing commits remain unverified, even when another repository has known changes. The comparison excludes uncommitted edits and leaves the authored confidence unchanged.
+
+The Node-only `evaluateLiveRouteCoverage` checks the scenes supplying evidence before allowing a fast path, including structured requests before result truncation. Committed drift or an unverifiable baseline requires live verification. The synchronous `evaluateRouteCoverage` remains available for metadata-only evaluation and browser use.
+
 ## Non-Negotiable Invariants
 
 1. **Browser Entry Purity (`packages/core/src/browser.ts`)**:

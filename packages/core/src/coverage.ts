@@ -75,6 +75,14 @@ export function evaluateRouteCoverage(
   wiki: LoadedWiki,
   options: RouteCoverageOptions,
 ): RouteCoverageResult {
+  return evaluateCoverageScopes(wiki, options);
+}
+
+export function evaluateCoverageScopes(
+  wiki: LoadedWiki,
+  options: RouteCoverageOptions,
+  evidenceIds?: Set<string>,
+): RouteCoverageResult {
   if (options.requests?.length) {
     const requests = prepareRequests(wiki, options, options.requests);
     const topK = options.topK && options.topK > 0 ? options.topK : Math.max(8, requests.length * 2);
@@ -82,6 +90,7 @@ export function evaluateRouteCoverage(
       requests.map((request) =>
         evaluateScope(
           wiki,
+          evidenceIds,
           {
             ...options,
             query: options.query?.trim() || request.query,
@@ -96,11 +105,12 @@ export function evaluateRouteCoverage(
   }
   const query = options.query?.trim();
   if (!query) throw new Error("Provide either query or a non-empty requests array.");
-  return evaluateScope(wiki, { ...options, query });
+  return evaluateScope(wiki, evidenceIds, { ...options, query });
 }
 
 function evaluateScope(
   wiki: LoadedWiki,
+  evidenceIds: Set<string> | undefined,
   options: RouteCoverageOptions & { query: string },
   binding?: PreparedRequest,
   queryTexts = [options.query, ...(options.queries ?? [])],
@@ -208,6 +218,14 @@ function evaluateScope(
   const matchedScenes = binding
     ? evidenceScenes.filter((s) => coveringSceneIds.has(s.id)).slice(0, effectiveTopK)
     : candidates.matchedScenes;
+
+  if (evidenceIds) {
+    if (resolvedTargets.length) {
+      for (const id of coveringSceneIds) evidenceIds.add(id);
+    } else {
+      for (const scene of matchedScenes) evidenceIds.add(scene.id);
+    }
+  }
 
   const coverageRatio =
     resolvedTargets.length === 0

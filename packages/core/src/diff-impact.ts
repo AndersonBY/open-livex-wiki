@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import {
+  changedGitFiles,
   inspectGitFileAtRef,
   inspectGitFilesAtRefBatch,
   isGitRepoRoot,
@@ -16,7 +17,8 @@ import type {
   LoadedWiki,
   RepoDiffStatus,
 } from "./types.js";
-import { containsSymbol, matchesWatchPaths, toPosixPath } from "./utils.js";
+import { sceneChangedFiles } from "./scene-drift.js";
+import { containsSymbol, toPosixPath } from "./utils.js";
 import {
   resolveLocalRepoDir,
   resolveLocalSourceDir,
@@ -220,32 +222,13 @@ async function inspectRepoDiff(
   }
 
   try {
-    const [remoteDrift, diffRes, forwardCountRes] = await Promise.all([
+    const [remoteDrift, changedFiles, forwardCountRes] = await Promise.all([
       detectRemoteTrackingDrift(localPath, headCommitId, targetRef, preferredBranch),
-      runGit(
-        [
-          "diff",
-          "--no-renames",
-          "--name-only",
-          "-z",
-          "--end-of-options",
-          `${pinnedFull}..${headCommitId}`,
-        ],
-        { cwd: localPath },
-      ),
+      changedGitFiles(localPath, pinnedFull, headCommitId),
       runGit(["rev-list", "--count", "--end-of-options", `${pinnedFull}..${headCommitId}`], {
         cwd: localPath,
       }),
     ]);
-    const changedFiles = Array.from(
-      new Set(
-        diffRes.stdout
-          .split("\0")
-          .filter((f) => f.length > 0)
-          .map((f) => toPosixPath(f)),
-      ),
-    ).sort((a, b) => a.localeCompare(b));
-
     let commitCount = Number.parseInt(forwardCountRes.stdout.trim(), 10) || 0;
     if (commitCount === 0) {
       const symmetricCountRes = await runGit(
@@ -523,7 +506,7 @@ export async function analyzeDiffImpact(
         continue;
       }
 
-      const relevantFiles = status.changedFiles.filter((f) => matchesWatchPaths(f, repoRef.paths));
+      const relevantFiles = sceneChangedFiles(scene, repoRef, status.changedFiles);
       if (relevantFiles.length > 0) {
         hasDirectDiff = true;
         matchedRepos.add(repoRef.repo);
