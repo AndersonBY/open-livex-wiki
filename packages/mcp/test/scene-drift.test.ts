@@ -58,6 +58,11 @@ it("checks committed evidence per request, across reads, discovery and the live 
   expect(hit).toContain("500");
   expect(hit).toContain("0.95");
   expect(await route()).toContain("Decision: escalate_to_agent");
+  const impact = await call("analyze_diff_impact", {});
+  expect(impact).toContain(
+    "initializer_changed: acme/billing-ledger:src/settlement/capture.ts#SETTLEMENT_CAPTURE_CONFIG",
+  );
+  expect(impact).toContain("review: symbol");
   ref.paths = ["src/other"];
   scene.frontmatter.repositories.push({
     ...ref,

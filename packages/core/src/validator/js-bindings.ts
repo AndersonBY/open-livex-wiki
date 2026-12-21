@@ -1,6 +1,6 @@
 import { parse, type ParserPlugin } from "@babel/parser";
 import { getBindingIdentifiers, type Node, traverse, isReferenced } from "@babel/types";
-import type { LookupSymbol, SymbolSpan } from "./code-symbols.js";
+import { canonicalSymbol, type LookupSymbol, type SymbolSpan } from "./code-symbols.js";
 
 function staticName(node: Node, computed = false): string | undefined {
   if (node.type === "StringLiteral") return node.value;
@@ -9,7 +9,7 @@ function staticName(node: Node, computed = false): string | undefined {
 }
 
 function span(node: Node): SymbolSpan {
-  const body =
+  let body =
     node.type === "FunctionDeclaration" ||
     node.type === "ClassDeclaration" ||
     node.type === "ClassMethod" ||
@@ -21,13 +21,18 @@ function span(node: Node): SymbolSpan {
         : node.type === "ClassProperty" || node.type === "ObjectProperty"
           ? node.value
           : undefined;
-  const callable = body?.type === "ArrowFunctionExpression" || body?.type === "FunctionExpression";
-  const bodyStart = callable ? body.body.start : body?.start;
+  while (body?.type === "TSAsExpression" || body?.type === "TSSatisfiesExpression")
+    body = body.expression;
+  const callable =
+    body?.type === "ArrowFunctionExpression" || body?.type === "FunctionExpression"
+      ? body
+      : undefined;
+  const range = callable ? callable.body : body;
   return {
     start: node.start!,
     end: node.end!,
     line: node.loc!.start.line,
-    ...(bodyStart != null && { bodyStart }),
+    ...(range && { bodyStart: range.start!, bodyEnd: range.end! }),
     ...(!callable &&
       (node.type === "VariableDeclarator" ||
         node.type === "ClassProperty" ||
@@ -54,14 +59,23 @@ export function parseBindings(file: string, source: string): LookupSymbol {
   }
   const definitions = new Map<string, SymbolSpan[]>();
   const entries = new Map<string, SymbolSpan[]>();
-  const imports = new Set<string>();
+  const localExports = new Map<SymbolSpan, string>();
+  const shadowed = new Set<string>();
+  const imports = new Map<string, string>();
   let references: Set<string> | undefined;
   let wildcard = false;
-  function add(name: string | undefined, node: Node, table = definitions) {
+  function add(name: string | undefined, node: Node, table = definitions, context?: string) {
     if (!name) return;
     const all = table.get(name) ?? [];
-    all.push(span(node));
+    all.push({ ...span(node), context });
     table.set(name, all);
+    if (table !== entries) return;
+    const item = all[all.length - 1]!;
+    if (node.type === "ExportSpecifier" && !context) localExports.set(item, node.local.name);
+    if (node.type === "ObjectProperty" && node.value.type === "Identifier")
+      localExports.set(item, node.value.name);
+    if (node.type === "AssignmentExpression" && node.right.type === "Identifier")
+      localExports.set(item, node.right.name);
   }
   function members(owner: string | undefined, items: readonly Node[]) {
     for (const item of items) {
@@ -88,7 +102,15 @@ export function parseBindings(file: string, source: string): LookupSymbol {
   function exportedValue(value: Node) {
     if (value.type === "ObjectExpression") {
       members(undefined, value.properties);
-      if (value.properties.some((p) => p.type === "SpreadElement")) wildcard = true;
+      for (const property of value.properties) {
+        if (property.type === "SpreadElement") {
+          wildcard = true;
+          for (const name of entries.keys()) shadowed.add(name);
+        } else {
+          const name = staticName(property.key, property.computed);
+          if (name) shadowed.delete(name);
+        }
+      }
     } else if (value.type === "FunctionExpression" || value.type === "ClassExpression") {
       add(value.id?.name, value);
       if (value.type === "ClassExpression") members(value.id?.name, value.body.body);
@@ -96,7 +118,11 @@ export function parseBindings(file: string, source: string): LookupSymbol {
   }
   for (const statement of ast.program.body) {
     if (statement.type === "ImportDeclaration") {
-      for (const spec of statement.specifiers) imports.add(spec.local.name);
+      for (const spec of statement.specifiers)
+        imports.set(
+          spec.local.name,
+          JSON.stringify([statement.source.value, source.slice(spec.start!, spec.end!)]),
+        );
       continue;
     }
     if (statement.type === "TSExportAssignment") exportedValue(statement.expression);
@@ -106,46 +132,56 @@ export function parseBindings(file: string, source: string): LookupSymbol {
       continue;
     }
     if (statement.type === "ExportNamedDeclaration") {
-      for (const spec of statement.specifiers) add(staticName(spec.exported), statement, entries);
+      for (const spec of statement.specifiers) {
+        add(
+          staticName(spec.exported),
+          spec,
+          entries,
+          statement.source
+            ? JSON.stringify([statement.exportKind, statement.source.value])
+            : undefined,
+        );
+      }
     }
     const node =
       statement.type === "ExportNamedDeclaration" || statement.type === "ExportDefaultDeclaration"
         ? statement.declaration
         : statement;
     if (!node) continue;
+    const context = statement === node ? "local" : statement.type;
     switch (node.type) {
       case "FunctionDeclaration":
       case "TSDeclareFunction":
-        add(node.id?.name, node);
+        add(node.id?.name, node, definitions, context);
         break;
       case "TSModuleDeclaration":
-        add(staticName(node.id), node);
+        add(staticName(node.id), node, definitions, context);
         break;
       case "TSEnumDeclaration":
-        add(node.id.name, node);
+        add(node.id.name, node, definitions, context);
         for (const member of node.members) {
           const key = staticName(member.id);
           if (key) add(`${node.id.name}#${key}`, member);
         }
         break;
       case "ClassDeclaration":
-        add(node.id?.name, node);
+        add(node.id?.name, node, definitions, context);
         members(node.id?.name, node.body.body);
         break;
       case "TSInterfaceDeclaration":
-        add(node.id.name, node);
+        add(node.id.name, node, definitions, context);
         members(node.id.name, node.body.body);
         break;
       case "TSTypeAliasDeclaration":
-        add(node.id.name, node);
+        add(node.id.name, node, definitions, context);
         if (node.typeAnnotation.type === "TSTypeLiteral")
           members(node.id.name, node.typeAnnotation.members);
         break;
       case "VariableDeclaration":
         for (const decl of node.declarations) {
           for (const name of Object.keys(getBindingIdentifiers(decl.id))) {
-            if (isRequire(decl.init)) imports.add(name);
-            else add(name, decl);
+            if (isRequire(decl.init)) imports.set(name, source.slice(decl.start!, decl.end!));
+            else add(name, decl, definitions, `${context}:${node.kind}`);
           }
           if (decl.id.type !== "Identifier") continue;
           let init = decl.init;
@@ -157,6 +193,14 @@ export function parseBindings(file: string, source: string): LookupSymbol {
         break;
       case "ExpressionStatement": {
         const expr = node.expression;
+        if (
+          expr.type === "AssignmentExpression" &&
+          expr.left.type === "Identifier" &&
+          definitions.has(expr.left.name)
+        ) {
+          add(expr.left.name, expr);
+          break;
+        }
         if (
           expr.type !== "AssignmentExpression" ||
           expr.operator !== "=" ||
@@ -180,11 +224,27 @@ export function parseBindings(file: string, source: string): LookupSymbol {
       }
     }
   }
+  // Bind local export aliases to the declaration in this exact snapshot, without
+  // asking the live filesystem to resolve imports from a historical Git blob.
+  for (const [item, local] of localExports) {
+    item.context =
+      imports.get(local) ??
+      JSON.stringify(definitions.get(local)?.map((s) => [s.context, source.slice(s.start, s.end)]));
+  }
   return (symbol) => {
-    const name = symbol.trim().replace(".prototype.", "#").replace(".", "#");
+    const name = canonicalSymbol(symbol);
     const local = definitions.get(name);
-    if (local) return { status: "defined", spans: local };
     const entry = entries.get(name);
+    if (shadowed.has(name))
+      return { status: "unverified", message: "an object spread may replace this export" };
+    if (local) {
+      if (!entry) return { status: "defined", spans: local };
+      const exports = entry.map((s) => source.slice(s.start, s.end));
+      return {
+        status: "defined",
+        spans: local.map((s) => ({ ...s, context: JSON.stringify([s.context, exports]) })),
+      };
+    }
     if (entry) return { status: "reexported", spans: entry };
     if (wildcard)
       return { status: "unverified", message: "unresolved wildcard or forwarded export" };

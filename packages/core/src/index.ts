@@ -11,7 +11,7 @@ export type {
   QuerySceneTableRowsOptions,
   QuerySceneTableRowsResult,
 } from "./types.js";
-export { analyzeDiffImpact } from "./diff-impact.js";
+export { analyzeDiffImpact, scenesByReviewPriority } from "./diff-impact.js";
 export {
   type DesignatorMention,
   discoverDomains,
@@ -99,6 +99,7 @@ export type {
   GraphNodeType,
   GraphStats,
   ImpactedScene,
+  SymbolImpact,
   InfrastructureFrontmatter,
   LoadedWiki,
   LoadWikiOptions,

@@ -142,6 +142,8 @@ olw eval scale --pages 100,1000,3000 --scenes 500
 
 Code scenes in focused discovery (up to eight matches) and scene reads report Git changes from the pinned commit to local HEAD. An unchanged scope means only that committed files match the baseline. Check the working tree for pending edits. Changed or unverified evidence sends MCP route coverage to `escalate_to_agent`. Use `analyze_diff_impact` for the full report.
 
+For changed JavaScript and TypeScript files, `olw diff-impact --json` includes `symbolImpacts` with the change category and baseline and target line numbers when a symbol has one location. The CLI and MCP put broken or unverified evidence first, then changed symbols, other affected files and dependents. An unchanged declaration can still depend on a modified helper. Review the file-level findings before closing the change.
+
 ---
 
 ## Coding Agent Client Setup

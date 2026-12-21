@@ -468,6 +468,7 @@ export interface RepoDiffStatus {
   gitUrl: string;
   localPath?: string;
   pinnedCommitId: string;
+  resolvedPinnedCommitId?: string;
   headCommitId?: string;
   remoteHeadCommitId?: string;
   behindRemote?: boolean;
@@ -491,7 +492,29 @@ export interface BrokenAnchor {
   message: string;
 }
 
+export interface SymbolImpact {
+  baselineCommitId: string;
+  repo: string;
+  file: string;
+  symbol: string;
+  change:
+    | "added"
+    | "removed"
+    | "reference_only"
+    | "entry_changed"
+    | "signature_changed"
+    | "implementation_changed"
+    | "initializer_changed"
+    | "declaration_changed"
+    | "unverified"
+    | "unchanged";
+  baselineLine?: number;
+  targetLine?: number;
+}
+
 export interface ImpactedScene {
+  reviewPriority: "verify" | "symbol" | "file" | "dependent";
+  symbolImpacts: SymbolImpact[];
   sceneId: string;
   title: string;
   kind: "scene" | "infrastructure";

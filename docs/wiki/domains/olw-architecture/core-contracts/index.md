@@ -60,6 +60,10 @@ Node-based anchor validation and `diff-impact` share `createSymbolInspector`. It
 
 A local declaration or a named export establishes an entry point in that file. For a specific method, use `Owner#member` or `Owner.member`. An import followed by a call is only a reference. A wildcard export cannot establish a specific name without looking in another module. Reference-only and missing symbols are errors. Unverified symbols produce warnings that block strict validation. Other languages and document anchors retain lexical checks.
 
+## Reviewing changes
+
+`analyzeDiffImpact` groups anchor reads by checkout and resolved commit. For changed JS and TS anchor files, `symbolImpacts` compares each declaration or named export with its pinned source range. The report identifies changes to the signature, implementation, initializer, declaration or export entry and records one-based line numbers for unique matches. A comparison can also report an added, removed, reference-only or unverified symbol. Unchanged ranges still leave the file and direct dependents in scope. These comparisons describe source text and do not establish runtime behavior.
+
 ## Non-Negotiable Invariants
 
 1. **Browser Entry Purity (`packages/core/src/browser.ts`)**:

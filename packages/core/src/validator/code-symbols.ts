@@ -6,7 +6,9 @@ export interface SymbolSpan {
   end: number;
   line: number;
   bodyStart?: number;
+  bodyEnd?: number;
   initializer?: boolean;
+  context?: string;
 }
 
 export type SymbolEvidence =
@@ -16,18 +18,27 @@ export type SymbolEvidence =
 
 export type LookupSymbol = (name: string) => SymbolEvidence;
 
-/** Scope parsed sources to one validation or comparison, never across file revisions. */
+export function canonicalSymbol(symbol: string) {
+  return symbol.trim().replace(".prototype.", "#").replace(".", "#");
+}
+
+export function supportsSymbolAnalysis(file: string) {
+  return /\.[cm]?[jt]sx?$/i.test(file);
+}
+/** Cache only for a single validation or comparison. */
 export function createSymbolInspector() {
-  const cache = new Map<string, { source: string; lookup: LookupSymbol }>();
+  const cache = new Map<string, Map<string, LookupSymbol>>();
   return async (file: string, source: string, name: string): Promise<SymbolEvidence> => {
-    if (!/\.[cm]?[jt]sx?$/i.test(file)) {
+    if (!supportsSymbolAnalysis(file)) {
       return { status: containsSymbol(source, name) ? "lexical" : "missing" };
     }
-    const previous = cache.get(file);
-    if (previous?.source === source) return previous.lookup(name);
+    const versions = cache.get(file) ?? new Map<string, LookupSymbol>();
+    const previous = versions.get(source);
+    if (previous) return previous(name);
     const { parseBindings } = await import("./js-bindings.js");
     const lookup = parseBindings(file, source);
-    cache.set(file, { source, lookup });
+    versions.set(source, lookup);
+    cache.set(file, versions);
     return lookup(name);
   };
 }

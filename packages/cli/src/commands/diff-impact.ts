@@ -1,4 +1,4 @@
-import { analyzeDiffImpact, loadWiki } from "@open-livex-wiki/core";
+import { analyzeDiffImpact, loadWiki, scenesByReviewPriority } from "@open-livex-wiki/core";
 import pc from "picocolors";
 import { type CliContext, writeJson, writeLine } from "../io.js";
 import { resolveCliWikiAndRepos } from "../repo-utils.js";
@@ -99,7 +99,7 @@ export async function runDiffImpactCommand(
   if (result.impactedScenes.length === 0) {
     writeLine(ctx.io, pc.dim("  (none)"));
   } else {
-    for (const scene of result.impactedScenes) {
+    for (const scene of scenesByReviewPriority(result)) {
       const badge =
         scene.impactType === "direct"
           ? pc.red("[direct]")
@@ -107,6 +107,12 @@ export async function runDiffImpactCommand(
             ? pc.cyan("[dependent]")
             : pc.yellow("[unverified]");
       writeLine(ctx.io, `  ${badge} ${pc.bold(scene.sceneId)} — ${scene.title}`);
+      for (const impact of scene.symbolImpacts) {
+        writeLine(
+          ctx.io,
+          `    ${impact.change}  ${impact.repo}:${impact.file}#${impact.symbol} (${impact.baselineCommitId.slice(0, 8)} line ${impact.baselineLine ?? "?"} → ${impact.targetLine ?? "?"})`,
+        );
+      }
       for (const reason of scene.reasons) {
         writeLine(ctx.io, `    - ${reason}`);
       }

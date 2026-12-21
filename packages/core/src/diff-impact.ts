@@ -1,8 +1,15 @@
-import { createSymbolInspector, symbolProblem } from "./validator/code-symbols.js";
+import { mapWithConcurrency } from "./utils/concurrency.js";
+import { compareSymbol } from "./symbol-impact.js";
+import {
+  type SymbolEvidence,
+  canonicalSymbol,
+  createSymbolInspector,
+  symbolProblem,
+  supportsSymbolAnalysis,
+} from "./validator/code-symbols.js";
 import fs from "node:fs/promises";
 import {
   changedGitFiles,
-  inspectGitFileAtRef,
   inspectGitFilesAtRefBatch,
   isGitRepoRoot,
   isSafeGitRef,
@@ -11,6 +18,8 @@ import {
 } from "./git-utils.js";
 import { loadWiki } from "./loader.js";
 import type {
+  Anchor,
+  SymbolImpact,
   AnalyzeDiffImpactOptions,
   BrokenAnchor,
   DiffImpactResult,
@@ -18,7 +27,7 @@ import type {
   LoadedWiki,
   RepoDiffStatus,
 } from "./types.js";
-import { sceneChangedFiles } from "./scene-drift.js";
+import { refsForAnchor, sceneChangedFiles } from "./scene-drift.js";
 import { toPosixPath } from "./utils.js";
 import {
   resolveLocalRepoDir,
@@ -115,6 +124,7 @@ async function inspectRepoDiff(
   localPath: string | undefined,
   pinnedCommitId: string,
   targetRef: string,
+  resolveTarget: (dir: string) => Promise<string | undefined>,
   preferredBranch?: string,
 ): Promise<RepoDiffStatus> {
   if (!localPath) {
@@ -171,7 +181,7 @@ async function inspectRepoDiff(
   }
 
   const [headCommitId, pinnedFull] = await Promise.all([
-    resolveGitCommit(localPath, targetRef),
+    resolveTarget(localPath),
     resolveGitCommit(localPath, pinnedCommitId),
   ]);
   if (!headCommitId) {
@@ -214,6 +224,7 @@ async function inspectRepoDiff(
       localPath,
       pinnedCommitId,
       headCommitId,
+      resolvedPinnedCommitId: pinnedFull,
       ...(remoteDrift ?? {}),
       reachable: true,
       upToDate: true,
@@ -245,6 +256,7 @@ async function inspectRepoDiff(
       localPath,
       pinnedCommitId,
       headCommitId,
+      resolvedPinnedCommitId: pinnedFull,
       ...(remoteDrift ?? {}),
       reachable: true,
       upToDate: changedFiles.length === 0 && commitCount === 0,
@@ -323,19 +335,25 @@ export async function analyzeDiffImpact(
     }
   }
 
-  const repoResults = await Promise.all(
-    uniqueRepoJobs.map(async (job) => ({
-      cacheKey: job.cacheKey,
-      status: await inspectRepoDiff(
-        job.repo,
-        job.gitUrl,
-        job.localDir,
-        job.commitId,
-        targetRef,
-        job.branch,
-      ),
-    })),
-  );
+  const targets = new Map<string, Promise<string | undefined>>();
+  function resolveTarget(dir: string) {
+    const target = targets.get(dir) ?? resolveGitCommit(dir, targetRef);
+    targets.set(dir, target);
+    return target;
+  }
+
+  const repoResults = await mapWithConcurrency(uniqueRepoJobs, 4, async (job) => ({
+    cacheKey: job.cacheKey,
+    status: await inspectRepoDiff(
+      job.repo,
+      job.gitUrl,
+      job.localDir,
+      job.commitId,
+      targetRef,
+      resolveTarget,
+      job.branch,
+    ),
+  }));
   for (const { cacheKey, status } of repoResults) {
     statusCache.set(cacheKey, status);
   }
@@ -395,7 +413,7 @@ export async function analyzeDiffImpact(
       return res;
     }
 
-    const targetSha = await resolveGitCommit(localDir, targetRef);
+    const targetSha = await resolveTarget(localDir);
     if (!targetSha) {
       const res = {
         reachable: false as const,
@@ -417,71 +435,55 @@ export async function analyzeDiffImpact(
       if (anchor.repo) uniqueAnchorRepos.add(anchor.repo);
     }
   }
-  await Promise.all([...uniqueAnchorRepos].map((repoName) => resolveAnchorRepo(repoName)));
+  await mapWithConcurrency([...uniqueAnchorRepos], 4, resolveAnchorRepo);
 
-  const blobRequests = new Map<
-    string,
-    { localDir: string; targetSha: string; file: string; needContent: boolean }
-  >();
+  const groups = new Map<string, { dir: string; sha: string; files: Map<string, boolean> }>();
+  const baselines = new Map<Anchor, Map<string, string>>();
+  const changed = new Map(
+    [...statusCache].map(([key, status]) => [key, new Set(status.changedFiles)]),
+  );
+  const queueBlob = (dir: string, sha: string, file: string, readContent: boolean) => {
+    const key = `${dir}\0${sha}`;
+    const group = groups.get(key) ?? { dir, sha, files: new Map<string, boolean>() };
+    group.files.set(file, readContent || group.files.get(file) === true);
+    groups.set(key, group);
+    return `${key}\0${file}`;
+  };
   for (const scene of sortedScenes) {
     for (const anchor of scene.frontmatter.anchors ?? []) {
       if (!anchor.repo) continue;
-      const repoCheck = anchorRepoReachabilityCache.get(anchor.repo);
-      if (!repoCheck?.reachable) continue;
-      const normFile = toPosixPath(anchor.file).replace(/^(?:\.\/|\/)+/, "");
-      const blobKey = `${repoCheck.localDir}\0${repoCheck.targetSha}\0${normFile}`;
-      const existing = blobRequests.get(blobKey);
-      if (existing) {
-        existing.needContent = existing.needContent || Boolean(anchor.symbol);
-      } else {
-        blobRequests.set(blobKey, {
-          localDir: repoCheck.localDir,
-          targetSha: repoCheck.targetSha,
-          file: normFile,
-          needContent: Boolean(anchor.symbol),
-        });
+      const check = anchorRepoReachabilityCache.get(anchor.repo);
+      if (!check?.reachable) continue;
+      const file = toPosixPath(anchor.file).replace(/^(?:\.\/|\/)+/, "");
+      queueBlob(check.localDir, check.targetSha, file, Boolean(anchor.symbol));
+      if (!anchor.symbol || !supportsSymbolAnalysis(file)) continue;
+      for (const ref of refsForAnchor(scene, anchor.repo, file)) {
+        const key = `${ref.repo}@${ref.commitId.toLowerCase()}`;
+        const status = statusCache.get(key);
+        if (!status?.resolvedPinnedCommitId || !status.localPath || !changed.get(key)?.has(file))
+          continue;
+        const versions = baselines.get(anchor) ?? new Map<string, string>();
+        const sha = status.resolvedPinnedCommitId;
+        versions.set(sha, queueBlob(status.localPath, sha, file, true));
+        baselines.set(anchor, versions);
       }
     }
   }
-
-  const gitBlobCache = new Map<string, Awaited<ReturnType<typeof inspectGitFileAtRef>>>();
-  const requestsByRepoSha = new Map<
-    string,
-    {
-      localDir: string;
-      targetSha: string;
-      items: Array<{ blobKey: string; file: string; readContent: boolean }>;
-    }
-  >();
-  for (const [blobKey, req] of blobRequests.entries()) {
-    const groupKey = `${req.localDir}\0${req.targetSha}`;
-    let group = requestsByRepoSha.get(groupKey);
-    if (!group) {
-      group = { localDir: req.localDir, targetSha: req.targetSha, items: [] };
-      requestsByRepoSha.set(groupKey, group);
-    }
-    group.items.push({ blobKey, file: req.file, readContent: req.needContent });
+  const blobs = new Map<string, { exists: boolean; content?: string }>();
+  await mapWithConcurrency([...groups.values()], 4, async ({ dir, sha, files }) => {
+    const batch = await inspectGitFilesAtRefBatch(
+      dir,
+      sha,
+      Array.from(files, ([file, readContent]) => ({ file, readContent })),
+    );
+    for (const [file, blob] of batch) blobs.set(`${dir}\0${sha}\0${file}`, blob);
+  });
+  function getBlob(key: string) {
+    const blob = blobs.get(key);
+    if (!blob) throw new Error("Missing Git batch response for an anchor");
+    return blob;
   }
-
-  await Promise.all(
-    [...requestsByRepoSha.values()].map(async (group) => {
-      try {
-        const batch = await inspectGitFilesAtRefBatch(
-          group.localDir,
-          group.targetSha,
-          group.items.map((item) => ({ file: item.file, readContent: item.readContent })),
-        );
-        for (const item of group.items) {
-          gitBlobCache.set(item.blobKey, batch.get(item.file) ?? { exists: false });
-        }
-      } catch {
-        for (const item of group.items) {
-          gitBlobCache.set(item.blobKey, { exists: false });
-        }
-      }
-    }),
-  );
-
+  const inspectBaseline = createSymbolInspector();
   const inspectSymbol = createSymbolInspector();
   const impactedMap = new Map<string, ImpactedScene>();
   const allBrokenAnchors: BrokenAnchor[] = [];
@@ -492,6 +494,8 @@ export async function analyzeDiffImpact(
     const matchedRepos = new Set<string>();
     const matchedFiles = new Set<string>();
     const sceneBrokenAnchors: BrokenAnchor[] = [];
+    const symbolImpacts: SymbolImpact[] = [];
+    const reportedSymbols = new Set<string>();
     let hasDirectDiff = false;
     let hasUnreachable = false;
 
@@ -578,14 +582,36 @@ export async function analyzeDiffImpact(
         }
 
         const blobKey = `${repoCheck.localDir}\0${repoCheck.targetSha}\0${normAnchorFile}`;
-        const blob =
-          gitBlobCache.get(blobKey) ??
-          (await inspectGitFileAtRef(
-            repoCheck.localDir,
-            repoCheck.targetSha,
-            normAnchorFile,
-            Boolean(anchor.symbol),
-          ));
+        const blob = getBlob(blobKey);
+        const inspect = async (
+          candidate: typeof blob,
+          parser: typeof inspectSymbol,
+        ): Promise<SymbolEvidence> => {
+          if (!candidate.exists) return { status: "missing" };
+          if (candidate.content === undefined)
+            throw new Error(`Missing blob content for ${normAnchorFile}`);
+          return parser(normAnchorFile, candidate.content, anchor.symbol!);
+        };
+        const evidence = anchor.symbol ? await inspect(blob, inspectSymbol) : undefined;
+        if (anchor.symbol && evidence) {
+          for (const [baselineCommitId, baseKey] of baselines.get(anchor) ?? []) {
+            const key = `${baseKey}\0${canonicalSymbol(anchor.symbol)}`;
+            if (reportedSymbols.has(key)) continue;
+            reportedSymbols.add(key);
+            const base = getBlob(baseKey);
+            const before = await inspect(base, inspectBaseline);
+            symbolImpacts.push({
+              baselineCommitId,
+              ...compareSymbol(
+                anchor.repo,
+                normAnchorFile,
+                anchor.symbol,
+                { source: base.content ?? "", evidence: before },
+                { source: blob.content ?? "", evidence },
+              ),
+            });
+          }
+        }
         if (!blob.exists) {
           const broken: BrokenAnchor = {
             sceneId: scene.id,
@@ -599,13 +625,8 @@ export async function analyzeDiffImpact(
           matchedRepos.add(anchor.repo);
           matchedFiles.add(`${anchor.repo}:${normAnchorFile}`);
           reasons.push(broken.message);
-        } else if (anchor.symbol) {
-          if (blob.content === undefined)
-            throw new Error(`Missing blob content for ${normAnchorFile}`);
-          const problem = symbolProblem(
-            anchor,
-            await inspectSymbol(normAnchorFile, blob.content, anchor.symbol),
-          );
+        } else if (evidence) {
+          const problem = symbolProblem(anchor, evidence);
           if (!problem) continue;
           const broken: BrokenAnchor = {
             sceneId: scene.id,
@@ -669,6 +690,15 @@ export async function analyzeDiffImpact(
         reasons,
         matchedRepos: Array.from(matchedRepos).sort((a, b) => a.localeCompare(b)),
         matchedFiles: Array.from(matchedFiles).sort((a, b) => a.localeCompare(b)),
+        symbolImpacts,
+        reviewPriority:
+          hasUnreachable ||
+          sceneBrokenAnchors.length ||
+          symbolImpacts.some((i) => i.change === "unverified")
+            ? "verify"
+            : symbolImpacts.some((i) => i.change !== "unchanged")
+              ? "symbol"
+              : "file",
         brokenAnchors: sceneBrokenAnchors,
         directDependents,
       });
@@ -710,6 +740,8 @@ export async function analyzeDiffImpact(
             title: depScene.frontmatter.title,
             kind: depScene.kind,
             impactType: "dependent",
+            reviewPriority: "dependent",
+            symbolImpacts: [],
             reasons: [reasonMsg],
             matchedRepos: [...upstream.matchedRepos],
             matchedFiles: [],
@@ -757,4 +789,12 @@ export async function analyzeDiffImpact(
       brokenAnchorCount: allBrokenAnchors.length,
     },
   };
+}
+
+/** Keep JSON in stable scene-id order; present actionable reviews first in CLI and MCP. */
+export function scenesByReviewPriority(result: DiffImpactResult): ImpactedScene[] {
+  const priority = { verify: 0, symbol: 1, file: 2, dependent: 3 };
+  return [...result.impactedScenes].sort(
+    (a, b) => priority[a.reviewPriority] - priority[b.reviewPriority],
+  );
 }

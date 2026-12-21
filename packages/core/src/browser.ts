@@ -58,6 +58,7 @@ export type {
   GraphNodeType,
   GraphStats,
   ImpactedScene,
+  SymbolImpact,
   InfrastructureFrontmatter,
   LoadedWiki,
   LoadWikiOptions,

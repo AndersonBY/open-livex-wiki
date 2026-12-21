@@ -1,5 +1,6 @@
 import type { DiffImpactResult, RelationsResult, ValidationResult } from "@open-livex-wiki/core";
 import {
+  scenesByReviewPriority,
   catalogEntry,
   catalogLine,
   verbatimSourceDoc,
@@ -672,10 +673,16 @@ export function formatDiffImpact(result: DiffImpactResult, wiki: LoadedWiki): st
   if (result.impactedScenes.length === 0) {
     detailLines.push("  - (none)");
   } else {
-    for (const scene of result.impactedScenes) {
+    for (const scene of scenesByReviewPriority(result)) {
       detailLines.push(
         `  - ${scene.sceneId} [${scene.impactType}] (${scene.title}): ${scene.reasons.join("; ")}`,
       );
+      detailLines.push(`    review: ${scene.reviewPriority}`);
+      for (const impact of scene.symbolImpacts) {
+        detailLines.push(
+          `    ${impact.change}: ${impact.repo}:${impact.file}#${impact.symbol} (${impact.baselineCommitId.slice(0, 8)} line ${impact.baselineLine ?? "?"} → ${impact.targetLine ?? "?"})`,
+        );
+      }
       if (scene.matchedFiles.length > 0) {
         detailLines.push(`    matchedFiles: ${scene.matchedFiles.join(", ")}`);
       }

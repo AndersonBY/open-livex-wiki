@@ -27,10 +27,18 @@ export interface RepositoryDrift {
   error?: string;
 }
 
-const repoKey = (repo: string) =>
+export const repoKey = (repo: string) =>
   toPosixPath(repo.trim())
     .replace(/\.git$/i, "")
     .toLowerCase();
+
+export function refsForAnchor(scene: SceneDoc, repo: string, file: string): RepositoryRef[] {
+  const candidates = scene.frontmatter.repositories.filter(
+    (ref) => repoKey(ref.repo) === repoKey(repo),
+  );
+  const scoped = candidates.filter((ref) => matchesWatchPaths(file, ref.paths));
+  return scoped.length ? scoped : candidates;
+}
 
 export function sceneChangedFiles(scene: SceneDoc, ref: RepositoryRef, files: string[]): string[] {
   const anchors = new Set(
@@ -38,7 +46,11 @@ export function sceneChangedFiles(scene: SceneDoc, ref: RepositoryRef, files: st
       .filter((a) => a.repo && repoKey(a.repo) === repoKey(ref.repo))
       .map((a) => toPosixPath(a.file).replace(/^(?:\.\/)+/, "")),
   );
-  return files.filter((f) => matchesWatchPaths(f, ref.paths) || anchors.has(f));
+  return files.filter(
+    (f) =>
+      matchesWatchPaths(f, ref.paths) ||
+      (anchors.has(f) && refsForAnchor(scene, ref.repo, f).includes(ref)),
+  );
 }
 
 /** One HEAD snapshot per checkout, even when scenes have different baselines. */
