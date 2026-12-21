@@ -21,7 +21,7 @@ repositories:
   - repo: AndersonBY/open-livex-wiki
     gitUrl: https://github.com/AndersonBY/open-livex-wiki.git
     branch: main
-    commitId: e2bccc6
+    commitId: 1b14ffa358a8
     paths:
       - packages/core/src/source-pages.ts
       - packages/core/src/tabular-query.ts
