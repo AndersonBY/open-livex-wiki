@@ -1,43 +1,16 @@
-import { execFileSync } from "node:child_process";
+import { settlementFixture } from "../../core/test/settlement-fixture.js";
 import fs from "node:fs/promises";
-import os from "node:os";
+
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { inspectSceneDrift, loadWiki } from "@open-livex-wiki/core";
+import { inspectSceneDrift } from "@open-livex-wiki/core";
 import { expect, it, onTestFinished } from "vitest";
 import { createWikiMcpServer } from "../src/index.js";
 import { extractText } from "./response-text.js";
 
 it("checks committed evidence per request, across reads, discovery and the live route gate", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "olw-drift-"));
-  onTestFinished(() => fs.rm(root, { recursive: true, force: true }));
-  const fixture = path.resolve("benchmarks/fixtures/multi-repo-sandbox");
-  const repo = path.join(root, "repos/billing-ledger");
-  const wikiDir = path.join(root, "wiki");
-  await fs.cp(path.join(fixture, "repos/billing-ledger"), repo, { recursive: true });
-  await fs.cp(path.join(fixture, "wiki"), wikiDir, { recursive: true });
-  const git = (...args: string[]) =>
-    execFileSync("git", ["-c", "core.autocrlf=false", ...args], {
-      cwd: repo,
-      encoding: "utf8",
-    }).trim();
-  git("init", "-q");
-  git("config", "user.email", "test@example.com");
-  git("config", "user.name", "OLW");
-  git("remote", "add", "origin", "https://github.com/acme/billing-ledger.git");
-  const commit = () => {
-    git("add", ".");
-    git("commit", "-qm", "snapshot");
-  };
-  commit();
-  const sceneId = "payments-core/settlement-capture";
-  const doc = path.join(wikiDir, "domains", sceneId, "index.md");
-  await fs.writeFile(
-    doc,
-    (await fs.readFile(doc, "utf8")).replace("c3d4e5f", git("rev-parse", "HEAD")),
-  );
-  const wiki = await loadWiki(wikiDir);
+  const { wiki, repo, wikiDir, sceneId, commit } = await settlementFixture();
   expect(wiki.parseErrors).toEqual([]);
   const server = createWikiMcpServer({ wikiDir, wiki, profile: "full" });
   const client = new Client({ name: "drift", version: "1" });

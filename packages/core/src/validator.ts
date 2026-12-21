@@ -1,3 +1,4 @@
+import { createSymbolInspector } from "./validator/code-symbols.js";
 import fsSync from "node:fs";
 import { loadWiki } from "./loader.js";
 import { sourcePagesWithRawMap } from "./source-pages.js";
@@ -120,6 +121,7 @@ export async function validateWiki(
       : rootDirOrWiki;
   const strict = options.strict ?? false;
   const issues: ValidationIssue[] = [];
+  const inspectSymbol = createSymbolInspector();
   const reportedMismatchPaths = new Set<string>();
 
   let rootDirExists = false;
@@ -533,11 +535,11 @@ export async function validateWiki(
               ...options,
               ...(matchingRepoRef?.gitUrl ? { gitUrl: matchingRepoRef.gitUrl } : {}),
             });
-            const check = await verifyAnchorOnDisk(repoDir, anchor);
+            const check = await verifyAnchorOnDisk(repoDir, anchor, inspectSymbol);
             if (!check.ok) {
               issues.push({
                 code: check.code,
-                severity: "error",
+                severity: check.code === "ANCHOR_SYMBOL_UNVERIFIED" ? "warning" : "error",
                 message: check.message,
                 path: scene.relativePath,
                 entityId: scene.id,

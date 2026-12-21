@@ -1,3 +1,4 @@
+import { createSymbolInspector, symbolProblem } from "./code-symbols.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
@@ -230,6 +231,7 @@ export async function verifyCorpusSourceRefOnDisk(
 export async function verifyAnchorOnDisk(
   repoDir: string | undefined,
   anchor: Anchor,
+  inspect = createSymbolInspector(),
 ): Promise<{ ok: true } | { ok: false; code: string; message: string }> {
   if (!repoDir) {
     return {
@@ -250,6 +252,14 @@ export async function verifyAnchorOnDisk(
   }
 
   const normAnchorFile = toPosixPath(anchor.file).replace(/^(?:\.\/|\/)+/, "");
+  const verify = async (content: string | undefined) => {
+    if (anchor.symbol) {
+      if (content === undefined) throw new Error(`No content loaded for ${normAnchorFile}`);
+      const problem = symbolProblem(anchor, await inspect(normAnchorFile, content, anchor.symbol));
+      if (problem) return { ok: false as const, code: problem.code, message: problem.message };
+    }
+    return { ok: true as const };
+  };
   const resolvedRepoDir = path.resolve(repoDir);
   const targetFile = path.resolve(resolvedRepoDir, normAnchorFile);
 
@@ -302,15 +312,7 @@ export async function verifyAnchorOnDisk(
       };
     }
 
-    if (anchor.symbol && (!gitBlob.content || !containsSymbol(gitBlob.content, anchor.symbol))) {
-      return {
-        ok: false,
-        code: "BROKEN_ANCHOR_SYMBOL",
-        message: `Anchor symbol "${anchor.symbol}" not found in "${normAnchorFile}" (${anchor.repo})`,
-      };
-    }
-
-    return { ok: true };
+    return verify(gitBlob.content);
   }
 
   // Non-bare working-tree checkout: inspect live file on disk ONLY (never fall back to deleted files in `HEAD`!)
@@ -366,13 +368,5 @@ export async function verifyAnchorOnDisk(
     };
   }
 
-  if (anchor.symbol && (!content || !containsSymbol(content, anchor.symbol))) {
-    return {
-      ok: false,
-      code: "BROKEN_ANCHOR_SYMBOL",
-      message: `Anchor symbol "${anchor.symbol}" not found in "${normAnchorFile}" (${anchor.repo})`,
-    };
-  }
-
-  return { ok: true };
+  return verify(content);
 }

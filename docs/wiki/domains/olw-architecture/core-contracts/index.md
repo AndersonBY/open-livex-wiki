@@ -54,6 +54,12 @@ anchors:
 
 The Node-only `evaluateLiveRouteCoverage` checks the scenes supplying evidence before allowing a fast path, including structured requests before result truncation. Committed drift or an unverifiable baseline requires live verification. The synchronous `evaluateRouteCoverage` remains available for metadata-only evaluation and browser use.
 
+## Code symbol anchors
+
+Node-based anchor validation and `diff-impact` share `createSymbolInspector`. It loads Babel only for JavaScript and TypeScript repository files. Both callers pass the exact source text being checked. Working-tree validation reads the current file, bare validation uses HEAD, and impact analysis reads the requested Git snapshot. Each invocation reuses parsed bindings for identical sources.
+
+A local declaration or a named export establishes an entry point in that file. For a specific method, use `Owner#member` or `Owner.member`. An import followed by a call is only a reference. A wildcard export cannot establish a specific name without looking in another module. Reference-only and missing symbols are errors. Unverified symbols produce warnings that block strict validation. Other languages and document anchors retain lexical checks.
+
 ## Non-Negotiable Invariants
 
 1. **Browser Entry Purity (`packages/core/src/browser.ts`)**:

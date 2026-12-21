@@ -481,7 +481,13 @@ export interface RepoDiffStatus {
 export interface BrokenAnchor {
   sceneId: string;
   anchor: Anchor;
-  reason: "repo_unreachable" | "source_unreachable" | "file_missing" | "symbol_missing";
+  reason:
+    | "repo_unreachable"
+    | "source_unreachable"
+    | "file_missing"
+    | "symbol_missing"
+    | "symbol_reference_only"
+    | "symbol_unverified";
   message: string;
 }
 

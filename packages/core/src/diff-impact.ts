@@ -1,3 +1,4 @@
+import { createSymbolInspector, symbolProblem } from "./validator/code-symbols.js";
 import fs from "node:fs/promises";
 import {
   changedGitFiles,
@@ -18,7 +19,7 @@ import type {
   RepoDiffStatus,
 } from "./types.js";
 import { sceneChangedFiles } from "./scene-drift.js";
-import { containsSymbol, toPosixPath } from "./utils.js";
+import { toPosixPath } from "./utils.js";
 import {
   resolveLocalRepoDir,
   resolveLocalSourceDir,
@@ -481,6 +482,7 @@ export async function analyzeDiffImpact(
     }),
   );
 
+  const inspectSymbol = createSymbolInspector();
   const impactedMap = new Map<string, ImpactedScene>();
   const allBrokenAnchors: BrokenAnchor[] = [];
   const sha256Cache = new Map<string, string>();
@@ -597,19 +599,24 @@ export async function analyzeDiffImpact(
           matchedRepos.add(anchor.repo);
           matchedFiles.add(`${anchor.repo}:${normAnchorFile}`);
           reasons.push(broken.message);
-        } else if (
-          anchor.symbol &&
-          (!blob.content || !containsSymbol(blob.content, anchor.symbol))
-        ) {
+        } else if (anchor.symbol) {
+          if (blob.content === undefined)
+            throw new Error(`Missing blob content for ${normAnchorFile}`);
+          const problem = symbolProblem(
+            anchor,
+            await inspectSymbol(normAnchorFile, blob.content, anchor.symbol),
+          );
+          if (!problem) continue;
           const broken: BrokenAnchor = {
             sceneId: scene.id,
             anchor,
-            reason: "symbol_missing",
-            message: `Anchor symbol "${anchor.symbol}" missing in "${normAnchorFile}" at ${targetRef} (${anchor.repo})`,
+            reason: problem.reason,
+            message: `${problem.message} at ${targetRef}`,
           };
           sceneBrokenAnchors.push(broken);
           allBrokenAnchors.push(broken);
-          hasDirectDiff = true;
+          if (problem.reason === "symbol_unverified") hasUnreachable = true;
+          else hasDirectDiff = true;
           matchedRepos.add(anchor.repo);
           matchedFiles.add(`${anchor.repo}:${normAnchorFile}`);
           reasons.push(broken.message);
@@ -725,7 +732,10 @@ export async function analyzeDiffImpact(
     unreachableRepoCount > 0 ||
     impactedScenes.some((s) => s.impactType === "unverified_source") ||
     allBrokenAnchors.some(
-      (a) => a.reason === "repo_unreachable" || a.reason === "source_unreachable",
+      (a) =>
+        a.reason === "repo_unreachable" ||
+        a.reason === "source_unreachable" ||
+        a.reason === "symbol_unverified",
     );
 
   const hasIncompleteWiki = !wiki.configExists || wiki.parseErrors.length > 0;

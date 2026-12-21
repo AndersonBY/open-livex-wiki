@@ -97,6 +97,8 @@ flowchart LR
 4. **Never infer "no impact" on unreachable sources**: Broken code anchors or missing checkouts surface explicit verification warnings.
 5. **Decompose claims & preserve verbatim units**: Issue one focused sub-query per required claim in `queries: [...]`, honor `scopeNote` footnote qualifiers, and retain verbatim source figures and units alongside any conversion (e.g. ``$126,495 million (1,264.95 亿美元)``).
 
+For JS and TS code anchors, point `file` at a declaration or an explicit named export. Qualify a method as `Owner#member` to distinguish it from names in other classes. A call site alone produces `ANCHOR_REFERENCE_ONLY`. An unresolved wildcard export or a parse error produces `ANCHOR_SYMBOL_UNVERIFIED`. Reference-only errors and unverified warnings both block `validate --strict --check-anchors`. Use a named export or point directly at the implementation to make the check conclusive.
+
 ---
 
 ## 4. Tiered Git Governance Gate (`olw gate`)
